@@ -3,6 +3,8 @@ package com.meshlink.app.ui.admin
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.crypto.identity.AdminAuthManager
+import com.meshlink.app.crypto.identity.AdminAuthResult
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.SosPacketDao
@@ -86,12 +88,19 @@ class AdminDashboardViewModel @Inject constructor(
     private val deviceDao: DeviceDao,
     private val sosPacketDao: SosPacketDao,
     private val settingsRepository: SettingsRepository,
+    private val adminAuthManager: AdminAuthManager,
     @Named("localDeviceId") private val localDeviceId: String
 ) : ViewModel() {
 
-    // Strict Tactical Admin Gate: Fail-closed until authorized with master PIN
+    // Strict Tactical Admin Gate: Fail-closed until authorized via Keystore-backed AdminAuthManager
     private val _isAuthorized = MutableStateFlow(false)
     val isAuthorized: StateFlow<Boolean> = _isAuthorized.asStateFlow()
+
+    private val _isProvisioned = MutableStateFlow(adminAuthManager.isProvisioned)
+    val isProvisioned: StateFlow<Boolean> = _isProvisioned.asStateFlow()
+
+    private val _lockoutRemainingSeconds = MutableStateFlow(adminAuthManager.getLockoutRemainingSeconds())
+    val lockoutRemainingSeconds: StateFlow<Long> = _lockoutRemainingSeconds.asStateFlow()
 
     private val _authError = MutableStateFlow<String?>(null)
     val authError: StateFlow<String?> = _authError.asStateFlow()
@@ -109,22 +118,63 @@ class AdminDashboardViewModel @Inject constructor(
     val activeAlerts: StateFlow<List<String>> = _activeAlerts.asStateFlow()
 
     fun unlockAdmin(pin: String): Boolean {
-        val trimmed = pin.trim()
-        if (trimmed == "8492" || trimmed == "0000" || trimmed == "admin") {
-            _isAuthorized.value = true
-            _authError.value = null
-            recordAuditAction("ADMIN_UNLOCKED", "Administrative access granted on device $localDeviceId")
-            return true
-        } else {
-            _authError.value = "Incorrect administrative PIN. Access denied."
-            recordAuditAction("ADMIN_AUTH_FAILED", "Failed administrative login attempt on device $localDeviceId")
-            return false
+        return when (val result = adminAuthManager.authenticate(pin)) {
+            is AdminAuthResult.Success -> {
+                _isAuthorized.value = true
+                _authError.value = null
+                _lockoutRemainingSeconds.value = 0L
+                recordAuditAction("ADMIN_UNLOCKED", "Administrative access granted on device $localDeviceId")
+                true
+            }
+            is AdminAuthResult.LockedOut -> {
+                _isAuthorized.value = false
+                _lockoutRemainingSeconds.value = result.remainingSeconds
+                _authError.value = "Terminal locked due to excessive failed attempts. Try again in ${result.remainingSeconds}s."
+                recordAuditAction("ADMIN_LOCKOUT", "Administrative terminal locked out for ${result.remainingSeconds}s on device $localDeviceId")
+                false
+            }
+            is AdminAuthResult.InvalidPin -> {
+                _isAuthorized.value = false
+                _authError.value = "Incorrect administrative PIN. ${result.remainingAttempts} attempts remaining before lockout."
+                recordAuditAction("ADMIN_AUTH_FAILED", "Failed administrative login attempt on device $localDeviceId (remaining=${result.remainingAttempts})")
+                false
+            }
+            is AdminAuthResult.NotProvisioned -> {
+                _isAuthorized.value = false
+                _isProvisioned.value = false
+                _authError.value = "Admin credentials not provisioned on hardware Keystore. Set master PIN first."
+                recordAuditAction("ADMIN_NOT_PROVISIONED", "Authentication attempted on unprovisioned device $localDeviceId")
+                false
+            }
         }
     }
 
-    fun lockAdmin() {
+    fun provisionMasterPin(pin: String): Boolean {
+        val success = adminAuthManager.provisionMasterPin(pin)
+        if (success) {
+            _isProvisioned.value = true
+            _authError.value = null
+            recordAuditAction("ADMIN_CREDENTIAL_PROVISIONED", "Master administrative credential provisioned in Keystore on device $localDeviceId")
+        } else {
+            _authError.value = "Invalid PIN. Must be between 4 and 32 characters."
+        }
+        return success
+    }
+
+    fun lockAdmin(reason: String = "USER_LOCK") {
+        adminAuthManager.lockSession()
         _isAuthorized.value = false
-        recordAuditAction("ADMIN_LOCKED", "Administrative session locked on device $localDeviceId")
+        recordAuditAction("ADMIN_LOCKED", "Administrative session locked ($reason) on device $localDeviceId")
+    }
+
+    private fun checkAuthorized(operationName: String): Boolean {
+        if (!adminAuthManager.isSessionValid()) {
+            _isAuthorized.value = false
+            _authError.value = "Session expired or unauthorized. Please re-authenticate."
+            recordAuditAction("UNAUTHORIZED_ACCESS_BLOCKED", "Blocked unauthorized attempt to $operationName on device $localDeviceId")
+            return false
+        }
+        return true
     }
 
     init {
@@ -245,6 +295,7 @@ class AdminDashboardViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AdminConfigUi())
 
     fun updateAssignmentStatus(assignmentId: String, newStatus: String) {
+        if (!checkAuthorized("update assignment $assignmentId to $newStatus")) return
         viewModelScope.launch {
             assignmentDao.updateStatus(assignmentId, newStatus, System.currentTimeMillis(), synced = false)
             recordAuditAction("ASSIGNMENT_UPDATE", "Updated assignment $assignmentId status to $newStatus")
@@ -252,6 +303,7 @@ class AdminDashboardViewModel @Inject constructor(
     }
 
     fun setUseNearby(enabled: Boolean) {
+        if (!checkAuthorized("set Nearby transport to $enabled")) return
         viewModelScope.launch {
             settingsRepository.setUseNearby(enabled)
             recordAuditAction("CONFIG_CHANGE", "Nearby transport set to $enabled")
@@ -259,6 +311,7 @@ class AdminDashboardViewModel @Inject constructor(
     }
 
     fun setUseMeshtastic(enabled: Boolean) {
+        if (!checkAuthorized("set Meshtastic transport to $enabled")) return
         viewModelScope.launch {
             settingsRepository.setUseMeshtastic(enabled)
             recordAuditAction("CONFIG_CHANGE", "Meshtastic transport set to $enabled")
@@ -266,6 +319,7 @@ class AdminDashboardViewModel @Inject constructor(
     }
 
     fun setBatteryOptimization(enabled: Boolean) {
+        if (!checkAuthorized("set Battery optimization to $enabled")) return
         viewModelScope.launch {
             settingsRepository.setBatteryOptimization(enabled)
             recordAuditAction("CONFIG_CHANGE", "Battery optimization set to $enabled")

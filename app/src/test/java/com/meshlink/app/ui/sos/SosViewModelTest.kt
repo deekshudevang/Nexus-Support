@@ -2,6 +2,7 @@ package com.meshlink.app.ui.sos
 
 import android.content.Context
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
+import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.NearbyRepository
@@ -18,6 +19,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -48,6 +50,7 @@ class SosViewModelTest {
     private val aiCoordinator: OfflineAiCoordinator = mockk(relaxed = true)
 
     private val incomingPacketsFlow = MutableSharedFlow<MeshPacket>(replay = 1)
+    private val connectionStatesFlow = MutableStateFlow<Map<String, ConnectionState>>(emptyMap())
 
     private lateinit var viewModel: SosViewModel
 
@@ -55,6 +58,7 @@ class SosViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         every { nearbyRepository.incomingPackets } returns incomingPacketsFlow
+        every { nearbyRepository.connectionStates } returns connectionStatesFlow
         every { nearbyRepository.getConnectedPeers() } returns mapOf("ep1" to "peer-node-1")
         coEvery { locationTracker.getCurrentLocation(any()) } returns null
         coEvery { sosRepository.getActiveLocalSos() } returns null
@@ -464,6 +468,35 @@ class SosViewModelTest {
         assertEquals(SosViewModel.SosDeliveryState.QUEUED_OFFLINE, viewModel.deliveryStatus.value)
         coVerify(atLeast = 1) {
             sosRepository.updateSosStatus(any(), SosPacketData.SosStatus.QUEUED_OFFLINE)
+        }
+    }
+
+    @Test
+    fun test_peer_reconnection_triggers_retry_of_queued_sos() = testScope.runTest {
+        // Given no connected peers in direct RF range initially
+        every { nearbyRepository.getConnectedPeers() } returns emptyMap()
+
+        var enqueuedPacket: SosPacketData? = null
+        coEvery { sosRepository.enqueueSos(any()) } answers {
+            enqueuedPacket = firstArg()
+            true
+        }
+        coEvery { sosRepository.getActiveLocalSos() } answers { enqueuedPacket }
+
+        // When user initiates distress broadcast
+        viewModel.toggleSos()
+        testScheduler.runCurrent()
+        assertEquals(SosViewModel.SosDeliveryState.QUEUED_OFFLINE, viewModel.deliveryStatus.value)
+
+        // When a peer connects to our mesh radio
+        every { nearbyRepository.getConnectedPeers() } returns mapOf("ep_recon" to "peer-recon-1")
+        connectionStatesFlow.value = mapOf("ep_recon" to ConnectionState.CONNECTED)
+        testScheduler.runCurrent()
+
+        // Then state immediately updates to TRANSMITTING and SENT is recorded
+        assertEquals(SosViewModel.SosDeliveryState.TRANSMITTING, viewModel.deliveryStatus.value)
+        coVerify(atLeast = 1) {
+            sosRepository.updateSosStatus(any(), SosPacketData.SosStatus.SENT)
         }
     }
 }

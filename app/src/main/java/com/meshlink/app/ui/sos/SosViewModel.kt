@@ -3,6 +3,7 @@ package com.meshlink.app.ui.sos
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.NearbyRepository
@@ -121,6 +122,24 @@ class SosViewModel @Inject constructor(
                 }
             } catch (t: Throwable) {
                 Timber.w(t, "SosViewModel: failed to query durable storage for process recovery")
+            }
+        }
+
+        // Automatic retry on peer reconnection when in QUEUED_OFFLINE or FAILED state
+        viewModelScope.launch {
+            nearbyRepository.connectionStates.collect { states ->
+                val hasConnected = states.values.any { it == ConnectionState.CONNECTED }
+                val currentStatus = _deliveryStatus.value
+                if (hasConnected && _isBroadcasting.value && (currentStatus == SosDeliveryState.QUEUED_OFFLINE || currentStatus == SosDeliveryState.FAILED)) {
+                    val activeId = activeSosMessageId
+                    if (activeId != null) {
+                        val activePacket = sosRepository.getActiveLocalSos()
+                        if (activePacket != null && activePacket.uuid == activeId) {
+                            Timber.i("SosViewModel: Peer reconnected; immediately resuming transmission for queued SOS $activeId")
+                            startRetryLoop(activePacket)
+                        }
+                    }
+                }
             }
         }
 

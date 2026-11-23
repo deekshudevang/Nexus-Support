@@ -90,8 +90,11 @@ fun AdminDashboardScreen(
     val config by viewModel.config.collectAsState()
     val auditLog by viewModel.auditLog.collectAsState()
     val isAuthorized by viewModel.isAuthorized.collectAsState()
+    val isProvisioned by viewModel.isProvisioned.collectAsState()
+    val lockoutRemainingSeconds by viewModel.lockoutRemainingSeconds.collectAsState()
     val authError by viewModel.authError.collectAsState()
     var pinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
 
     if (!isAuthorized) {
         Scaffold(
@@ -164,50 +167,108 @@ fun AdminDashboardScreen(
                         }
 
                         Text(
-                            text = "ADMIN ACCESS RESTRICTED",
+                            text = if (isProvisioned) "ADMIN ACCESS RESTRICTED" else "PROVISION ADMIN CREDENTIALS",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
                         Text(
-                            text = "Fleet observability, radio configuration, and dispatch parameters are restricted to authorized tactical operators.",
+                            text = if (isProvisioned) {
+                                "Fleet observability, radio configuration, and dispatch parameters are restricted to authorized tactical operators."
+                            } else {
+                                "No administrative credential provisioned on this device. Create a secure master PIN to protect administrative functions."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        OutlinedTextField(
-                            value = pinInput,
-                            onValueChange = { pinInput = it },
-                            label = { Text("Enter Master PIN (Default: 8492)") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            isError = authError != null,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (authError != null) {
-                            Text(
-                                text = authError ?: "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
+                        if (!isProvisioned) {
+                            OutlinedTextField(
+                                value = pinInput,
+                                onValueChange = { pinInput = it },
+                                label = { Text("Create Master PIN (min 4 characters)") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                isError = authError != null,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        }
 
-                        Button(
-                            onClick = {
-                                if (viewModel.unlockAdmin(pinInput)) {
-                                    pinInput = ""
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
+                            OutlinedTextField(
+                                value = confirmPinInput,
+                                onValueChange = { confirmPinInput = it },
+                                label = { Text("Confirm Master PIN") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                isError = authError != null || (confirmPinInput.isNotEmpty() && confirmPinInput != pinInput),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        ) {
-                            Text("AUTHENTICATE & UNLOCK", fontWeight = FontWeight.Bold)
+
+                            if (authError != null) {
+                                Text(
+                                    text = authError ?: "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (pinInput == confirmPinInput) {
+                                        if (viewModel.provisionMasterPin(pinInput)) {
+                                            pinInput = ""
+                                            confirmPinInput = ""
+                                        }
+                                    }
+                                },
+                                enabled = pinInput.length >= 4 && pinInput == confirmPinInput,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                )
+                            ) {
+                                Text("PROVISION MASTER CREDENTIAL", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            val isLockedOut = lockoutRemainingSeconds > 0
+
+                            OutlinedTextField(
+                                value = pinInput,
+                                onValueChange = { pinInput = it },
+                                label = { Text(if (isLockedOut) "Locked (${lockoutRemainingSeconds}s remaining)" else "Enter Master PIN") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                enabled = !isLockedOut,
+                                isError = authError != null || isLockedOut,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (authError != null) {
+                                Text(
+                                    text = authError ?: "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (viewModel.unlockAdmin(pinInput)) {
+                                        pinInput = ""
+                                    }
+                                },
+                                enabled = !isLockedOut && pinInput.isNotBlank(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                )
+                            ) {
+                                Text(if (isLockedOut) "TERMINAL LOCKED" else "AUTHENTICATE & UNLOCK", fontWeight = FontWeight.Bold)
+                            }
                         }
 
                         OutlinedButton(
