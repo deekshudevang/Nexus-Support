@@ -70,7 +70,14 @@ def validate_production_configuration(
     if environment.strip().lower() != "production":
         return
 
-    development_credentials = {"meshlink_gw_dev_secret", "meshlink_op_dev_secret"}
+    development_credentials = {
+        "meshlink_gw_dev_secret",
+        "meshlink_gateway_dev_secret",
+        "meshlink_op_dev_secret",
+        "op_token_valid_1",
+        "gw_key_valid_1",
+        "demo",
+    }
     if (
         not gateway_keys
         or not operator_tokens
@@ -130,7 +137,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -139,12 +146,14 @@ from app.api.v1.devices import router as devices_v1_router
 from app.api.v1.incidents import router as incidents_v1_router
 from app.api.v1.dispatch import router as dispatch_v1_router
 from app.api.v1.events import router as events_v1_router
+from app.api.v1.tactical import router as tactical_v1_router
 
 app.include_router(auth_v1_router, prefix="/api/v1")
 app.include_router(devices_v1_router, prefix="/api/v1")
 app.include_router(incidents_v1_router, prefix="/api/v1")
 app.include_router(dispatch_v1_router, prefix="/api/v1")
 app.include_router(events_v1_router, prefix="/api/v1")
+app.include_router(tactical_v1_router, prefix="/api/v1")
 
 # ── Rate Limiter ─────────────────────────────────────────────────────────────
 _ip_request_history: Dict[str, List[float]] = {}
@@ -185,6 +194,7 @@ from app.models.incident import IncidentModel
 from app.models.assignment import AssignmentModel
 from app.models.responder import ResponderModel
 from app.models.location_event import LocationEventModel
+from app.models.tactical_admin import CustomRoleModel, TacticalSectorModel
 
 def _get_target_engine(target: Optional[str] = None):
     if DATABASE_URL.startswith("postgresql"):
@@ -202,7 +212,7 @@ def init_db(db_path: Optional[str] = None):
     from sqlalchemy.orm import sessionmaker
     Session = sessionmaker(bind=target_engine)
     with Session() as s:
-        if s.query(UserModel).count() == 0:
+        if IS_DEV and s.query(UserModel).count() == 0:
             seed_hash = hash_password("op_token_valid_1")
             s.add(UserModel(
                 username="admin",
@@ -519,12 +529,43 @@ def register_user(req: UserCreateRequest, _: str = Depends(verify_operator_read)
         db.commit()
     return {"status": "success", "username": req.username, "role": req.role}
 
+_login_attempts: Dict[str, dict] = {}
+
+
+def _check_login_rate_limit(client_key: str) -> None:
+    rec = _login_attempts.get(client_key)
+    if rec and rec.get("locked_until", 0) > time.time():
+        rem = max(1, int(rec["locked_until"] - time.time()))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"message": f"Too many failed login attempts. Try again in {rem}s.", "retry_after_seconds": rem},
+            headers={"Retry-After": str(rem)},
+        )
+
+
+def _record_login_failure(client_key: str) -> None:
+    now = time.time()
+    rec = _login_attempts.setdefault(client_key, {"fails": 0, "locked_until": 0})
+    rec["fails"] += 1
+    if rec["fails"] >= 5:
+        tier_sec = 30 if rec["fails"] < 10 else 60 if rec["fails"] < 15 else 300
+        rec["locked_until"] = now + tier_sec
+
+
+def _clear_login_failures(client_key: str) -> None:
+    _login_attempts.pop(client_key, None)
+
+
 @app.post("/api/auth/token")
-def operator_token_login(req: OperatorLoginRequest):
+def operator_token_login(req: OperatorLoginRequest, request: Request):
+    client_key = request.client.host if request.client else "unknown"
+    _check_login_rate_limit(client_key)
+
     # 1. First check against persistent users database
     with get_db() as db:
         user = db.query(UserModel).filter(UserModel.username == req.username, UserModel.is_active == True).first()
         if user and verify_password(req.password, user.password_hash):
+            _clear_login_failures(client_key)
             token = next(iter(OPERATOR_TOKENS))
             return {
                 "access_token": token,
@@ -534,6 +575,7 @@ def operator_token_login(req: OperatorLoginRequest):
 
     # 2. Fallback check against configured bootstrap operator tokens
     if any(secrets.compare_digest(req.password, op_token) for op_token in OPERATOR_TOKENS):
+        _clear_login_failures(client_key)
         token = next(iter(OPERATOR_TOKENS))
         return {
             "access_token": token,
@@ -541,7 +583,9 @@ def operator_token_login(req: OperatorLoginRequest):
             "role": "operator"
         }
 
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    _record_login_failure(client_key)
+    _check_login_rate_limit(client_key)
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
 @app.post("/api/auth/ws-ticket")
 def issue_ws_ticket(_: str = Depends(verify_operator_read)):

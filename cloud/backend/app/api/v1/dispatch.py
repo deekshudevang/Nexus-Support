@@ -42,6 +42,32 @@ class ResponderResponse(BaseModel):
     last_longitude: Optional[float] = None
     device_id: Optional[str] = None
     created_at: int
+    authorized_vitals: bool = False
+    heart_rate: Optional[int] = None
+    o2_level: Optional[int] = None
+    battery_level: Optional[int] = None
+    rssi: Optional[int] = None
+
+
+def _serialize_responder(r: ResponderModel, can_read_vitals: bool) -> dict:
+    return {
+        "id": r.id,
+        "callsign": r.callsign,
+        "responder_type": r.responder_type,
+        "skills": r.skills,
+        "organization_id": r.organization_id,
+        "team_id": r.team_id,
+        "availability": r.availability,
+        "last_latitude": r.last_latitude,
+        "last_longitude": r.last_longitude,
+        "device_id": r.device_id,
+        "created_at": r.created_at,
+        "authorized_vitals": can_read_vitals,
+        "heart_rate": getattr(r, "heart_rate", None) if can_read_vitals else None,
+        "o2_level": getattr(r, "o2_level", None) if can_read_vitals else None,
+        "battery_level": getattr(r, "battery_level", None),
+        "rssi": getattr(r, "rssi", None),
+    }
 
 
 class TeamCreateRequest(BaseModel):
@@ -120,7 +146,8 @@ def list_responders_endpoint(
         query = query.filter(ResponderModel.availability == availability.upper().strip())
     if responder_type:
         query = query.filter(ResponderModel.responder_type == responder_type.upper().strip())
-    return query.all()
+    can_read_vitals = actor.has_permission(Permission.RESPONDER_TELEMETRY)
+    return [_serialize_responder(r, can_read_vitals) for r in query.all()]
 
 
 @router.get("/responders/{responder_id}", response_model=ResponderResponse)
@@ -137,7 +164,8 @@ def get_responder_endpoint(
     )
     if not responder:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Responder not found")
-    return responder
+    can_read_vitals = actor.has_permission(Permission.RESPONDER_TELEMETRY)
+    return _serialize_responder(responder, can_read_vitals)
 
 
 # ── Team Endpoints ───────────────────────────────────────────────────────────

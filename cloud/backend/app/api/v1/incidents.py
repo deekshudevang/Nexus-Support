@@ -1,6 +1,7 @@
 """Incident Management and Triage API endpoints."""
 
 from typing import List, Optional
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -13,9 +14,11 @@ from app.core.rbac import (
     require_permission,
     Permission,
 )
+from app.models.audit_log import AuditLogModel
 from app.models.incident import IncidentModel
 from app.models.incident_event import IncidentEventModel
 from app.models.incident_link import IncidentLinkModel
+from app.models.sos import SosPacketModel
 from app.services import incident_service
 
 router = APIRouter(prefix="/incidents", tags=["Incidents"])
@@ -288,3 +291,64 @@ def get_incident_timeline_endpoint(
         }
         for e in events
     ]
+
+
+class BulkAcknowledgeRequest(BaseModel):
+    incident_ids: List[str] = Field(..., min_length=1, max_length=200)
+    notes: Optional[str] = Field(None, max_length=512)
+
+
+@router.post("/bulk-acknowledge")
+def bulk_acknowledge_incidents(
+    req: BulkAcknowledgeRequest,
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_TRIAGE)),
+    db: Session = Depends(get_db_session),
+):
+    """Acknowledge multiple incidents in one operation, audit-logging every item."""
+    now = int(time.time())
+    acknowledged_ids: List[str] = []
+
+    for inc_id in req.incident_ids:
+        inc = (
+            db.query(IncidentModel)
+            .filter(IncidentModel.id == inc_id, IncidentModel.organization_id == actor.organization_id)
+            .first()
+        )
+        sos = db.query(SosPacketModel).filter(SosPacketModel.uuid == inc_id).first()
+
+        if inc:
+            prev_status = inc.status
+            if inc.status == "REPORTED":
+                inc.status = "TRIAGED"
+            inc.updated_at = now
+            db.add(
+                IncidentEventModel(
+                    incident_id=inc.id,
+                    event_type="BULK_ACKNOWLEDGED",
+                    from_status=prev_status,
+                    to_status=inc.status,
+                    actor_id=actor.actor_id,
+                    reason=req.notes or "Bulk acknowledged by dispatcher",
+                    payload={"bulk": True},
+                    created_at=now,
+                )
+            )
+
+        if sos and sos.status in ("PENDING", "ACTIVE", "SENT", "RELAYED"):
+            sos.status = "ACKNOWLEDGED"
+
+        if inc or sos:
+            acknowledged_ids.append(inc_id)
+            db.add(
+                AuditLogModel(
+                    event_type="INCIDENT_BULK_ACKNOWLEDGED",
+                    actor_id=actor.actor_id,
+                    target_type="incident",
+                    target_id=inc_id,
+                    details={"notes": req.notes or "", "by": actor.username},
+                    created_at=now,
+                )
+            )
+
+    db.commit()
+    return {"acknowledged_count": len(acknowledged_ids), "incident_ids": acknowledged_ids}
