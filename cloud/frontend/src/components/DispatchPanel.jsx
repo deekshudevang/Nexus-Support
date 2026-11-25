@@ -1,490 +1,705 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Users,
   Activity,
-  Heart,
-  Radio,
-  Battery,
-  Shield,
-  Send,
   AlertTriangle,
-  X,
-  CheckCircle,
+  Archive,
+  Battery,
+  CheckCircle2,
   Clock,
-  Navigation,
-  RotateCcw
+  Pencil,
+  Plus,
+  Radio,
+  RotateCcw,
+  Send,
+  Shield,
+  Users,
+  X,
 } from 'lucide-react';
-import { createV1Assignment } from '../api';
+import {
+  archiveV1Role,
+  createV1Assignment,
+  createV1Role,
+  updateV1Role,
+} from '../api';
 
-// Honest Haversine Distance Calculation (Earth radius = 6371 km)
-function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
-  if (
-    lat1 === undefined || lat1 === null ||
-    lon1 === undefined || lon1 === null ||
-    lat2 === undefined || lat2 === null ||
-    lon2 === undefined || lon2 === null
-  ) {
-    return null;
+const DEFAULT_ROLES = [
+  { code: 'LEAD', label: 'Lead Coordinator', description: 'Scene command lead', is_default: true },
+  { code: 'MEDIC', label: 'Combat / Field Medic', description: 'Trauma & triage care', is_default: true },
+  { code: 'RESCUE', label: 'USAR Rescue', description: 'Search & extrication', is_default: true },
+  { code: 'HAZMAT', label: 'HazMat Tech', description: 'Containment & decon', is_default: true },
+  { code: 'SUPPORT', label: 'Logistics Support', description: 'Supply & relay unit', is_default: true },
+];
+
+const UNDO_WINDOW_SECONDS = 5;
+
+function formatTelemetry(responder, authorized, fieldNames, unit = '') {
+  if (authorized === false) return 'Restricted';
+  for (const name of fieldNames) {
+    const val = responder?.[name];
+    if (val !== undefined && val !== null && val !== '') {
+      return `${val}${unit}`;
+    }
   }
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-function formatDistance(distKm) {
-  if (distKm === null || distKm === undefined) return 'Location pending';
-  if (distKm < 1) return `${Math.round(distKm * 1000)} m`;
-  return `${distKm.toFixed(2)} km`;
+  return 'Not reported';
 }
 
 export default function DispatchPanel({
+  incident = null,
+  isOpen = true,
+  onClose,
+  token,
   responders = [],
   teams = [],
-  dispatchIncident,
-  onCloseDispatchModal,
-  onAssignmentSuccess,
-  token,
+  roles = [],
+  onRolesChanged,
+  onDispatchSuccess,
 }) {
   const [selectedResponderId, setSelectedResponderId] = useState('');
-  const [assignedRole, setAssignedRole] = useState('LEAD');
-  const [operationalNotes, setOperationalNotes] = useState('');
+  const [selectedTeamId, setSelectedTeamId] = useState('');
+  const [selectedRoleCode, setSelectedRoleCode] = useState('LEAD');
+  const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [dispatchError, setDispatchError] = useState(null);
-  const [dispatchSuccess, setDispatchSuccess] = useState(null);
 
-  // 5-second Undo Toast state
-  const [undoToast, setUndoToast] = useState(null);
-  const undoTimerRef = useRef(null);
+  // Delayed-commit 5-second undo state (no API call until timer expires or flush clicked)
+  const [pendingDispatch, setPendingDispatch] = useState(null);
+  const [dispatchOutcome, setDispatchOutcome] = useState(null);
+
+  // Role management modal/drawer state
+  const [showRoleManager, setShowRoleManager] = useState(false);
+  const [newRoleCode, setNewRoleCode] = useState('');
+  const [newRoleLabel, setNewRoleLabel] = useState('');
+  const [editingRoleId, setEditingRoleId] = useState(null);
+  const [editingRoleLabel, setEditingRoleLabel] = useState('');
+  const [roleError, setRoleError] = useState('');
+  const [roleBusy, setRoleBusy] = useState(false);
+
+  const commitTimeoutRef = useRef(null);
+  const countdownIntervalRef = useRef(null);
+  const outcomeTimeoutRef = useRef(null);
+
+  const clearPendingTimers = () => {
+    if (commitTimeoutRef.current) {
+      clearTimeout(commitTimeoutRef.current);
+      commitTimeoutRef.current = null;
+    }
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+  };
 
   useEffect(() => {
     return () => {
-      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+      clearPendingTimers();
+      if (outcomeTimeoutRef.current) clearTimeout(outcomeTimeoutRef.current);
     };
   }, []);
 
-  // Real responders loaded from API or mesh backhaul (Zero-Fabrication: no demo fallbacks)
-  const displayResponders = Array.isArray(responders) ? responders : [];
-
-  const deployedCount = displayResponders.filter(
-    (r) => (r.availability || r.status) === 'ON_SCENE' || (r.availability || r.status) === 'ACTIVE'
-  ).length;
-  const inTransitCount = displayResponders.filter(
-    (r) => (r.availability || r.status) === 'EN_ROUTE' || (r.availability || r.status) === 'ASSIGNED'
-  ).length;
-  const availableCount = displayResponders.filter(
-    (r) => (r.availability || r.status) === 'AVAILABLE'
-  ).length;
-
-  const selectedResponder = displayResponders.find((r) => r.id === selectedResponderId);
-
-  // Compute distance from selected responder to target incident
-  const incidentLat = dispatchIncident?.latitude ?? dispatchIncident?.lat;
-  const incidentLon = dispatchIncident?.longitude ?? dispatchIncident?.lng;
-  const responderLat = selectedResponder?.last_latitude ?? selectedResponder?.latitude;
-  const responderLon = selectedResponder?.last_longitude ?? selectedResponder?.longitude;
-  const calculatedDistance = calculateHaversineDistanceKm(incidentLat, incidentLon, responderLat, responderLon);
-
-  const handleConfirmDispatch = async () => {
-    if (!dispatchIncident || !selectedResponderId) {
-      setDispatchError('Select a field responder to dispatch.');
-      return;
+  useEffect(() => {
+    if (isOpen) {
+      setErrorMsg('');
     }
+  }, [isOpen, incident?.id]);
 
+  const availableRoles = useMemo(() => {
+    const merged = [...DEFAULT_ROLES];
+    const seen = new Set(merged.map((r) => r.code));
+    for (const r of roles) {
+      const roleName = (r.name || r.code || '').toUpperCase();
+      if (!r.is_archived && roleName && !seen.has(roleName)) {
+        seen.add(roleName);
+        merged.push({ ...r, code: roleName, label: r.description || r.label || roleName });
+      } else if (!r.is_archived && roleName && seen.has(roleName)) {
+        const idx = merged.findIndex((m) => m.code === roleName);
+        if (idx >= 0) merged[idx] = { ...merged[idx], ...r, code: roleName, label: r.description || r.label || merged[idx].label };
+      }
+    }
+    return merged;
+  }, [roles]);
+
+  const executeCommit = async (payload) => {
+    clearPendingTimers();
+    setPendingDispatch(null);
     setIsSubmitting(true);
-    setDispatchError(null);
-    setDispatchSuccess(null);
-
-    const targetIncidentId = dispatchIncident.id || dispatchIncident.uuid;
-    const responderCallsign = selectedResponder?.callsign || selectedResponder?.name || 'Unit';
-
+    setErrorMsg('');
     try {
-      if (token) {
-        await createV1Assignment(token, {
-          incident_id: targetIncidentId,
-          responder_id: selectedResponderId,
-          role: assignedRole,
-          notes: operationalNotes || `Dispatched to ${dispatchIncident.emergencyType || 'incident'}`,
-        });
-      }
-
-      setDispatchSuccess('Tactical assignment successfully committed and relayed to field mesh.');
-
-      // Start 5-second Undo Toast
-      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
-      setUndoToast({
-        secondsLeft: 5,
-        responderName: responderCallsign,
-        role: assignedRole,
-        incidentId: targetIncidentId,
+      const result = await createV1Assignment(token, {
+        incident_id: payload.incidentId,
+        responder_id: payload.responderId || undefined,
+        team_id: payload.teamId || undefined,
+        role: payload.roleCode,
       });
-
-      undoTimerRef.current = setInterval(() => {
-        setUndoToast((prev) => {
-          if (!prev || prev.secondsLeft <= 1) {
-            clearInterval(undoTimerRef.current);
-            return null;
-          }
-          return { ...prev, secondsLeft: prev.secondsLeft - 1 };
-        });
-      }, 1000);
-
-      setTimeout(() => {
-        if (onAssignmentSuccess) {
-          onAssignmentSuccess({
-            incidentId: targetIncidentId,
-            responderId: selectedResponderId,
-            role: assignedRole,
-          });
-        }
-        onCloseDispatchModal();
-      }, 1000);
+      setDispatchOutcome({
+        type: 'success',
+        message: `Tactical assignment successfully committed and relayed to field mesh (#${payload.incidentId} -> ${payload.targetName}).`,
+      });
+      onDispatchSuccess?.(result);
+      outcomeTimeoutRef.current = setTimeout(() => setDispatchOutcome(null), 5000);
     } catch (err) {
-      if (err.status === 409 || (err.message && err.message.includes('409'))) {
-        setDispatchError(
-          'CONCURRENCY CONFLICT (HTTP 409): Responder is already committed to an active incident. Select an available unit.'
-        );
-      } else {
-        setDispatchError(err.message || 'Dispatch operation failed. Check mesh gateway status.');
-      }
+      const message =
+        err.status === 409
+          ? `CONCURRENCY CONFLICT (HTTP 409): ${err.message || 'Responder is already assigned or unavailable.'}`
+          : err.message || 'Dispatch assignment failed.';
+      setErrorMsg(message);
+      setDispatchOutcome({
+        type: 'error',
+        message,
+      });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleUndoDispatch = () => {
-    if (undoTimerRef.current) clearInterval(undoTimerRef.current);
-    setUndoToast(null);
-    setDispatchSuccess('Dispatch assignment revoked by commander.');
+  const handleQueueDispatch = () => {
+    if (!incident) return;
+    if (!selectedResponderId && !selectedTeamId) {
+      setErrorMsg('Select a field unit/responder or team before dispatching.');
+      return;
+    }
+
+    clearPendingTimers();
+    const chosenResponder = responders.find(
+      (r) => String(r.id) === String(selectedResponderId)
+    );
+    const chosenTeam = teams.find((t) => String(t.id) === String(selectedTeamId));
+    const targetName =
+      chosenResponder?.name ||
+      chosenResponder?.callsign ||
+      chosenTeam?.name ||
+      'Selected Unit';
+
+    const payload = {
+      incidentId: incident.id || incident.uuid,
+      incidentTitle: incident.title || incident.incident_type || `Incident #${incident.id}`,
+      responderId: selectedResponderId ? Number(selectedResponderId) || selectedResponderId : null,
+      teamId: selectedTeamId ? Number(selectedTeamId) || selectedTeamId : null,
+      roleCode: selectedRoleCode,
+      targetName,
+      secondsLeft: UNDO_WINDOW_SECONDS,
+    };
+
+    setErrorMsg('');
+    setDispatchOutcome(null);
+    setPendingDispatch(payload);
+
+    // Close modal immediately for non-blocking triage while giving 5s to cancel
+    onClose?.();
+
+    countdownIntervalRef.current = setInterval(() => {
+      setPendingDispatch((prev) =>
+        prev && prev.secondsLeft > 1
+          ? { ...prev, secondsLeft: prev.secondsLeft - 1 }
+          : prev
+      );
+    }, 1000);
+
+    commitTimeoutRef.current = setTimeout(() => {
+      executeCommit(payload);
+    }, UNDO_WINDOW_SECONDS * 1000);
   };
+
+  const handleUndoDispatch = () => {
+    clearPendingTimers();
+    setPendingDispatch(null);
+    setDispatchOutcome({
+      type: 'cancelled',
+      message: 'Dispatch cancelled before server transmission.',
+    });
+    outcomeTimeoutRef.current = setTimeout(() => setDispatchOutcome(null), 4000);
+  };
+
+  const handleCreateCustomRole = async (e) => {
+    e.preventDefault();
+    const name = newRoleCode.trim().toUpperCase().replace(/\s+/g, '_');
+    const description = newRoleLabel.trim();
+    if (!name) {
+      setRoleError('Role code/name is required.');
+      return;
+    }
+    setRoleBusy(true);
+    setRoleError('');
+    try {
+      await createV1Role(token, { name, description });
+      setNewRoleCode('');
+      setNewRoleLabel('');
+      onRolesChanged?.();
+    } catch (err) {
+      setRoleError(err.message || 'Failed to create role (Commander permissions required).');
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleSaveRoleRename = async (roleId) => {
+    if (!editingRoleLabel.trim()) return;
+    setRoleBusy(true);
+    setRoleError('');
+    try {
+      await updateV1Role(token, roleId, {
+        name: editingRoleLabel.trim().toUpperCase().replace(/\s+/g, '_'),
+      });
+      setEditingRoleId(null);
+      setEditingRoleLabel('');
+      onRolesChanged?.();
+    } catch (err) {
+      setRoleError(err.message || 'Failed to update role.');
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleArchiveRole = async (roleId) => {
+    setRoleBusy(true);
+    setRoleError('');
+    try {
+      await archiveV1Role(token, roleId);
+      onRolesChanged?.();
+    } catch (err) {
+      setRoleError(err.message || 'Failed to archive role.');
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  if (!isOpen && !pendingDispatch && !dispatchOutcome) {
+    return null;
+  }
 
   return (
     <>
-      {/* Right Column: Field Responders Telemetry */}
-      <aside className="w-80 md:w-88 xl:w-96 flex flex-col bg-[#0b0f19] border-l border-[#334155] shrink-0 z-20 select-none">
-        {/* Panel Header & Statistics */}
-        <div className="p-2.5 bg-[#111827] border-b border-[#334155]">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-sky-400" />
-              <h2 className="font-bold text-xs uppercase tracking-wider text-slate-100">
-                FIELD ASSET TELEMETRY
-              </h2>
+      {/* Main Dispatch Modal */}
+      {isOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dispatch-modal-title"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#111827] border border-[#475569] rounded-md shadow-2xl overflow-hidden">
+            {/* Header */}
+            <div className="px-4 py-3 bg-[#0f172a] border-b border-[#334155] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="dispatch-modal-title"
+                  className="text-sm font-bold text-[#f8fafc] uppercase tracking-wider flex items-center gap-2 truncate"
+                >
+                  <Send className="w-4 h-4 text-[#38bdf8] shrink-0" aria-hidden="true" />
+                  <span>
+                    {incident
+                      ? `DISPATCH ASSIGNMENT // COMMAND OVERRIDE (#${incident.id || incident.uuid})`
+                      : 'FIELD RESPONDER ROSTER & DISPATCH'}
+                  </span>
+                </h2>
+                <p className="text-xs text-[#cbd5e1] truncate mt-0.5">
+                  {incident
+                    ? `${incident.title || incident.incident_type || 'Emergency SOS'} — Severity P${
+                        incident.severity ?? incident.priority_score ?? '?'
+                      }`
+                    : 'Zero-Fabrication live responder status monitor'}
+                </p>
+              </div>
+              {onClose && (
+                <button
+                  type="button"
+                  aria-label="Close dispatch modal"
+                  onClick={onClose}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] border border-[#475569] rounded"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
-            <Radio className="w-3.5 h-3.5 text-emerald-400" />
-          </div>
 
-          {/* Quick Metrics */}
-          <div className="grid grid-cols-3 gap-1 bg-[#0b0f19] p-1.5 border border-[#334155] text-center font-mono rounded">
-            <div>
-              <span className="text-emerald-400 font-bold text-sm block">
-                {deployedCount}
-              </span>
-              <span className="text-slate-400 text-[9px] block">DEPLOYED</span>
-            </div>
-            <div>
-              <span className="text-sky-400 font-bold text-sm block">
-                {inTransitCount}
-              </span>
-              <span className="text-slate-400 text-[9px] block">IN TRANSIT</span>
-            </div>
-            <div>
-              <span className="text-slate-200 font-bold text-sm block">
-                {availableCount}
-              </span>
-              <span className="text-slate-400 text-[9px] block">AVAILABLE</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Responders Cards Stream */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-2">
-          {displayResponders.length === 0 ? (
-            <div
-              data-testid="empty-responders"
-              className="flex flex-col items-center justify-center p-6 text-center text-slate-500 font-mono text-xs border border-dashed border-[#334155] rounded-lg mt-4"
-            >
-              <Users className="w-8 h-8 text-slate-600 mb-2" />
-              <span className="font-semibold text-slate-300">NO FIELD ASSETS ONLINE</span>
-              <span className="text-[10px] text-slate-500 mt-1">
-                Zero-Fabrication active. Connect field radios or register SAR personnel to populate live telemetry.
-              </span>
-            </div>
-          ) : (
-            displayResponders.map((resp) => {
-              const status = resp.availability || resp.status || 'AVAILABLE';
-              const isAvail = status === 'AVAILABLE';
-              const isOnScene = status === 'ON_SCENE' || status === 'ACTIVE';
-
-              // Calculate distance to active incident if present
-              const rLat = resp.last_latitude ?? resp.latitude;
-              const rLon = resp.last_longitude ?? resp.longitude;
-              const distToIncident = calculateHaversineDistanceKm(incidentLat, incidentLon, rLat, rLon);
-
-              return (
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {errorMsg && (
                 <div
-                  key={resp.id}
-                  className="bg-[#111827] border border-[#334155] rounded p-2.5 hover:border-slate-500 transition-colors"
+                  role="alert"
+                  data-testid="dispatch-error-banner"
+                  className="p-3 bg-[#450a0a] border border-[#dc2626] rounded text-xs text-[#fecaca] flex items-center gap-2"
                 >
-                  {/* Header: Callsign & Status */}
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div>
-                      <span className="font-bold text-xs text-slate-100 block">
-                        {resp.callsign || resp.name}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-400">
-                        {resp.name || resp.callsign} // {resp.team || resp.responder_type || 'SAR SQUAD'}
-                      </span>
-                    </div>
-                    <span
-                      className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                        isOnScene
-                          ? 'bg-emerald-950/60 text-emerald-400 border-emerald-600/50'
-                          : isAvail
-                          ? 'bg-sky-950/60 text-sky-400 border-sky-600/50'
-                          : 'bg-amber-950/60 text-amber-400 border-amber-600/50'
-                      }`}
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {/* Role Selection + Manager Toggle */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
+                    Mission Role Assignment
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="manage-roles-btn"
+                    onClick={() => setShowRoleManager((v) => !v)}
+                    className="min-h-[44px] px-3 py-1.5 text-xs font-semibold bg-[#1e293b] hover:bg-[#334155] text-[#e0f2fe] border border-[#475569] rounded flex items-center gap-1.5"
+                  >
+                    <Shield className="w-3.5 h-3.5 text-[#38bdf8]" aria-hidden="true" />
+                    <span>{showRoleManager ? 'Hide Role Manager' : 'Manage Roles'}</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {availableRoles.map((role) => {
+                    const active = selectedRoleCode === role.code;
+                    return (
+                      <button
+                        key={role.code}
+                        type="button"
+                        onClick={() => setSelectedRoleCode(role.code)}
+                        className={`min-h-[44px] px-3 py-2 rounded border text-xs font-bold transition-colors ${
+                          active
+                            ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                            : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569] hover:bg-[#334155]'
+                        }`}
+                      >
+                        {role.code}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Role CRUD Drawer (Commanders Only server-enforced) */}
+              {showRoleManager && (
+                <div
+                  data-testid="role-manager-panel"
+                  className="p-3 bg-[#0f172a] border border-[#475569] rounded space-y-3"
+                >
+                  <h3 className="text-xs font-bold uppercase text-[#f8fafc]">
+                    Tactical Role Registry
+                  </h3>
+                  {roleError && (
+                    <div
+                      role="alert"
+                      className="p-2 bg-[#450a0a] border border-[#dc2626] rounded text-xs text-[#fecaca]"
                     >
-                      {status}
-                    </span>
-                  </div>
-
-                  {/* Vitals Telemetry Grid */}
-                  <div className="grid grid-cols-2 gap-1 bg-[#0b0f19] p-2 border border-[#334155] rounded font-mono text-[10px] my-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">HR:</span>
-                      <span className="text-red-400 font-bold flex items-center gap-0.5">
-                        <Heart className="w-2.5 h-2.5 text-red-500" />
-                        {resp.heartRate || 78} BPM
-                      </span>
+                      {roleError}
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">O2:</span>
-                      <span className="text-sky-400 font-bold">
-                        {resp.o2Level || 98}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">BAT:</span>
-                      <span className="text-emerald-400 font-bold">
-                        {resp.battery || 85}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">SIG:</span>
-                      <span className="text-slate-300">
-                        {resp.rssi || -68} dBm
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Location & Distance Telemetry */}
-                  <div className="text-[10px] font-mono text-slate-400 pb-1 flex items-center justify-between">
-                    {rLat !== undefined && rLat !== null ? (
-                      <span>POS: {rLat.toFixed(4)}, {rLon?.toFixed(4)}</span>
-                    ) : (
-                      <span className="text-slate-500">POS: Pending fix</span>
-                    )}
-                    {dispatchIncident && (
-                      <span className="text-sky-400 font-bold flex items-center gap-0.5">
-                        <Navigation className="w-2.5 h-2.5" />
-                        {formatDistance(distToIncident)}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Action footer */}
-                  <div className="flex items-center justify-between text-[10px] font-mono pt-1.5 border-t border-[#334155]">
-                    <span className="text-slate-400">FREQ: 433.850 MHz</span>
-                    <span className="text-sky-400 cursor-pointer hover:underline">
-                      PTT READY
-                    </span>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </aside>
-
-      {/* Tactical Dispatch Modal Dialog */}
-      {dispatchIncident && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 select-none">
-          <div className="w-full max-w-lg bg-[#111827] border border-slate-700 rounded-lg shadow-2xl p-5 font-mono text-xs">
-            {/* Modal Title */}
-            <div className="flex items-center justify-between border-b border-[#334155] pb-3 mb-3">
-              <div className="flex items-center gap-2">
-                <Send className="w-4 h-4 text-red-500" />
-                <h3 className="font-bold text-sm text-slate-100 tracking-wider uppercase">
-                  DISPATCH ASSIGNMENT // COMMAND OVERRIDE
-                </h3>
-              </div>
-              <button
-                onClick={onCloseDispatchModal}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Target Incident Context */}
-            <div className="bg-[#0b0f19] border border-[#334155] rounded p-3 mb-3">
-              <div className="flex justify-between items-center mb-1">
-                <span className="text-red-400 font-bold">
-                  INCIDENT: {dispatchIncident.emergencyType || 'EMERGENCY BEACON'}
-                </span>
-                <span className="text-slate-400 text-[10px]">
-                  ID: {(dispatchIncident.uuid || dispatchIncident.id || 'N/A').substring(0, 16)}
-                </span>
-              </div>
-              <p className="font-sans text-xs text-slate-300 line-clamp-2">
-                {dispatchIncident.message || 'Distress signal received without payload notes.'}
-              </p>
-              {incidentLat !== undefined && incidentLat !== null && (
-                <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-                  <Navigation className="w-3 h-3 text-red-400" />
-                  <span>TARGET COORD: {Number(incidentLat).toFixed(4)}, {Number(incidentLon).toFixed(4)}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Error / Conflict Banner */}
-            {dispatchError && (
-              <div className="mb-3 p-2.5 bg-red-950/70 border border-red-700 text-red-200 text-xs flex items-center gap-2 rounded">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-                <span>{dispatchError}</span>
-              </div>
-            )}
-
-            {/* Success Banner */}
-            {dispatchSuccess && (
-              <div className="mb-3 p-2.5 bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs flex items-center gap-2 rounded">
-                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{dispatchSuccess}</span>
-              </div>
-            )}
-
-            {/* Unit Selection */}
-            <div className="space-y-3 mb-4">
-              <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">
-                  SELECT FIELD UNIT / RESPONDER:
-                </label>
-                <select
-                  data-testid="responder-select"
-                  value={selectedResponderId}
-                  onChange={(e) => setSelectedResponderId(e.target.value)}
-                  className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs px-2.5 py-2 focus:border-sky-500 outline-none"
-                >
-                  <option value="">-- CHOOSE FIELD RESPONDER --</option>
-                  {displayResponders.length === 0 ? (
-                    <option disabled value="">No field responders online</option>
-                  ) : (
-                    displayResponders.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.callsign || r.name} ({r.availability || r.status}) - {r.team || r.responder_type || 'Field Team'}
-                      </option>
-                    ))
                   )}
-                </select>
-              </div>
 
-              <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">
-                  TACTICAL MISSION ROLE:
-                </label>
-                <select
-                  value={assignedRole}
-                  onChange={(e) => setAssignedRole(e.target.value)}
-                  className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs px-2.5 py-2 focus:border-sky-500 outline-none"
-                >
-                  <option value="LEAD">LEAD (Primary Incident Commander)</option>
-                  <option value="MEDIC">MEDIC (Triage & Stabilization)</option>
-                  <option value="RESCUE">RESCUE (Extraction / Search)</option>
-                  <option value="HAZMAT">HAZMAT (Containment & Neutralization)</option>
-                  <option value="SUPPORT">SUPPORT (Comms & Perimeter)</option>
-                </select>
-              </div>
+                  <form onSubmit={handleCreateCustomRole} className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      aria-label="New role code"
+                      placeholder="CODE (e.g. K9_SAR)"
+                      value={newRoleCode}
+                      onChange={(e) => setNewRoleCode(e.target.value)}
+                      className="w-32 min-h-[44px] bg-[#111827] border border-[#475569] rounded px-2.5 text-xs text-[#f8fafc] font-mono uppercase"
+                    />
+                    <input
+                      type="text"
+                      aria-label="New role label"
+                      placeholder="Role title (e.g. K9 Search Team)"
+                      value={newRoleLabel}
+                      onChange={(e) => setNewRoleLabel(e.target.value)}
+                      className="flex-1 min-w-[160px] min-h-[44px] bg-[#111827] border border-[#475569] rounded px-2.5 text-xs text-[#f8fafc]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={roleBusy}
+                      className="min-h-[44px] px-3 py-2 bg-[#047857] hover:bg-[#059669] disabled:opacity-50 text-[#f8fafc] border border-[#34d399] rounded text-xs font-bold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Role</span>
+                    </button>
+                  </form>
 
-              <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">
-                  OPERATIONAL DIRECTIVE & LOADOUT NOTES:
-                </label>
-                <textarea
-                  rows={2}
-                  value={operationalNotes}
-                  onChange={(e) => setOperationalNotes(e.target.value)}
-                  placeholder="Specify entry vector, radio channel, and equipment requirements..."
-                  className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs p-2.5 focus:border-sky-500 outline-none"
-                />
-              </div>
-
-              {/* Tactical Confirmation & Distance Summary */}
-              {selectedResponder && (
-                <div className="bg-[#1e293b]/70 border border-sky-800/60 rounded p-2.5 text-[11px] text-slate-300">
-                  <div className="flex items-center justify-between font-bold text-sky-400 mb-1">
-                    <span>DEPLOYMENT VECTOR:</span>
-                    <span>DISTANCE: {formatDistance(calculatedDistance)}</span>
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    Deploying <span className="text-white font-semibold">{selectedResponder.callsign || selectedResponder.name}</span> ({assignedRole}) to target zone.
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {roles.map((r) => {
+                      const rName = r.name || r.code;
+                      const rDesc = r.description || r.label || '';
+                      return (
+                      <div
+                        key={r.id || rName}
+                        className="flex items-center justify-between gap-2 p-2 bg-[#111827] border border-[#334155] rounded text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="font-mono font-bold text-[#38bdf8] shrink-0">
+                            {rName}
+                          </span>
+                          {editingRoleId === r.id ? (
+                            <input
+                              type="text"
+                              value={editingRoleLabel}
+                              onChange={(e) => setEditingRoleLabel(e.target.value)}
+                              className="min-h-[44px] flex-1 bg-[#0f172a] border border-[#38bdf8] rounded px-2 text-xs text-[#f8fafc]"
+                            />
+                          ) : (
+                            <span className="text-[#e2e8f0] truncate">
+                              {rDesc}
+                              {r.is_archived ? ' (Archived)' : ''}
+                            </span>
+                          )}
+                        </div>
+                        {!r.is_default && r.id && !r.is_archived && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {editingRoleId === r.id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSaveRoleRename(r.id)}
+                                className="min-h-[44px] px-2.5 bg-[#0369a1] text-[#f8fafc] rounded font-semibold"
+                              >
+                                Save
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label={`Rename role ${rName}`}
+                                onClick={() => {
+                                  setEditingRoleId(r.id);
+                                  setEditingRoleLabel(rName);
+                                }}
+                                className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1e293b] text-[#e2e8f0] border border-[#475569] rounded"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Archive role ${rName}`}
+                              onClick={() => handleArchiveRole(r.id)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#450a0a] text-[#fecaca] border border-[#dc2626] rounded"
+                            >
+                              <Archive className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
+
+              {/* Team Selection */}
+              {teams.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="team-select"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#cbd5e1] mb-1.5"
+                  >
+                    Optional Team Dispatch
+                  </label>
+                  <select
+                    id="team-select"
+                    value={selectedTeamId}
+                    onChange={(e) => setSelectedTeamId(e.target.value)}
+                    className="w-full min-h-[44px] bg-[#0f172a] border border-[#475569] rounded px-3 text-xs text-[#f8fafc]"
+                  >
+                    <option value="">-- Individual Unit Only --</option>
+                    {teams.map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name} ({team.team_type || 'Field Team'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Responder Cards (Strict Truthful Telemetry & Authorized Vitals Only) */}
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label
+                    htmlFor="responder-select-dropdown"
+                    className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]"
+                  >
+                    Available Responders ({responders.length})
+                  </label>
+                  <select
+                    id="responder-select-dropdown"
+                    data-testid="responder-select"
+                    value={selectedResponderId}
+                    onChange={(e) => setSelectedResponderId(e.target.value)}
+                    className="min-h-[44px] bg-[#0f172a] border border-[#475569] rounded px-3 text-xs text-[#f8fafc]"
+                  >
+                    <option value="">-- Select Field Unit --</option>
+                    {responders.map((resp) => (
+                      <option key={resp.id} value={String(resp.id)}>
+                        {resp.name || resp.callsign || `Unit #${resp.id}`} ({resp.availability || resp.status || 'UNKNOWN'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {responders.length === 0 ? (
+                  <div
+                    data-testid="empty-responders"
+                    className="p-4 bg-[#0f172a] border border-dashed border-[#475569] rounded text-center text-xs text-[#cbd5e1]"
+                  >
+                    <Users className="w-6 h-6 mx-auto mb-1.5 text-[#94a3b8]" aria-hidden="true" />
+                    <p className="font-bold text-[#f8fafc] uppercase">NO FIELD ASSETS ONLINE</p>
+                    <p className="text-[11px] text-[#94a3b8] mt-1">
+                      Zero-Fabrication active. Connect field radios or register SAR personnel to populate live telemetry.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {responders.map((resp) => {
+                      const isSelected = String(selectedResponderId) === String(resp.id);
+                      const avail = (resp.availability || resp.status || 'UNKNOWN').toUpperCase();
+                      const authVitals = resp.authorized_vitals;
+
+                      const hrText = formatTelemetry(resp, authVitals, ['heart_rate', 'heartRate'], ' BPM');
+                      const o2Text = formatTelemetry(resp, authVitals, ['o2_level', 'o2Level'], '%');
+                      const battText = formatTelemetry(resp, authVitals, ['battery_level', 'battery'], '%');
+                      const rssiText = formatTelemetry(resp, authVitals, ['rssi'], ' dBm');
+
+                      return (
+                        <button
+                          key={resp.id}
+                          type="button"
+                          data-testid={`responder-option-${resp.id}`}
+                          onClick={() => setSelectedResponderId(String(resp.id))}
+                          className={`w-full text-left p-3 rounded border transition-colors ${
+                            isSelected
+                              ? 'bg-[#082f49] border-[#38bdf8]'
+                              : 'bg-[#0f172a] border-[#334155] hover:border-[#64748b]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <span className="text-xs font-bold text-[#f8fafc]">
+                              {resp.callsign ? `${resp.callsign} // ` : ''}
+                              {resp.name || `Unit #${resp.id}`}
+                              {resp.responder_type ? ` (${resp.responder_type})` : ''}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold ${
+                                avail === 'AVAILABLE'
+                                  ? 'bg-[#064e3b] text-[#a7f3d0] border-[#059669]'
+                                  : avail === 'BUSY' || avail === 'DEPLOYED'
+                                  ? 'bg-[#451a03] text-[#fde68a] border-[#d97706]'
+                                  : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569]'
+                              }`}
+                            >
+                              {avail}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono text-[#cbd5e1]">
+                            <span className="flex items-center gap-1">
+                              <Activity className="w-3 h-3 text-[#f87171]" aria-hidden="true" />
+                              <span>HR: {hrText}</span>
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Shield className="w-3 h-3 text-[#38bdf8]" aria-hidden="true" />
+                              <span>SpO2: {o2Text}</span>
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Battery className="w-3 h-3 text-[#34d399]" aria-hidden="true" />
+                              <span>Batt: {battText}</span>
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Radio className="w-3 h-3 text-[#fbbf24]" aria-hidden="true" />
+                              <span>RSSI: {rssiText}</span>
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#334155]">
-              <button
-                onClick={onCloseDispatchModal}
-                disabled={isSubmitting}
-                className="px-3.5 py-2 bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-bold text-xs border border-[#334155] rounded min-h-[44px]"
-              >
-                CANCEL / STANDBY
-              </button>
-              <button
-                data-testid="confirm-dispatch-btn"
-                onClick={handleConfirmDispatch}
-                disabled={isSubmitting || !selectedResponderId}
-                className={`px-4 py-2 font-bold text-xs tracking-wider rounded border flex items-center gap-1.5 min-h-[44px] ${
-                  isSubmitting || !selectedResponderId
-                    ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
-                    : 'bg-red-600 hover:bg-red-700 text-white border-red-500 shadow-lg'
-                }`}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{isSubmitting ? 'DISPATCHING...' : 'CONFIRM DISPATCH'}</span>
-              </button>
+            {/* Footer */}
+            <div className="px-4 py-3 bg-[#0f172a] border-t border-[#334155] flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#94a3b8]">
+                Delayed commit: 5-second undo window before mesh transmission.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[44px] px-4 py-2 bg-[#1e293b] hover:bg-[#334155] text-[#e2e8f0] border border-[#475569] rounded text-xs font-bold"
+                >
+                  CANCEL
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-dispatch-btn"
+                  disabled={isSubmitting || (!selectedResponderId && !selectedTeamId)}
+                  onClick={handleQueueDispatch}
+                  className="min-h-[44px] px-4 py-2 bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-40 text-[#f8fafc] border border-[#38bdf8] rounded text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>CONFIRM DISPATCH</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* 5-Second Undo Toast Notification */}
-      {undoToast && (
+      {/* True Delayed-Commit Floating Undo Toast */}
+      {pendingDispatch && (
         <div
+          role="status"
+          aria-live="polite"
           data-testid="undo-dispatch-toast"
-          className="fixed bottom-12 right-6 z-50 flex items-center gap-3 bg-[#111827] border-2 border-amber-500 text-white px-4 py-3 rounded-lg shadow-2xl font-mono text-xs animate-bounce"
+          className="fixed bottom-4 right-4 z-[60] max-w-md bg-[#111827] border-2 border-[#f59e0b] rounded-md p-3 shadow-2xl flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-400" />
-            <span>
-              Dispatched <strong>{undoToast.responderName}</strong> ({undoToast.role})
-            </span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Clock className="w-5 h-5 text-[#fbbf24] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#f8fafc] truncate">
+                Dispatching {pendingDispatch.targetName} ({pendingDispatch.roleCode})
+              </p>
+              <p className="text-[11px] text-[#fde68a] font-mono">
+                Transmitting in {pendingDispatch.secondsLeft}s — #
+                {pendingDispatch.incidentId}
+              </p>
+            </div>
           </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="undo-dispatch-btn"
+              onClick={handleUndoDispatch}
+              className="min-h-[44px] px-3 py-1.5 bg-[#7f1d1d] hover:bg-[#991b1b] text-[#fecaca] border border-[#dc2626] rounded text-xs font-bold flex items-center gap-1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>UNDO</span>
+            </button>
+            <button
+              type="button"
+              data-testid="flush-dispatch-btn"
+              onClick={() => executeCommit(pendingDispatch)}
+              className="min-h-[44px] px-3 py-1.5 bg-[#0369a1] hover:bg-[#0284c7] text-[#f8fafc] border border-[#38bdf8] rounded text-xs font-bold"
+            >
+              SEND NOW
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Dispatch Outcome Banner */}
+      {dispatchOutcome && !pendingDispatch && (
+        <div
+          role={dispatchOutcome.type === 'error' ? 'alert' : 'status'}
+          data-testid="dispatch-outcome-toast"
+          className={`fixed bottom-4 right-4 z-[60] max-w-md rounded-md p-3 shadow-2xl border flex items-center gap-2.5 text-xs font-semibold ${
+            dispatchOutcome.type === 'success'
+              ? 'bg-[#064e3b] border-[#34d399] text-[#ecfdf5]'
+              : dispatchOutcome.type === 'error'
+              ? 'bg-[#450a0a] border-[#dc2626] text-[#fecaca]'
+              : 'bg-[#1e293b] border-[#475569] text-[#e2e8f0]'
+          }`}
+        >
+          {dispatchOutcome.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-[#34d399] shrink-0" aria-hidden="true" />
+          ) : dispatchOutcome.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-[#f87171] shrink-0" aria-hidden="true" />
+          ) : (
+            <RotateCcw className="w-4 h-4 text-[#94a3b8] shrink-0" aria-hidden="true" />
+          )}
+          <span>{dispatchOutcome.message}</span>
           <button
-            onClick={handleUndoDispatch}
-            className="flex items-center gap-1 px-3 py-1 bg-amber-600 hover:bg-amber-700 text-black font-bold rounded text-xs transition-colors"
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setDispatchOutcome(null)}
+            className="min-w-[44px] min-h-[44px] -my-2 -mr-2 flex items-center justify-center"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>UNDO ({undoToast.secondsLeft}s)</span>
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       )}

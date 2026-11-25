@@ -6,6 +6,7 @@ import * as api from './api';
 describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
     vi.restoreAllMocks();
 
     class MockWebSocket {
@@ -120,11 +121,14 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
     const responderSelect = screen.getByTestId('responder-select');
     fireEvent.change(responderSelect, { target: { value: 'resp-busy-1' } });
 
-    // Click Confirm Dispatch
+    // Click Confirm Dispatch -> queues 5s delayed-commit undo toast
     const confirmBtn = screen.getByTestId('confirm-dispatch-btn');
     fireEvent.click(confirmBtn);
 
-    // Verify 409 concurrency error banner is displayed
+    const flushBtn = await screen.findByTestId('flush-dispatch-btn');
+    fireEvent.click(flushBtn);
+
+    // Verify 409 concurrency error banner is displayed upon commit
     await waitFor(() => {
       expect(screen.getByText(/CONCURRENCY CONFLICT \(HTTP 409\)/i)).toBeInTheDocument();
     });
@@ -213,14 +217,16 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
     const confirmBtn = screen.getByTestId('confirm-dispatch-btn');
     fireEvent.click(confirmBtn);
 
-    // Verify success banner appears
+    // Verify 5-second delayed-commit undo toast appears BEFORE commit
+    const undoToast = await screen.findByTestId('undo-dispatch-toast');
+    expect(undoToast).toBeInTheDocument();
+    expect(screen.getByText(/UNDO/i)).toBeInTheDocument();
+
+    // Flush immediate send and verify success banner appears
+    fireEvent.click(screen.getByTestId('flush-dispatch-btn'));
     await waitFor(() => {
       expect(screen.getByText(/Tactical assignment successfully committed and relayed to field mesh/i)).toBeInTheDocument();
     });
-
-    // Verify 5-second undo toast appears
-    expect(screen.getByTestId('undo-dispatch-toast')).toBeInTheDocument();
-    expect(screen.getByText(/UNDO/i)).toBeInTheDocument();
   });
 
   it('toggles sunlight mode for glare and high-contrast environments', async () => {

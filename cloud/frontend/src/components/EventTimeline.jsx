@@ -1,272 +1,366 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  History,
-  RotateCcw,
-  Shield,
-  Send,
-  AlertCircle,
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
-  Filter,
-  Bookmark,
-  BookmarkCheck,
-  Download
+  Download,
+  Maximize2,
+  Pin,
+  PinOff,
+  Radio,
+  RotateCcw,
+  Send,
 } from 'lucide-react';
 import { fetchV1Replay } from '../api';
 
-const FILTER_TABS = ['ALL', 'SOS', 'ASSIGNMENT', 'NODE', 'SYSTEM'];
+const ROW_STRIDE = 44;
+const DEFAULT_VIEWPORT_HEIGHT = 240;
+const OVERSCAN = 4;
+const STORAGE_KEY = 'meshlink_timeline_height';
+
+function getInitialMode() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'COLLAPSED' || saved === 'HALF' || saved === 'FULL') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+  return 'COLLAPSED';
+}
 
 export default function EventTimeline({
   events = [],
-  token,
+  token = '',
   onReplayLoaded,
 }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [replaySinceSeq, setReplaySinceSeq] = useState('0');
+  const [heightMode, setHeightMode] = useState(getInitialMode);
+  const [filterType, setFilterType] = useState('ALL');
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState(() => new Set());
+  const [sinceSeq, setSinceSeq] = useState(0);
   const [isReplaying, setIsReplaying] = useState(false);
-  const [replayError, setReplayError] = useState(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT);
 
-  // Filter & Pinning State
-  const [selectedFilter, setSelectedFilter] = useState('ALL');
-  const [pinnedIds, setPinnedIds] = useState(new Set());
+  const viewportRef = useRef(null);
 
-  const handleTriggerReplay = async () => {
+  const setAndPersistMode = (mode) => {
+    setHeightMode(mode);
+    try {
+      localStorage.setItem(STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || heightMode === 'COLLAPSED') return undefined;
+    const measure = () => {
+      if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(measure);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    return undefined;
+  }, [heightMode]);
+
+  const displayEvents = useMemo(() => {
+    return events.filter((ev, idx) => {
+      const id = String(ev.id || ev.seq || ev.stream_seq || ev.timestamp || idx);
+      if (pinnedOnly && !pinnedIds.has(id)) return false;
+      if (filterType === 'ALL') return true;
+      const evType = (ev.event_type || ev.type || '').toUpperCase();
+      if (filterType === 'SOS') return evType.includes('INCIDENT') || evType.includes('SOS');
+      if (filterType === 'ASSIGNMENT') return evType.includes('ASSIGN') || evType.includes('DISPATCH');
+      if (filterType === 'MESH') return evType.includes('NODE') || evType.includes('MESH') || evType.includes('TELEMETRY');
+      return true;
+    });
+  }, [events, filterType, pinnedOnly, pinnedIds]);
+
+  const togglePin = (id) => {
+    const strId = String(id);
+    setPinnedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(strId)) next.delete(strId);
+      else next.add(strId);
+      return next;
+    });
+  };
+
+  const handleReplay = async () => {
     if (!token) return;
     setIsReplaying(true);
-    setReplayError(null);
     try {
-      const data = await fetchV1Replay(token, parseInt(replaySinceSeq || '0', 10), 50);
-      if (onReplayLoaded && data.events) {
-        onReplayLoaded(data.events);
-      }
-    } catch (err) {
-      setReplayError(err.message || 'Replay failed.');
+      const data = await fetchV1Replay(token, Number(sinceSeq) || 0, 100);
+      const list = Array.isArray(data) ? data : data?.events || [];
+      onReplayLoaded?.(list);
+    } catch {
+      // Ignored if offline
     } finally {
       setIsReplaying(false);
     }
   };
 
-  const togglePin = (eventId) => {
-    setPinnedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(eventId)) {
-        next.delete(eventId);
-      } else {
-        next.add(eventId);
-      }
-      return next;
-    });
+  const handleExport = (format) => {
+    try {
+      const content =
+        format === 'json'
+          ? JSON.stringify(displayEvents, null, 2)
+          : [
+              'timestamp,event_type,summary',
+              ...displayEvents.map((e) =>
+                `"${e.timestamp || e.created_at || ''}","${e.event_type || e.type || ''}","${String(
+                  e.summary || e.message || ''
+                ).replace(/"/g, '""')}"`
+              ),
+            ].join('\n');
+      const blob = new Blob([content], {
+        type: format === 'json' ? 'application/json' : 'text/csv',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `meshlink-events.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Safe fallback in environments without URL.createObjectURL
+    }
   };
 
-  // Filter events by selected category
-  const filteredEvents = events.filter((ev) => {
-    if (selectedFilter === 'ALL') return true;
-    const type = (ev.event_type || ev.type || '').toUpperCase();
-    if (selectedFilter === 'SOS') return type.includes('SOS') || type.includes('EMERGENCY');
-    if (selectedFilter === 'ASSIGNMENT') return type.includes('ASSIGN') || type.includes('DISPATCH');
-    if (selectedFilter === 'NODE') return type.includes('NODE') || type.includes('ROUTER') || type.includes('RADIO');
-    if (selectedFilter === 'SYSTEM') return type.includes('SYSTEM') || type.includes('CONFIG') || type.includes('AUTH');
-    return true;
-  });
+  const totalHeight = displayEvents.length * ROW_STRIDE;
+  const effHeight = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT;
+  const startIdx = Math.max(0, Math.floor(scrollTop / ROW_STRIDE) - OVERSCAN);
+  const endIdx = Math.min(
+    displayEvents.length,
+    Math.ceil((scrollTop + effHeight) / ROW_STRIDE) + OVERSCAN
+  );
+  const visibleEvents = displayEvents.slice(startIdx, endIdx);
 
-  // Sort pinned to top if any, then chronological order
-  const displayEvents = [...filteredEvents].sort((a, b) => {
-    const aId = a.id || a.stream_seq || a.seq;
-    const bId = b.id || b.stream_seq || b.seq;
-    const aPinned = pinnedIds.has(aId);
-    const bPinned = pinnedIds.has(bId);
-    if (aPinned && !bPinned) return -1;
-    if (!aPinned && bPinned) return 1;
-    return 0;
-  });
-
-  // Export JSON debrief
-  const handleExportJson = () => {
-    if (events.length === 0) return;
-    const jsonStr = JSON.stringify(events, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `incident-stream-events-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  // Export CSV debrief
-  const handleExportCsv = () => {
-    if (events.length === 0) return;
-    const headers = ['stream_seq', 'event_type', 'timestamp', 'payload'];
-    const rows = events.map((e) => [
-      e.stream_seq || e.seq || '',
-      `"${(e.event_type || e.type || 'STREAM_EVENT').replace(/"/g, '""')}"`,
-      `"${(e.created_at || e.timestamp || '').replace(/"/g, '""')}"`,
-      `"${(typeof e.payload === 'string' ? e.payload : JSON.stringify(e.payload || '')).replace(/"/g, '""')}"`,
-    ]);
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `incident-stream-events-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const containerHeightClass =
+    heightMode === 'FULL'
+      ? 'h-[75vh]'
+      : heightMode === 'HALF'
+      ? 'h-[40vh]'
+      : 'h-auto';
 
   return (
-    <div className="bg-[#0b0f19] border-t border-[#334155] font-mono text-xs select-none">
-      {/* Timeline Toggle Bar */}
-      <div
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="px-3 py-1.5 bg-[#111827] hover:bg-slate-800 cursor-pointer flex items-center justify-between border-b border-[#334155] transition-colors"
-      >
-        <div className="flex items-center gap-2">
-          <Activity className="w-3.5 h-3.5 text-sky-400" />
-          <span className="font-bold text-[11px] text-slate-200 tracking-wider uppercase">
-            REAL-TIME STREAM AUDIT TIMELINE ({events.length} EVENTS BUFFERED)
+    <section
+      aria-label="Real-Time Stream Audit Timeline"
+      data-testid="event-timeline"
+      className={`bg-[#111827] border-t border-[#334155] flex flex-col shrink-0 transition-all ${containerHeightClass}`}
+    >
+      {/* Header Bar */}
+      <div className="px-3 py-1 bg-[#0f172a] border-b border-[#334155] flex flex-wrap items-center justify-between gap-2 shrink-0 min-h-[48px]">
+        <button
+          type="button"
+          onClick={() =>
+            setAndPersistMode(heightMode === 'COLLAPSED' ? 'HALF' : 'COLLAPSED')
+          }
+          className="min-h-[44px] flex items-center gap-2 text-left bg-transparent border-0 px-1"
+        >
+          <Activity className="w-4 h-4 text-[#38bdf8]" aria-hidden="true" />
+          <span className="text-xs font-bold uppercase tracking-wider text-[#f8fafc]">
+            REAL-TIME STREAM AUDIT TIMELINE
           </span>
-          {events.length > 0 && (
-            <span className="bg-[#1e293b] text-emerald-400 text-[10px] px-1.5 py-0.5 border border-[#334155] rounded">
-              LATEST: #{events[events.length - 1].stream_seq || events[events.length - 1].seq || events.length}
-            </span>
-          )}
-          {pinnedIds.size > 0 && (
-            <span className="bg-amber-950/60 text-amber-400 text-[10px] px-1.5 py-0.5 border border-amber-700/60 rounded">
-              {pinnedIds.size} PINNED
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] text-slate-400">
-            {isExpanded ? '[COLLAPSE LOGS]' : '[EXPAND LOGS]'}
+          <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-[#1e293b] border border-[#475569] rounded text-[#e2e8f0]">
+            {displayEvents.length}
           </span>
-          {isExpanded ? (
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-          ) : (
-            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
-          )}
-        </div>
-      </div>
+        </button>
 
-      {/* Expanded Timeline Drawer */}
-      {isExpanded && (
-        <div className="p-3 bg-[#0b0f19] max-h-56 overflow-y-auto space-y-2">
-          {/* Controls: Replay, Filters, and Export Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111827] p-2 border border-[#334155] rounded text-[10px]">
-            {/* Replay Controls */}
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400">REPLAY FROM STREAM_SEQ:</span>
-              <input
-                type="number"
-                value={replaySinceSeq}
-                onChange={(e) => setReplaySinceSeq(e.target.value)}
-                className="w-16 bg-[#0b0f19] border border-[#334155] rounded text-slate-200 px-2 py-0.5 outline-none focus:border-sky-500"
-              />
-              <button
-                onClick={handleTriggerReplay}
-                disabled={isReplaying}
-                className="bg-[#1e293b] hover:bg-slate-700 text-sky-400 px-2.5 py-1 border border-[#334155] rounded font-bold"
-              >
-                {isReplaying ? 'PULLING...' : 'TRIGGER REPLAY'}
-              </button>
-            </div>
-
-            {/* Filter Tabs */}
-            <div className="flex items-center gap-1">
-              <Filter className="w-3 h-3 text-slate-500 mr-1" />
-              {FILTER_TABS.map((tab) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {heightMode !== 'COLLAPSED' && (
+            <>
+              {['ALL', 'SOS', 'ASSIGNMENT', 'MESH'].map((f) => (
                 <button
-                  key={tab}
-                  onClick={() => setSelectedFilter(tab)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-                    selectedFilter === tab
-                      ? 'bg-sky-600 text-white border-sky-500'
-                      : 'bg-[#1e293b] text-slate-400 border-[#334155] hover:text-slate-200'
+                  key={f}
+                  type="button"
+                  onClick={() => setFilterType(f)}
+                  className={`min-h-[44px] px-2.5 text-[11px] font-bold rounded border ${
+                    filterType === f
+                      ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                      : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569] hover:bg-[#334155]'
                   }`}
                 >
-                  {tab}
+                  {f}
                 </button>
               ))}
-            </div>
-
-            {/* Debrief Export Actions */}
-            <div className="flex items-center gap-1.5">
               <button
-                onClick={handleExportCsv}
-                disabled={events.length === 0}
-                className="flex items-center gap-1 px-2 py-0.5 bg-[#1e293b] hover:bg-slate-700 text-slate-300 hover:text-white rounded border border-[#334155] font-semibold text-[10px]"
-                title="Export Stream Events as CSV"
+                type="button"
+                aria-pressed={pinnedOnly}
+                onClick={() => setPinnedOnly((p) => !p)}
+                className={`min-h-[44px] px-2.5 text-[11px] font-bold rounded border flex items-center gap-1 ${
+                  pinnedOnly
+                    ? 'bg-[#451a03] text-[#fde68a] border-[#d97706]'
+                    : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569]'
+                }`}
               >
-                <Download className="w-3 h-3 text-emerald-400" />
+                <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>PINNED ({pinnedIds.size})</span>
+              </button>
+
+              <div className="flex items-center gap-1 bg-[#1e293b] border border-[#475569] rounded px-2 min-h-[44px]">
+                <label htmlFor="replay-seq-input" className="text-[10px] font-mono text-[#cbd5e1]">
+                  REPLAY FROM STREAM_SEQ:
+                </label>
+                <input
+                  id="replay-seq-input"
+                  type="number"
+                  min="0"
+                  value={sinceSeq}
+                  onChange={(e) => setSinceSeq(e.target.value)}
+                  className="w-14 bg-[#0f172a] border border-[#475569] rounded px-1.5 py-1 text-xs font-mono text-[#f8fafc]"
+                />
+                <button
+                  type="button"
+                  disabled={isReplaying}
+                  onClick={handleReplay}
+                  className="min-h-[36px] px-2 bg-[#0369a1] text-[#f8fafc] rounded text-[10px] font-bold flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>TRIGGER REPLAY</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleExport('csv')}
+                className="min-h-[44px] px-2.5 text-[11px] font-bold bg-[#1e293b] text-[#e2e8f0] border border-[#475569] rounded flex items-center gap-1"
+              >
+                <Download className="w-3 h-3" aria-hidden="true" />
                 <span>CSV</span>
               </button>
               <button
-                onClick={handleExportJson}
-                disabled={events.length === 0}
-                className="flex items-center gap-1 px-2 py-0.5 bg-[#1e293b] hover:bg-slate-700 text-slate-300 hover:text-white rounded border border-[#334155] font-semibold text-[10px]"
-                title="Export Stream Events as JSON"
+                type="button"
+                onClick={() => handleExport('json')}
+                className="min-h-[44px] px-2.5 text-[11px] font-bold bg-[#1e293b] text-[#e2e8f0] border border-[#475569] rounded flex items-center gap-1"
               >
-                <Download className="w-3 h-3 text-sky-400" />
+                <Download className="w-3 h-3" aria-hidden="true" />
                 <span>JSON</span>
               </button>
-            </div>
+            </>
+          )}
 
-            {replayError && (
-              <span className="text-red-400 font-semibold w-full">{replayError}</span>
-            )}
+          {/* Expand / Height Controls */}
+          <div role="group" aria-label="Timeline panel height" className="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="timeline-mode-collapsed"
+              onClick={() => setAndPersistMode('COLLAPSED')}
+              className={`min-h-[44px] px-2.5 text-[11px] font-bold rounded border flex items-center gap-1 ${
+                heightMode === 'COLLAPSED'
+                  ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                  : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569]'
+              }`}
+            >
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>COLLAPSE</span>
+            </button>
+            <button
+              type="button"
+              data-testid="timeline-mode-half"
+              onClick={() => setAndPersistMode('HALF')}
+              className={`min-h-[44px] px-2.5 text-[11px] font-bold rounded border flex items-center gap-1 ${
+                heightMode === 'HALF'
+                  ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                  : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569]'
+              }`}
+            >
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>HALF</span>
+            </button>
+            <button
+              type="button"
+              data-testid="timeline-mode-full"
+              onClick={() => setAndPersistMode('FULL')}
+              className={`min-h-[44px] px-2.5 text-[11px] font-bold rounded border flex items-center gap-1 ${
+                heightMode === 'FULL'
+                  ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                  : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569]'
+              }`}
+            >
+              <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>FULL</span>
+            </button>
           </div>
+        </div>
+      </div>
 
-          {/* Events List */}
+      {/* Virtualized Event Stream */}
+      {heightMode !== 'COLLAPSED' && (
+        <div
+          ref={viewportRef}
+          data-testid="timeline-viewport"
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+          className="flex-1 overflow-y-auto p-2 bg-[#090d16] relative"
+        >
           {displayEvents.length === 0 ? (
-            <div className="p-3 text-center text-slate-500 border border-dashed border-[#334155] rounded">
-              {events.length === 0
-                ? 'NO STREAM EVENTS RECEIVED YET. WAITING FOR WEBSOCKET OUTBOX BURSTS...'
-                : `NO EVENTS MATCHING FILTER "${selectedFilter}".`}
+            <div className="h-full min-h-[100px] flex items-center justify-center text-xs text-[#94a3b8]">
+              No mesh events recorded yet for current filter.
             </div>
           ) : (
-            <div className="space-y-1">
-              {displayEvents.slice(-25).reverse().map((ev, idx) => {
-                const seq = ev.stream_seq || ev.seq || idx + 1;
-                const type = ev.event_type || ev.type || 'STREAM_EVENT';
-                const ts = ev.created_at || ev.timestamp;
-                const eventKey = ev.id || `${seq}-${idx}`;
-                const isPinned = pinnedIds.has(eventKey);
+            <div style={{ height: `${totalHeight}px`, position: 'relative' }}>
+              {visibleEvents.map((ev, localIdx) => {
+                const idx = startIdx + localIdx;
+                const evId = String(ev.id || ev.seq || ev.stream_seq || ev.timestamp || idx);
+                const isPinned = pinnedIds.has(evId);
+                const evType = (ev.event_type || ev.type || 'EVENT').toUpperCase();
+                const isCrit = evType.includes('SOS') || evType.includes('ALERT');
+                const isDisp = evType.includes('DISPATCH') || evType.includes('ASSIGN');
+                const timeStr = ev.timestamp || ev.created_at
+                  ? new Date(ev.timestamp || ev.created_at).toLocaleTimeString()
+                  : '--:--:--';
 
                 return (
                   <div
-                    key={eventKey}
-                    className={`flex items-center justify-between p-1.5 rounded text-[10px] border transition-colors ${
-                      isPinned
-                        ? 'bg-amber-950/40 border-amber-500/70'
-                        : 'bg-[#111827] border-[#334155] hover:border-slate-500'
-                    }`}
+                    key={evId}
+                    data-testid="timeline-row"
+                    style={{
+                      position: 'absolute',
+                      top: `${idx * ROW_STRIDE}px`,
+                      left: 0,
+                      right: 0,
+                      height: `${ROW_STRIDE - 4}px`,
+                    }}
+                    className="px-2.5 bg-[#111827] border border-[#334155] rounded flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      <button
-                        onClick={() => togglePin(eventKey)}
-                        className="text-slate-500 hover:text-amber-400 shrink-0"
-                        title={isPinned ? 'Unpin Event' : 'Pin Event to Top'}
-                      >
-                        {isPinned ? (
-                          <BookmarkCheck className="w-3 h-3 text-amber-400" />
-                        ) : (
-                          <Bookmark className="w-3 h-3 text-slate-500 hover:text-slate-300" />
-                        )}
-                      </button>
-                      <span className="text-emerald-400 font-bold shrink-0">#{seq}</span>
-                      <span className="bg-[#1e293b] text-sky-300 px-1.5 py-0.5 border border-[#334155] rounded shrink-0">
-                        {type}
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isCrit ? (
+                        <AlertTriangle className="w-3.5 h-3.5 text-[#f87171] shrink-0" aria-hidden="true" />
+                      ) : isDisp ? (
+                        <Send className="w-3.5 h-3.5 text-[#34d399] shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Radio className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="font-mono text-[11px] text-[#94a3b8] shrink-0">
+                        {timeStr}
                       </span>
-                      <span className="text-slate-300 truncate">
-                        {typeof ev.payload === 'string'
-                          ? ev.payload
-                          : JSON.stringify(ev.payload || {}).substring(0, 60)}
+                      <span className="px-1.5 py-0.5 bg-[#1e293b] border border-[#475569] rounded font-mono text-[10px] font-bold text-[#e2e8f0] shrink-0">
+                        {evType}
+                      </span>
+                      <span className="text-[#f8fafc] truncate">
+                        {ev.summary || ev.message || JSON.stringify(ev.payload || {})}
                       </span>
                     </div>
-                    <span className="text-slate-400 shrink-0 ml-2">
-                      {ts ? new Date(ts).toLocaleTimeString() : 'JUST NOW'}
-                    </span>
+                    <button
+                      type="button"
+                      aria-label={isPinned ? 'Unpin event' : 'Pin event'}
+                      onClick={() => togglePin(evId)}
+                      className="min-w-[44px] min-h-[38px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] shrink-0"
+                    >
+                      {isPinned ? (
+                        <PinOff className="w-3.5 h-3.5 text-[#fbbf24]" aria-hidden="true" />
+                      ) : (
+                        <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
                   </div>
                 );
               })}
@@ -274,6 +368,6 @@ export default function EventTimeline({
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

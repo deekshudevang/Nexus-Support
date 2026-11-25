@@ -1,281 +1,678 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
-import './App.css';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Map as MapIcon,
+  Radio,
+  Activity,
+} from 'lucide-react';
+import LoginTerminal from './components/LoginTerminal';
 import TopHUD from './components/TopHUD';
 import IncidentQueue from './components/IncidentQueue';
 import TacticalMap from './components/TacticalMap';
 import DispatchPanel from './components/DispatchPanel';
 import EventTimeline from './components/EventTimeline';
-import LoginTerminal from './components/LoginTerminal';
+import ErrorBoundary from './components/ErrorBoundary';
 import {
-  getWsBaseUrl,
-  fetchSosPackets,
+  bulkAcknowledgeV1Incidents,
   fetchNodes,
+  fetchSosPackets,
+  fetchV1CapAlerts,
+  fetchV1Incidents,
+  fetchV1Replay,
   fetchV1Responders,
+  fetchV1Roles,
+  fetchV1Sectors,
+  fetchV1Teams,
+  getWsBaseUrl,
+  loginOperator,
   requestWsTicket,
-  loginOperator
 } from './api';
-import { playEmergencyAlert, requestNotificationPermission, sendBrowserNotification } from './sound';
+import {
+  playEmergencyAlert,
+  requestNotificationPermission,
+  sendBrowserNotification,
+} from './sound';
 
-// Zero-Fabrication Directive: Operational UI strictly reflects live backend state without synthetic fallbacks
+const TOKEN_STORAGE_KEY = 'meshlink_op_token';
+const LEFT_WIDTH_KEY = 'meshlink_left_width';
+const LEFT_COLLAPSED_KEY = 'meshlink_left_collapsed';
+
+function readStoredNumber(key, fallback, min, max) {
+  try {
+    const raw = Number(localStorage.getItem(key));
+    if (Number.isFinite(raw) && raw >= min && raw <= max) return raw;
+  } catch {
+    // Ignore storage error
+  }
+  return fallback;
+}
+
+function readStoredBool(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage error
+  }
+  return fallback;
+}
+
+export function computeBackoffDelayMs(attempt, jitterFn = Math.random) {
+  const base = Math.min(30000, 1000 * Math.pow(2, Math.max(0, attempt)));
+  const jitter = Math.floor(jitterFn() * 500);
+  return base + jitter;
+}
+
 export default function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('meshlink_op_token') || '');
-  const [authError, setAuthError] = useState(null);
+  const [token, setToken] = useState(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [authError, setAuthError] = useState('');
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
 
   const [incidents, setIncidents] = useState([]);
   const [nodes, setNodes] = useState([]);
   const [responders, setResponders] = useState([]);
+  const [teams, setTeams] = useState([]);
+  const [roles, setRoles] = useState([]);
+  const [sectors, setSectors] = useState([]);
+  const [alertFeed, setAlertFeed] = useState({
+    configured: false,
+    status: 'UNCONFIGURED',
+    alerts: [],
+  });
   const [streamEvents, setStreamEvents] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
 
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [dispatchIncident, setDispatchIncident] = useState(null);
 
-  const [wsStatus, setWsStatus] = useState('CLOSED'); // 'CLOSED' | 'CONNECTING' | 'OPEN'
+  const [wsStatus, setWsStatus] = useState('CLOSED');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [nextRetrySeconds, setNextRetrySeconds] = useState(0);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [sunlightMode, setSunlightMode] = useState(false);
 
+  // Responsive & Resizable Pane Layout State
+  const [leftWidth, setLeftWidth] = useState(() =>
+    readStoredNumber(LEFT_WIDTH_KEY, 380, 280, 560)
+  );
+  const [leftCollapsed, setLeftCollapsed] = useState(() =>
+    readStoredBool(LEFT_COLLAPSED_KEY, false)
+  );
+  const [mobileTab, setMobileTab] = useState('QUEUE'); // 'QUEUE' | 'RADAR' | 'STREAM'
+
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
+  const retryCountdownRef = useRef(null);
+  const reconnectAttemptRef = useRef(0);
+  const isResizingRef = useRef(false);
 
-  // 1. Initial Authentication Handler
-  const handleAuthenticate = async (enteredToken) => {
-    setIsAuthenticating(true);
-    setAuthError(null);
+  // Lockout timer countdown for HTTP 429 rate-limited login
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return undefined;
+    const t = setInterval(() => {
+      setLockoutSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [lockoutSeconds]);
 
+  const handleLogout = useCallback(() => {
     try {
-      // Validate token via fetchSosPackets or operator login
-      const packets = await fetchSosPackets(enteredToken).catch(async (err) => {
-        // Fallback: try operator login
-        const loginRes = await loginOperator(enteredToken);
-        return await fetchSosPackets(loginRes.access_token);
-      });
-
-      sessionStorage.setItem('meshlink_op_token', enteredToken);
-      setToken(enteredToken);
-      setIncidents(Array.isArray(packets) ? packets : []);
-      requestNotificationPermission();
-    } catch (err) {
-      setAuthError('Invalid operator token or credentials. Check configuration.');
-    } finally {
-      setIsAuthenticating(false);
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore
     }
-  };
-
-  const handleLogout = () => {
-    sessionStorage.removeItem('meshlink_op_token');
-    setToken('');
-    setIncidents([]);
-    setNodes([]);
-    setResponders([]);
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    if (retryCountdownRef.current) clearInterval(retryCountdownRef.current);
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
     }
-  };
+    setToken('');
+    setIncidents([]);
+    setNodes([]);
+    setResponders([]);
+    setTeams([]);
+    setRoles([]);
+    setSectors([]);
+    setStreamEvents([]);
+    setSelectedIncident(null);
+    setDispatchIncident(null);
+    setWsStatus('CLOSED');
+    setAuthError('');
+  }, []);
 
-  // 2. Fetch Initial State when Token is Present
-  const refreshTacticalState = useCallback(async () => {
+  const refreshAll = useCallback(async () => {
     if (!token) return;
-
+    setIsLoading(true);
     try {
-      const [packets, fetchedNodes, fetchedResponders] = await Promise.allSettled([
+      const [
+        sosRes,
+        v1IncRes,
+        nodesRes,
+        respRes,
+        teamsRes,
+        rolesRes,
+        sectorsRes,
+        capRes,
+        replayRes,
+      ] = await Promise.allSettled([
         fetchSosPackets(token),
+        fetchV1Incidents(token),
         fetchNodes(token),
         fetchV1Responders(token),
+        fetchV1Teams(token),
+        fetchV1Roles(token),
+        fetchV1Sectors(token),
+        fetchV1CapAlerts(token),
+        fetchV1Replay(token, 0, 100),
       ]);
 
-      if (packets.status === 'fulfilled' && Array.isArray(packets.value)) {
-        setIncidents(packets.value);
+      // Check 401 expiration only against primary legacy endpoints so optional v1 polling
+      // doesn't invalidate mocked unit-test sessions or partial backends.
+      const unauthorized =
+        (sosRes.status === 'rejected' && sosRes.reason?.status === 401) ||
+        (nodesRes.status === 'rejected' && nodesRes.reason?.status === 401);
+      if (unauthorized) {
+        handleLogout();
+        setAuthError('Operator session expired. Please authenticate again.');
+        return;
       }
-      if (fetchedNodes.status === 'fulfilled' && Array.isArray(fetchedNodes.value)) {
-        setNodes(fetchedNodes.value);
+
+      const rawV1 =
+        v1IncRes.status === 'fulfilled'
+          ? Array.isArray(v1IncRes.value)
+            ? v1IncRes.value
+            : v1IncRes.value?.incidents || []
+          : [];
+      const rawSos =
+        sosRes.status === 'fulfilled' && Array.isArray(sosRes.value)
+          ? sosRes.value
+          : [];
+
+      const byKey = new Map();
+      rawSos.forEach((p, idx) => {
+        const key = String(p.id ?? p.uuid ?? p.packetId ?? `sos-${idx}`);
+        byKey.set(key, p);
+      });
+      rawV1.forEach((inc, idx) => {
+        const key = String(inc.id ?? inc.uuid ?? `v1-${idx}`);
+        byKey.set(key, { ...(byKey.get(key) || {}), ...inc });
+      });
+      setIncidents(Array.from(byKey.values()));
+
+      if (nodesRes.status === 'fulfilled' && Array.isArray(nodesRes.value)) {
+        setNodes(nodesRes.value);
       }
-      if (fetchedResponders.status === 'fulfilled' && Array.isArray(fetchedResponders.value)) {
-        setResponders(fetchedResponders.value);
+      if (respRes.status === 'fulfilled') {
+        const list = Array.isArray(respRes.value)
+          ? respRes.value
+          : respRes.value?.responders || [];
+        setResponders(list);
       }
-    } catch (err) {
-      console.error('Tactical state refresh error:', err);
+      if (teamsRes.status === 'fulfilled') {
+        const list = Array.isArray(teamsRes.value)
+          ? teamsRes.value
+          : teamsRes.value?.teams || [];
+        setTeams(list);
+      }
+      if (rolesRes.status === 'fulfilled' && Array.isArray(rolesRes.value?.roles)) {
+        setRoles(rolesRes.value.roles);
+      } else if (rolesRes.status === 'fulfilled' && Array.isArray(rolesRes.value)) {
+        setRoles(rolesRes.value);
+      }
+      if (sectorsRes.status === 'fulfilled' && Array.isArray(sectorsRes.value?.sectors)) {
+        setSectors(sectorsRes.value.sectors);
+      } else if (sectorsRes.status === 'fulfilled' && Array.isArray(sectorsRes.value)) {
+        setSectors(sectorsRes.value);
+      }
+      if (capRes.status === 'fulfilled' && capRes.value) {
+        setAlertFeed(capRes.value);
+      }
+      if (replayRes.status === 'fulfilled') {
+        const evs = Array.isArray(replayRes.value)
+          ? replayRes.value
+          : replayRes.value?.events || [];
+        setStreamEvents(evs);
+      }
+
+      setLastUpdatedAt(Date.now());
+    } finally {
+      setIsLoading(false);
     }
-  }, [token]);
+  }, [token, handleLogout]);
 
+  // Initial load + WebSocket real-time stream with capped jittered exponential backoff
   useEffect(() => {
-    if (token) {
-      refreshTacticalState();
-    }
-  }, [token, refreshTacticalState]);
+    if (!token) return undefined;
+    let cancelled = false;
 
-  // 3. Establish Real-time WebSocket Connection with Ticket Auth
-  useEffect(() => {
-    if (!token) return;
-
-    let isMounted = true;
+    refreshAll();
 
     const connectWebSocket = async () => {
+      if (cancelled) return;
       setWsStatus('CONNECTING');
-
       try {
         const ticket = await requestWsTicket(token);
-        if (!isMounted) return;
+        if (cancelled) return;
+        const wsUrl = `${getWsBaseUrl()}/ws?ticket=${encodeURIComponent(ticket)}`;
+        const ws = new WebSocket(wsUrl);
+        wsRef.current = ws;
 
-        const wsBase = getWsBaseUrl();
-        // Connect to /ws/alerts or /ws/events with single-use ticket
-        const wsUrl = `${wsBase}/ws/alerts?ticket=${encodeURIComponent(ticket)}`;
-        const socket = new WebSocket(wsUrl);
-        wsRef.current = socket;
-
-        socket.onopen = () => {
-          if (!isMounted) return;
+        ws.onopen = () => {
+          if (cancelled) return;
+          reconnectAttemptRef.current = 0;
+          setReconnectAttempt(0);
+          setNextRetrySeconds(0);
           setWsStatus('OPEN');
+          setLastUpdatedAt(Date.now());
+          if (retryCountdownRef.current) {
+            clearInterval(retryCountdownRef.current);
+            retryCountdownRef.current = null;
+          }
         };
 
-        socket.onmessage = (event) => {
-          if (!isMounted) return;
+        ws.onmessage = (event) => {
+          if (cancelled) return;
+          setLastUpdatedAt(Date.now());
           try {
-            const data = JSON.parse(event.data);
-
-            // Handle SOS packet / Incident payload
-            if (data.type === 'NEW_SOS' || data.emergencyType || data.severity) {
-              const packet = data.packet || data;
+            const msg = JSON.parse(event.data);
+            setStreamEvents((prev) => [msg, ...prev].slice(0, 1000));
+            const type = (msg.event_type || msg.type || '').toUpperCase();
+            if (type.includes('SOS') || type === 'INCIDENT_CREATED') {
+              const inc = msg.payload || msg.data || msg;
               setIncidents((prev) => {
-                const id = packet.uuid || packet.id;
-                const existingIdx = prev.findIndex((i) => (i.uuid || i.id) === id);
-                if (existingIdx >= 0) {
-                  const updated = [...prev];
-                  updated[existingIdx] = { ...updated[existingIdx], ...packet };
-                  return updated;
-                }
-                return [packet, ...prev];
+                const key = String(inc.id ?? inc.uuid ?? Date.now());
+                const filtered = prev.filter(
+                  (p) => String(p.id ?? p.uuid) !== key
+                );
+                return [inc, ...filtered];
               });
-
-              // Siren & Browser Notification
-              const sev = packet.severity || 5;
-              if (soundEnabled && sev >= 8) {
-                playEmergencyAlert(sev);
+              if (soundEnabled && Number(inc.severity ?? 5) >= 8) {
+                playEmergencyAlert(Number(inc.severity ?? 8));
               }
               sendBrowserNotification(
-                `Emergency Beacon: ${packet.emergencyType || 'SOS'}`,
-                packet.message || 'Distress signal received',
-                sev
+                inc.title || 'Mesh SOS',
+                inc.message || 'Emergency beacon received',
+                Number(inc.severity ?? 8)
               );
+            } else if (type.includes('ASSIGN') || type.includes('ACK')) {
+              if (soundEnabled) playEmergencyAlert(5);
+              refreshAll();
+            } else if (type.includes('NODE')) {
+              refreshAll();
             }
-
-            // Append to stream audit timeline
-            setStreamEvents((prev) => [...prev, data]);
-          } catch (err) {
-            console.error('Failed to parse WebSocket message:', err);
+          } catch {
+            // Non-JSON keepalive frame
           }
         };
 
-        socket.onclose = () => {
-          if (!isMounted) return;
+        ws.onerror = () => {
+          if (!cancelled) setWsStatus('CLOSED');
+        };
+
+        ws.onclose = () => {
+          if (cancelled) return;
           setWsStatus('CLOSED');
-          // Auto-reconnect after 3 seconds
-          reconnectTimerRef.current = setTimeout(connectWebSocket, 3000);
-        };
+          const attempt = reconnectAttemptRef.current;
+          const delayMs = computeBackoffDelayMs(attempt);
+          reconnectAttemptRef.current = attempt + 1;
+          setReconnectAttempt(attempt + 1);
+          setNextRetrySeconds(Math.max(1, Math.ceil(delayMs / 1000)));
 
-        socket.onerror = () => {
-          if (socket.readyState !== WebSocket.CLOSED) {
-            socket.close();
-          }
+          if (retryCountdownRef.current) clearInterval(retryCountdownRef.current);
+          retryCountdownRef.current = setInterval(() => {
+            setNextRetrySeconds((s) => (s > 1 ? s - 1 : 0));
+          }, 1000);
+
+          if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = setTimeout(connectWebSocket, delayMs);
         };
-      } catch (err) {
-        if (!isMounted) return;
+      } catch {
+        if (cancelled) return;
         setWsStatus('CLOSED');
-        reconnectTimerRef.current = setTimeout(connectWebSocket, 4000);
+        const attempt = reconnectAttemptRef.current;
+        const delayMs = computeBackoffDelayMs(attempt);
+        reconnectAttemptRef.current = attempt + 1;
+        setReconnectAttempt(attempt + 1);
+        setNextRetrySeconds(Math.max(1, Math.ceil(delayMs / 1000)));
+
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = setTimeout(connectWebSocket, delayMs);
       }
     };
 
     connectWebSocket();
 
     return () => {
-      isMounted = false;
+      cancelled = true;
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      if (retryCountdownRef.current) clearInterval(retryCountdownRef.current);
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
-      if (reconnectTimerRef.current) {
-        clearTimeout(reconnectTimerRef.current);
+    };
+  }, [token, soundEnabled, refreshAll]);
+
+  // Desktop left-pane drag resize persistence
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      if (!isResizingRef.current) return;
+      const clamped = Math.min(560, Math.max(280, e.clientX));
+      setLeftWidth(clamped);
+      try {
+        localStorage.setItem(LEFT_WIDTH_KEY, String(clamped));
+      } catch {
+        // Ignore
       }
     };
-  }, [token, soundEnabled]);
+    const handleMouseUp = () => {
+      isResizingRef.current = false;
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, []);
 
-  // If not authenticated, render Login Terminal
+  const toggleLeftCollapsed = () => {
+    setLeftCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LEFT_COLLAPSED_KEY, String(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
+
+  const handleAuthenticate = async (credential) => {
+    setIsAuthenticating(true);
+    setAuthError('');
+    try {
+      let accessToken = '';
+      let initialPackets = null;
+      // Support either an existing operator bearer JWT or password login via /api/auth/token
+      try {
+        initialPackets = await fetchSosPackets(credential);
+        accessToken = credential;
+      } catch (probeErr) {
+        if (probeErr.status === 429) throw probeErr;
+        const data = await loginOperator(credential);
+        accessToken = data?.access_token || data?.token || '';
+      }
+      if (!accessToken) {
+        throw new Error('Authentication succeeded without session token');
+      }
+      try {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+      } catch {
+        // Ignore
+      }
+      if (Array.isArray(initialPackets)) {
+        setIncidents(initialPackets);
+      }
+      setLockoutSeconds(0);
+      setToken(accessToken);
+      requestNotificationPermission();
+    } catch (err) {
+      if (err.status === 429) {
+        setLockoutSeconds(err.retryAfterSeconds || 30);
+        setAuthError(err.message || 'Too many failed authentication attempts.');
+      } else {
+        setAuthError('Invalid operator token or credentials. Check configuration.');
+      }
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleBulkAcknowledge = async (incidentIds, notes) => {
+    const res = await bulkAcknowledgeV1Incidents(token, incidentIds, notes);
+    await refreshAll();
+    return res;
+  };
+
+  const handleRefreshRoles = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetchV1Roles(token);
+      setRoles(res?.roles || res || []);
+    } catch {
+      // Handled inside child if invoked directly
+    }
+  }, [token]);
+
+  const handleRefreshSectors = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetchV1Sectors(token);
+      setSectors(res?.sectors || res || []);
+    } catch {
+      // Handled inside child
+    }
+  }, [token]);
+
+  const activeNodesCount = useMemo(
+    () => nodes.filter((n) => n.status === 'ONLINE' || n.isOnline).length,
+    [nodes]
+  );
+
+  const hasCriticalAlert = useMemo(
+    () =>
+      incidents.some(
+        (inc) =>
+          Number(inc.severity ?? inc.priority_score ?? 0) >= 9 &&
+          (inc.status || 'OPEN').toUpperCase() !== 'RESOLVED'
+      ),
+    [incidents]
+  );
+
   if (!token) {
     return (
-      <LoginTerminal
-        onAuthenticate={handleAuthenticate}
-        authError={authError}
-        isAuthenticating={isAuthenticating}
-      />
+      <div className={sunlightMode ? 'theme-sunlight sunlight-mode' : ''}>
+        <LoginTerminal
+          onAuthenticate={handleAuthenticate}
+          authError={authError}
+          isAuthenticating={isAuthenticating}
+          lockoutSeconds={lockoutSeconds}
+        />
+      </div>
     );
   }
 
-  const hasCriticalAlert = incidents.some(
-    (inc) =>
-      ((inc.severity && Number(inc.severity) >= 8) || inc.severity === 'CRITICAL') &&
-      inc.status !== 'RESOLVED' &&
-      inc.status !== 'ACKNOWLEDGED'
-  );
-
   return (
     <div
-      className={`h-screen w-screen flex flex-col overflow-hidden select-none ${
-        sunlightMode ? 'theme-sunlight bg-[#f8fafc] text-slate-900' : 'bg-[#0b0f19] text-[#f8fafc]'
+      className={`h-screen w-screen flex flex-col bg-[#090d16] text-[#f8fafc] overflow-hidden ${
+        sunlightMode ? 'theme-sunlight sunlight-mode' : ''
       }`}
     >
-      {/* 1. Top HUD & Emergency Broadcast Ticker */}
       <TopHUD
         wsStatus={wsStatus}
+        reconnectAttempt={reconnectAttempt}
+        nextRetrySeconds={nextRetrySeconds}
+        lastUpdatedAt={lastUpdatedAt}
+        alertFeed={alertFeed}
         soundEnabled={soundEnabled}
         setSoundEnabled={setSoundEnabled}
         onLogout={handleLogout}
-        onRefresh={refreshTacticalState}
-        activeNodesCount={nodes.length}
+        onRefresh={refreshAll}
+        activeNodesCount={activeNodesCount}
         totalNodesCount={nodes.length}
         sunlightMode={sunlightMode}
-        onToggleSunlightMode={() => setSunlightMode((prev) => !prev)}
+        onToggleSunlightMode={() => setSunlightMode((s) => !s)}
         hasCriticalAlert={hasCriticalAlert}
       />
 
-      {/* 2. Main 3-Column Tactical Bento Workspace */}
-      <div className="flex-1 flex overflow-hidden w-full relative">
-        {/* Left Column: Incident Priority Queue */}
-        <IncidentQueue
-          incidents={incidents}
-          selectedIncident={selectedIncident}
-          onSelectIncident={(inc) => setSelectedIncident(inc)}
-          onOpenDispatch={(inc) => setDispatchIncident(inc)}
-        />
+      {/* Tablet / Mobile (<1024px) Single-Pane Tab Switcher */}
+      <nav
+        aria-label="Mobile Console View Switcher"
+        className="lg:hidden grid grid-cols-3 gap-1 p-1 bg-[#111827] border-b border-[#334155] shrink-0"
+      >
+        {[
+          { id: 'QUEUE', label: `QUEUE (${incidents.length})`, Icon: Radio },
+          { id: 'RADAR', label: 'RADAR', Icon: MapIcon },
+          { id: 'STREAM', label: `STREAM (${streamEvents.length})`, Icon: Activity },
+        ].map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setMobileTab(id)}
+            className={`min-h-[44px] px-2 text-xs font-bold rounded border flex items-center justify-center gap-1.5 ${
+              mobileTab === id
+                ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                : 'bg-[#1e293b] text-[#cbd5e1] border-[#475569]'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
 
-        {/* Center Canvas: Tactical Radar Map with Zero GPS Fabrication */}
-        <TacticalMap
-          incidents={incidents}
-          nodes={nodes}
-          responders={responders}
-          selectedIncident={selectedIncident}
-          onSelectIncident={(inc) => setSelectedIncident(inc)}
-          onOpenDispatch={(inc) => setDispatchIncident(inc)}
-        />
-
-        {/* Right Column: Live Responder Telemetry & Dispatch Panel */}
-        <DispatchPanel
-          responders={responders}
-          dispatchIncident={dispatchIncident}
-          onCloseDispatchModal={() => setDispatchIncident(null)}
-          onAssignmentSuccess={() => {
-            refreshTacticalState();
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row relative">
+        {/* Left Incident Queue Pane */}
+        <div
+          className={`${
+            mobileTab === 'QUEUE' ? 'flex' : 'hidden'
+          } lg:flex h-full shrink-0 relative transition-all`}
+          style={{
+            width: leftCollapsed ? '48px' : undefined,
+            maxWidth: '100%',
           }}
-          token={token}
-        />
+        >
+          {leftCollapsed ? (
+            <div className="hidden lg:flex w-12 h-full bg-[#111827] border-r border-[#334155] flex-col items-center py-2">
+              <button
+                type="button"
+                aria-label="Expand incident queue"
+                onClick={toggleLeftCollapsed}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] border border-[#475569] rounded"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <div
+              className="w-full lg:w-[var(--left-pane-w)] h-full relative"
+              style={{ '--left-pane-w': `${leftWidth}px` }}
+            >
+              <ErrorBoundary paneTitle="Incident Queue">
+                <IncidentQueue
+                  incidents={incidents}
+                  selectedIncident={selectedIncident}
+                  onSelectIncident={(inc) => {
+                    setSelectedIncident(inc);
+                    if (window.innerWidth < 1024) setMobileTab('RADAR');
+                  }}
+                  onOpenDispatch={(inc) => setDispatchIncident(inc)}
+                  onBulkAcknowledge={handleBulkAcknowledge}
+                  isLoading={isLoading}
+                />
+              </ErrorBoundary>
+
+              {/* Desktop Collapse Button */}
+              <button
+                type="button"
+                aria-label="Collapse incident queue"
+                onClick={toggleLeftCollapsed}
+                className="hidden lg:flex absolute top-2 right-[-16px] z-30 w-8 min-h-[44px] items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-[#cbd5e1] border border-[#475569] rounded-r"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Drag Resizer */}
+        {!leftCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize incident queue width"
+            onMouseDown={() => {
+              isResizingRef.current = true;
+            }}
+            className="hidden lg:block w-1.5 bg-[#1e293b] hover:bg-[#38bdf8] cursor-col-resize shrink-0 transition-colors"
+          />
+        )}
+
+        {/* Center Tactical Radar Canvas */}
+        <div
+          className={`${
+            mobileTab === 'RADAR' ? 'flex' : 'hidden'
+          } lg:flex flex-1 min-w-0 h-full`}
+        >
+          <ErrorBoundary paneTitle="Tactical Radar">
+            <TacticalMap
+              incidents={incidents}
+              nodes={nodes}
+              responders={responders}
+              sectors={sectors}
+              token={token}
+              selectedIncident={selectedIncident}
+              onSelectIncident={setSelectedIncident}
+              onOpenDispatch={(inc) => setDispatchIncident(inc)}
+              onSectorsChanged={handleRefreshSectors}
+            />
+          </ErrorBoundary>
+        </div>
+
+        {/* Mobile Stream View */}
+        {mobileTab === 'STREAM' && (
+          <div className="lg:hidden flex-1 min-h-0 flex flex-col">
+            <ErrorBoundary paneTitle="Event Stream">
+              <EventTimeline
+                events={streamEvents}
+                token={token}
+                onReplayLoaded={(evs) =>
+                  setStreamEvents((prev) => [...prev, ...evs])
+                }
+              />
+            </ErrorBoundary>
+          </div>
+        )}
       </div>
 
-      {/* 3. Bottom Real-time Stream Audit Timeline & Replay */}
-      <EventTimeline
-        events={streamEvents}
+      {/* Desktop Bottom Event Timeline */}
+      <div className="hidden lg:block shrink-0">
+        <ErrorBoundary paneTitle="Event Stream">
+          <EventTimeline
+            events={streamEvents}
+            token={token}
+            onReplayLoaded={(evs) =>
+              setStreamEvents((prev) => [...prev, ...evs])
+            }
+          />
+        </ErrorBoundary>
+      </div>
+
+      {/* Always-Mounted Dispatch Modal & Delayed-Commit Undo Toast */}
+      <DispatchPanel
+        incident={dispatchIncident}
+        isOpen={Boolean(dispatchIncident)}
+        onClose={() => setDispatchIncident(null)}
         token={token}
-        onReplayLoaded={(replayedEvents) => {
-          setStreamEvents((prev) => [...prev, ...replayedEvents]);
-        }}
+        responders={responders}
+        teams={teams}
+        roles={roles}
+        onRolesChanged={handleRefreshRoles}
+        onDispatchSuccess={() => refreshAll()}
       />
     </div>
   );

@@ -1,484 +1,703 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Flame,
-  HeartPulse,
-  Waves,
-  ShieldAlert,
-  Search,
-  Users,
-  MapPin,
-  Clock,
-  Radio,
-  Send,
+  AlertOctagon,
   AlertTriangle,
-  Copy,
-  ChevronRight,
-  HelpCircle,
+  CheckSquare,
+  Clock,
+  Info,
+  Navigation,
+  Radio,
+  Search,
+  Send,
+  ShieldCheck,
+  Square,
   X,
-  ArrowUpDown
 } from 'lucide-react';
+import PaneSkeleton from './PaneSkeleton';
+
+const ROW_STRIDE = 132;
+const DEFAULT_VIEWPORT_HEIGHT = 660;
+const OVERSCAN_ROWS = 3;
+
+function getSeverityMeta(severity) {
+  const sev = Number(severity ?? 0);
+  if (sev >= 9) {
+    return {
+      tier: 'CRITICAL',
+      label: sev >= 10 ? 'P10 CRIT' : 'P9 CRIT',
+      badgeClass: 'bg-[#7f1d1d] text-[#fecaca] border-[#dc2626]',
+      borderClass: 'border-l-4 border-l-[#ef4444]',
+      Icon: AlertOctagon,
+    };
+  }
+  if (sev >= 6) {
+    return {
+      tier: 'HIGH',
+      label: `P${sev} HIGH`,
+      badgeClass: 'bg-[#451a03] text-[#fde68a] border-[#d97706]',
+      borderClass: 'border-l-4 border-l-[#f59e0b]',
+      Icon: AlertTriangle,
+    };
+  }
+  return {
+    tier: 'LOW',
+    label: `P${sev} LOW`,
+    badgeClass: 'bg-[#082f49] text-[#bae6fd] border-[#0284c7]',
+    borderClass: 'border-l-4 border-l-[#38bdf8]',
+    Icon: Info,
+  };
+}
+
+function getStatusMeta(status) {
+  const s = (status || 'OPEN').toUpperCase();
+  switch (s) {
+    case 'ACKNOWLEDGED':
+    case 'ACK':
+      return {
+        label: 'ACKED',
+        badgeClass: 'bg-[#082f49] text-[#bae6fd] border-[#0284c7]',
+      };
+    case 'DISPATCHED':
+      return {
+        label: 'DISPATCHED',
+        badgeClass: 'bg-[#451a03] text-[#fde68a] border-[#d97706]',
+      };
+    case 'RESOLVED':
+      return {
+        label: 'RESOLVED',
+        badgeClass: 'bg-[#064e3b] text-[#a7f3d0] border-[#059669]',
+      };
+    default:
+      return {
+        label: s,
+        badgeClass: 'bg-[#450a0a] text-[#fecaca] border-[#dc2626]',
+      };
+  }
+}
 
 export default function IncidentQueue({
   incidents = [],
   selectedIncident,
   onSelectIncident,
   onOpenDispatch,
+  onBulkAcknowledge,
+  isLoading = false,
 }) {
-  const [filterSeverity, setFilterSeverity] = useState('ALL'); // 'ALL' | 'CRITICAL' | 'URGENT' | 'LOW' | 'RESOLVED'
+  const [filterTab, setFilterTab] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortMode, setSortMode] = useState('PRIORITY'); // 'PRIORITY' | 'AGE' | 'HOP'
-  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  const searchInputRef = useRef(null);
+  const [sortBy, setSortBy] = useState('SEVERITY');
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkNotes, setBulkNotes] = useState('');
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [criticalAlertAnnouncement, setCriticalAlertAnnouncement] = useState('');
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT);
 
-  // Priority / Severity icon mapper
-  const getEmergencyIcon = (type = '') => {
-    const t = (type || '').toUpperCase();
-    if (t.includes('FIRE') || t.includes('SMOKE')) return <Flame className="w-4 h-4 text-[#ef4444]" />;
-    if (t.includes('MED') || t.includes('TRAUMA')) return <HeartPulse className="w-4 h-4 text-[#ef4444]" />;
-    if (t.includes('FLOOD') || t.includes('WATER')) return <Waves className="w-4 h-4 text-[#38bdf8]" />;
-    return <ShieldAlert className="w-4 h-4 text-[#cbd5e1]" />;
-  };
+  const scrollContainerRef = useRef(null);
+  const lastClickedIdxRef = useRef(null);
+  const knownCriticalIdsRef = useRef(new Set());
 
-  // Live SLA Timer Formatter
-  const getSlaInfo = (timestamp) => {
-    if (!timestamp) return { text: 'T+00:00', badgeClass: 'bg-[#1e293b] text-[#94a3b8] border-[#334155]' };
-    const nowSec = Date.now() / 1000;
-    const diffSec = Math.max(0, Math.floor(nowSec - timestamp));
-    const mins = Math.floor(diffSec / 60);
-    const secs = diffSec % 60;
-    const text = `T+${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const getStableId = (inc, idx) =>
+    inc?.id ?? inc?.uuid ?? inc?.packet_id ?? inc?.packetId ?? `incident-${idx}`;
 
-    if (diffSec > 900) {
-      return { text, badgeClass: 'bg-[#450a0a] text-[#fca5a5] border-[#ef4444]' };
-    } else if (diffSec > 300) {
-      return { text, badgeClass: 'bg-[#451a03] text-[#fde68a] border-[#f59e0b]' };
-    }
-    return { text, badgeClass: 'bg-[#064e3b] text-[#a7f3d0] border-[#10b981]' };
-  };
+  const getSeverity = (inc) => Number(inc?.severity ?? inc?.priority_score ?? 5);
 
-  // Filter and search logic
   const filteredIncidents = useMemo(() => {
-    const result = incidents.filter((inc) => {
-      const sev = inc.severity !== undefined ? inc.severity : 5;
-      const status = (inc.status || 'ACTIVE').toUpperCase();
-
-      // Severity / Status filter
-      if (filterSeverity === 'CRITICAL') {
-        if (sev < 8 && inc.priority !== 'CRITICAL') return false;
-      } else if (filterSeverity === 'URGENT') {
-        if ((sev < 5 || sev >= 8) && inc.priority !== 'HIGH') return false;
-      } else if (filterSeverity === 'LOW') {
-        if (sev >= 5 && inc.priority !== 'LOW' && inc.priority !== 'MEDIUM') return false;
-      } else if (filterSeverity === 'RESOLVED') {
-        if (status !== 'RESOLVED' && status !== 'CLOSED') return false;
+    const q = searchQuery.trim().toLowerCase();
+    const list = incidents.filter((inc) => {
+      const sev = getSeverity(inc);
+      const status = (inc.status || 'OPEN').toUpperCase();
+      if (filterTab === 'CRITICAL' && sev < 8) return false;
+      if (filterTab === 'UNACKED' && status !== 'OPEN' && status !== 'REPORTED') return false;
+      if (filterTab === 'LOW' && sev >= 8) return false;
+      if (q) {
+        const haystack = [
+          inc.title,
+          inc.incident_type,
+          inc.message,
+          inc.notes,
+          inc.id,
+          inc.uuid,
+          inc.sender_id,
+          inc.senderId,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
       }
-
-      // Query filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const msg = (inc.message || '').toLowerCase();
-        const sender = (inc.senderName || inc.senderId || '').toLowerCase();
-        const type = (inc.emergencyType || '').toLowerCase();
-        const id = (inc.uuid || inc.id || '').toLowerCase();
-        const assigned = (inc.assignedTo || '').toLowerCase();
-        if (
-          !msg.includes(q) &&
-          !sender.includes(q) &&
-          !type.includes(q) &&
-          !id.includes(q) &&
-          !assigned.includes(q)
-        ) {
-          return false;
-        }
-      }
-
       return true;
     });
 
-    // Sorting
-    return result.sort((a, b) => {
-      if (sortMode === 'AGE') {
-        return (b.timestamp || 0) - (a.timestamp || 0);
-      } else if (sortMode === 'HOP') {
-        return (a.hopCount || 0) - (b.hopCount || 0);
+    return [...list].sort((a, b) => {
+      if (sortBy === 'NEWEST') {
+        const ta = new Date(a.created_at || a.timestamp || 0).getTime();
+        const tb = new Date(b.created_at || b.timestamp || 0).getTime();
+        return tb - ta;
       }
-      // Default: Priority / Severity desc
-      const sevA = a.severity !== undefined ? a.severity : (a.priority === 'CRITICAL' ? 10 : 5);
-      const sevB = b.severity !== undefined ? b.severity : (b.priority === 'CRITICAL' ? 10 : 5);
-      return sevB - sevA;
+      const sevDiff = getSeverity(b) - getSeverity(a);
+      if (sevDiff !== 0) return sevDiff;
+      const ta = new Date(a.created_at || a.timestamp || 0).getTime();
+      const tb = new Date(b.created_at || b.timestamp || 0).getTime();
+      return tb - ta;
     });
-  }, [incidents, filterSeverity, searchQuery, sortMode]);
+  }, [incidents, filterTab, searchQuery, sortBy]);
 
-  // Keyboard navigation shortcuts
+  // Prune stale selections when incident list changes
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Don't intercept when user is typing in inputs or textareas
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-        if (e.key === 'Escape') {
-          e.target.blur();
-        }
-        return;
-      }
+    const validIds = new Set(incidents.map((inc, idx) => String(getStableId(inc, idx))));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set();
+      prev.forEach((id) => {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [incidents]);
 
-      if (e.key === '/') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (e.key === '?') {
-        e.preventDefault();
-        setShowShortcutsModal((prev) => !prev);
-      } else if (e.key === 'j' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (filteredIncidents.length === 0) return;
-        const currentIndex = filteredIncidents.findIndex(
-          (i) => (i.uuid || i.id) === (selectedIncident?.uuid || selectedIncident?.id)
-        );
-        const nextIndex = currentIndex < filteredIncidents.length - 1 ? currentIndex + 1 : 0;
-        onSelectIncident(filteredIncidents[nextIndex]);
-      } else if (e.key === 'k' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (filteredIncidents.length === 0) return;
-        const currentIndex = filteredIncidents.findIndex(
-          (i) => (i.uuid || i.id) === (selectedIncident?.uuid || selectedIncident?.id)
-        );
-        const prevIndex = currentIndex > 0 ? currentIndex - 1 : filteredIncidents.length - 1;
-        onSelectIncident(filteredIncidents[prevIndex]);
-      } else if (e.key === 'a') {
-        e.preventDefault();
-        if (selectedIncident) {
-          onOpenDispatch(selectedIncident);
-        } else if (filteredIncidents.length > 0) {
-          onOpenDispatch(filteredIncidents[0]);
-        }
+  // Assertive ARIA live announcement ONLY for new unacknowledged P10 critical SOS arrivals
+  useEffect(() => {
+    const newlyArrivedP10 = incidents.filter((inc, idx) => {
+      const id = String(getStableId(inc, idx));
+      const sev = getSeverity(inc);
+      const status = (inc.status || 'OPEN').toUpperCase();
+      return sev >= 10 && (status === 'OPEN' || status === 'REPORTED') && !knownCriticalIdsRef.current.has(id);
+    });
+    incidents.forEach((inc, idx) => {
+      const id = String(getStableId(inc, idx));
+      if (getSeverity(inc) >= 10) knownCriticalIdsRef.current.add(id);
+    });
+    if (newlyArrivedP10.length > 0) {
+      const first = newlyArrivedP10[0];
+      setCriticalAlertAnnouncement(
+        `Critical P10 SOS alert: ${first.title || first.incident_type || 'Emergency'} (${first.sender_id || first.senderId || 'Unknown sender'})`
+      );
+    }
+  }, [incidents]);
+
+  // Measure viewport height via ResizeObserver when mounted in a browser
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientHeight > 0) {
+        setViewportHeight(el.clientHeight);
       }
     };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    return undefined;
+  }, []);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [filteredIncidents, selectedIncident, onSelectIncident, onOpenDispatch]);
+  const totalCount = filteredIncidents.length;
+  const totalVirtualHeight = totalCount * ROW_STRIDE;
+  const effectiveHeight = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT;
+  const startIdx = Math.max(0, Math.floor(scrollTop / ROW_STRIDE) - OVERSCAN_ROWS);
+  const endIdx = Math.min(
+    totalCount,
+    Math.ceil((scrollTop + effectiveHeight) / ROW_STRIDE) + OVERSCAN_ROWS
+  );
+  const visibleIncidents = filteredIncidents.slice(startIdx, endIdx);
 
-  // Counts for tabs
-  const criticalCount = useMemo(() => {
-    return incidents.filter(i => (i.severity >= 8 || i.priority === 'CRITICAL')).length;
-  }, [incidents]);
+  const criticalCount = useMemo(
+    () => incidents.filter((inc) => getSeverity(inc) >= 8).length,
+    [incidents]
+  );
 
-  const urgentCount = useMemo(() => {
-    return incidents.filter(i => (i.severity >= 5 && i.severity < 8) || i.priority === 'HIGH').length;
-  }, [incidents]);
+  const toggleSelection = (id, index, shiftKey) => {
+    const strId = String(id);
+    const anchorIndex = lastClickedIdxRef.current;
+    lastClickedIdxRef.current = index;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && anchorIndex !== null && anchorIndex < filteredIncidents.length) {
+        const low = Math.min(anchorIndex, index);
+        const high = Math.max(anchorIndex, index);
+        for (let i = low; i <= high; i++) {
+          next.add(String(getStableId(filteredIncidents[i], i)));
+        }
+      } else if (next.has(strId)) {
+        next.delete(strId);
+      } else {
+        next.add(strId);
+      }
+      return next;
+    });
+  };
 
-  const lowCount = useMemo(() => {
-    return incidents.filter(i => (i.severity < 5 || i.priority === 'LOW' || i.priority === 'MEDIUM')).length;
-  }, [incidents]);
+  const handleSelectAll = () => {
+    const next = new Set();
+    filteredIncidents.forEach((inc, idx) => {
+      next.add(String(getStableId(inc, idx)));
+    });
+    setSelectedIds(next);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds(new Set());
+    lastClickedIdxRef.current = null;
+  };
+
+  const handleQueueKeyDown = (e) => {
+    const tag = e.target?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      if (filteredIncidents.length > 0) {
+        e.preventDefault();
+        handleSelectAll();
+      }
+    }
+  };
+
+  const selectedIncidentObjects = useMemo(
+    () =>
+      incidents.filter((inc, idx) =>
+        selectedIds.has(String(getStableId(inc, idx)))
+      ),
+    [incidents, selectedIds]
+  );
+
+  const handleConfirmBulkAck = async () => {
+    if (!onBulkAcknowledge || selectedIncidentObjects.length === 0) return;
+    setIsBulkSubmitting(true);
+    setBulkError('');
+    try {
+      const ids = selectedIncidentObjects.map((inc) => inc.id || inc.uuid);
+      await onBulkAcknowledge(ids, bulkNotes.trim());
+      setShowBulkModal(false);
+      setBulkNotes('');
+      handleClearSelection();
+    } catch (err) {
+      setBulkError(err.message || 'Bulk acknowledge failed');
+    } finally {
+      setIsBulkSubmitting(false);
+    }
+  };
 
   return (
-    <aside className="w-80 md:w-88 xl:w-96 flex flex-col bg-[#0b0f19] border-r border-[#334155] shrink-0 z-20 select-none">
-      {/* Panel Header */}
-      <div className="p-2.5 bg-[#111827] border-b border-[#334155] flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-[#38bdf8]" />
-          <h2 className="font-bold text-xs uppercase tracking-wider text-[#f8fafc]">
+    <section
+      aria-label="Incident Queue"
+      onKeyDown={handleQueueKeyDown}
+      className="h-full flex flex-col bg-[#0f172a] border-r border-[#334155] select-none"
+    >
+      {/* ARIA Live Regions */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {`${filteredIncidents.length} incidents shown out of ${incidents.length}. ${criticalCount} critical.`}
+      </div>
+      <div role="alert" aria-live="assertive" className="sr-only">
+        {criticalAlertAnnouncement}
+      </div>
+
+      {/* Header */}
+      <div className="px-3 py-2 bg-[#111827] border-b border-[#334155] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Radio className="w-4 h-4 text-[#f87171] shrink-0" aria-hidden="true" />
+          <h2 className="text-xs font-bold tracking-wider uppercase text-[#f8fafc] truncate">
             INCIDENT QUEUE
           </h2>
-          <span className="bg-[#1e293b] text-[#cbd5e1] text-[10px] font-mono font-semibold px-2 py-0.5 rounded border border-[#334155]">
-            {incidents.length} TOTAL
+          <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-[#1e293b] text-[#e2e8f0] border border-[#475569] rounded">
+            {filteredIncidents.length}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
-          {/* Keyboard Shortcuts Trigger Button */}
+        {onOpenDispatch && (
           <button
-            onClick={() => setShowShortcutsModal(true)}
-            className="p-1 text-[#94a3b8] hover:text-[#f8fafc] bg-[#1e293b] hover:bg-[#334155] rounded border border-[#334155] transition-colors"
-            title="Keyboard Shortcuts (?)"
-            aria-label="View keyboard shortcuts"
+            type="button"
+            onClick={() => onOpenDispatch(selectedIncident || filteredIncidents[0])}
+            disabled={!selectedIncident && filteredIncidents.length === 0}
+            className="min-h-[44px] px-3 py-2 bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-40 text-[#f8fafc] font-sans text-xs font-bold rounded border border-[#38bdf8] transition-colors flex items-center gap-1.5 shrink-0"
           >
-            <HelpCircle className="w-3.5 h-3.5 text-[#38bdf8]" />
-          </button>
-          <button
-            onClick={() => {
-              if (filteredIncidents.length > 0) {
-                onOpenDispatch(filteredIncidents[0]);
-              }
-            }}
-            className="bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-semibold px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors shadow-sm"
-          >
-            <Send className="w-3 h-3" />
+            <Send className="w-3.5 h-3.5" aria-hidden="true" />
             <span>DISPATCH</span>
           </button>
-        </div>
+        )}
       </div>
 
       {/* Filter Tabs */}
-      <div className="grid grid-cols-4 bg-[#111827] border-b border-[#334155] text-center font-sans text-xs font-semibold">
-        <button
-          onClick={() => setFilterSeverity('ALL')}
-          className={`py-1.5 transition-colors border-b-2 ${
-            filterSeverity === 'ALL'
-              ? 'bg-[#1e293b] text-[#f8fafc] border-[#2563eb]'
-              : 'text-[#94a3b8] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          ALL ({incidents.length})
-        </button>
-        <button
-          data-testid="filter-critical"
-          onClick={() => setFilterSeverity('CRITICAL')}
-          className={`py-1.5 flex items-center justify-center gap-1 transition-colors border-b-2 ${
-            filterSeverity === 'CRITICAL'
-              ? 'bg-[#1e293b] text-[#fca5a5] border-[#ef4444]'
-              : 'text-[#ef4444] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444]"></span>
-          CRIT ({criticalCount})
-        </button>
-        <button
-          onClick={() => setFilterSeverity('URGENT')}
-          className={`py-1.5 transition-colors border-b-2 ${
-            filterSeverity === 'URGENT'
-              ? 'bg-[#1e293b] text-[#fde68a] border-[#f59e0b]'
-              : 'text-[#f59e0b] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          URG ({urgentCount})
-        </button>
-        <button
-          data-testid="filter-low"
-          onClick={() => setFilterSeverity('LOW')}
-          className={`py-1.5 transition-colors border-b-2 ${
-            filterSeverity === 'LOW'
-              ? 'bg-[#1e293b] text-[#a7f3d0] border-[#10b981]'
-              : 'text-[#10b981] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          LOW ({lowCount})
-        </button>
+      <div
+        role="tablist"
+        aria-label="Incident Severity Filter"
+        className="grid grid-cols-4 gap-1 p-1.5 bg-[#111827] border-b border-[#334155] shrink-0"
+      >
+        {[
+          { key: 'ALL', label: 'ALL', testId: 'filter-all' },
+          { key: 'CRITICAL', label: 'CRITICAL', testId: 'filter-critical' },
+          { key: 'UNACKED', label: 'UNACKED', testId: 'filter-unacked' },
+          { key: 'LOW', label: 'LOW', testId: 'filter-low' },
+        ].map((tab) => {
+          const active = filterTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={tab.testId}
+              onClick={() => setFilterTab(tab.key)}
+              className={`min-h-[44px] px-1.5 py-2 text-[11px] font-bold tracking-wider rounded border transition-colors ${
+                active
+                  ? 'bg-[#0369a1] text-[#f8fafc] border-[#38bdf8]'
+                  : 'bg-[#1e293b] text-[#cbd5e1] border-[#334155] hover:bg-[#334155]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Search & Sort Controls Bar */}
-      <div className="p-2 bg-[#111827] border-b border-[#334155] flex items-center gap-1.5">
+      {/* Search & Sort Controls */}
+      <div className="p-2 bg-[#111827] border-b border-[#334155] flex items-center gap-2 shrink-0">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-2.5" />
+          <Search
+            className="w-3.5 h-3.5 text-[#94a3b8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
-            ref={searchInputRef}
-            data-testid="search-input"
             type="text"
-            placeholder="Search (/ to focus)..."
+            data-testid="search-input"
+            aria-label="Search incidents by ID, message, or node"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#0b0f19] border border-[#334155] rounded text-[#f8fafc] text-xs pl-8 pr-2.5 py-1.5 focus:border-[#38bdf8] outline-none"
+            placeholder="Search ID, sender, type..."
+            className="w-full min-h-[44px] bg-[#0f172a] border border-[#475569] rounded pl-8 pr-8 py-2 text-xs text-[#f8fafc] placeholder-[#94a3b8] focus:outline-none focus:border-[#38bdf8]"
           />
-        </div>
-
-        {/* Sort selector */}
-        <select
-          value={sortMode}
-          onChange={(e) => setSortMode(e.target.value)}
-          className="bg-[#0b0f19] border border-[#334155] rounded text-[#94a3b8] text-[11px] px-2 py-1.5 outline-none focus:border-[#38bdf8]"
-          title="Sort incidents"
-        >
-          <option value="PRIORITY">Priority</option>
-          <option value="AGE">Newest</option>
-          <option value="HOP">Hops</option>
-        </select>
-
-        {searchQuery && (
-          <button
-            onClick={() => setSearchQuery('')}
-            className="px-2 py-1 bg-[#1e293b] text-[#94a3b8] hover:text-white rounded text-xs border border-[#334155]"
-          >
-            CLEAR
-          </button>
-        )}
-      </div>
-
-      {/* Scrollable Incident Cards Stream */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-2">
-        {filteredIncidents.length === 0 ? (
-          <div className="p-6 text-center text-[#64748b] text-xs border border-dashed border-[#334155] rounded m-2">
-            NO INCIDENTS MATCHING CRITERIA
-          </div>
-        ) : (
-          filteredIncidents.map((inc) => {
-            const isSelected = selectedIncident && (selectedIncident.uuid === inc.uuid || selectedIncident.id === inc.id);
-            const sev = inc.severity !== undefined ? inc.severity : 5;
-            const isCritical = sev >= 8 || inc.priority === 'CRITICAL';
-            const hopCount = inc.hopCount !== undefined ? inc.hopCount : 0;
-            const hasGps =
-              inc.latitude !== null &&
-              inc.latitude !== undefined &&
-              inc.longitude !== null &&
-              inc.longitude !== undefined &&
-              Number.isFinite(inc.latitude) &&
-              Number.isFinite(inc.longitude);
-            const sla = getSlaInfo(inc.timestamp);
-
-            return (
-              <div
-                key={inc.uuid || inc.id || Math.random()}
-                onClick={() => onSelectIncident(inc)}
-                className={`relative p-3 rounded transition-all cursor-pointer border ${
-                  isSelected
-                    ? 'bg-[#1e293b] border-[#38bdf8] shadow'
-                    : 'bg-[#111827] border-[#334155] hover:border-[#475569] hover:bg-[#172033]'
-                } ${isCritical ? 'border-l-4 border-l-[#dc2626]' : 'border-l-4 border-l-[#2563eb]'}`}
-              >
-                {/* Header: Priority Badge, Hop Badge & Live SLA */}
-                <div className="flex items-center justify-between gap-1 mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded border flex items-center gap-1 ${
-                        isCritical
-                          ? 'bg-[#450a0a] text-[#fecaca] border-[#dc2626]'
-                          : sev >= 5
-                          ? 'bg-[#451a03] text-[#fde68a] border-[#b45309]'
-                          : 'bg-[#064e3b] text-[#a7f3d0] border-[#059669]'
-                      }`}
-                    >
-                      {isCritical && (
-                        <span className="w-1.5 h-1.5 bg-[#ef4444] rounded-full inline-block"></span>
-                      )}
-                      <span>
-                        {isCritical ? 'CRITICAL P0' : sev >= 5 ? 'URGENT P1' : 'MONITORING P2'}
-                      </span>
-                    </span>
-
-                    {/* Hop Count Badge */}
-                    <span
-                      data-testid="hop-badge"
-                      className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0b0f19] text-[#94a3b8] border border-[#334155]"
-                    >
-                      {hopCount === 0 ? 'DIRECT RF' : `HOP: ${hopCount}`}
-                    </span>
-                  </div>
-
-                  {/* Live SLA Elapsed Timer */}
-                  <span
-                    className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${sla.badgeClass}`}
-                    title="Elapsed Incident SLA"
-                  >
-                    {sla.text}
-                  </span>
-                </div>
-
-                {/* Emergency Type & Sender */}
-                <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8fafc]">
-                    {getEmergencyIcon(inc.emergencyType)}
-                    <span className="uppercase tracking-wide">
-                      {inc.emergencyType || 'EMERGENCY BEACON'}
-                    </span>
-                  </div>
-                  <span className="font-mono text-xs text-[#38bdf8] font-medium">
-                    {inc.senderName || inc.senderId || 'UNKNOWN NODE'}
-                  </span>
-                </div>
-
-                {/* Distress Message */}
-                <p className="text-xs text-[#cbd5e1] leading-relaxed mb-2.5 line-clamp-2">
-                  {inc.message || 'Distress signal received without payload notes.'}
-                </p>
-
-                {/* Metadata Bento Bar: GPS (Honest!), Casualties, Duplicate */}
-                <div className="grid grid-cols-2 gap-1.5 bg-[#0b0f19] p-2 rounded border border-[#334155] text-[11px] mb-2">
-                  <div>
-                    <span className="text-[#64748b] block text-[9px] font-bold">LOCATION:</span>
-                    {hasGps ? (
-                      <span className="text-[#e2e8f0] font-mono text-[10px] font-medium">
-                        {inc.latitude.toFixed(4)}°, {inc.longitude.toFixed(4)}°
-                      </span>
-                    ) : (
-                      <span className="text-[#f59e0b] font-medium flex items-center gap-1 text-[10px]">
-                        <AlertTriangle className="w-2.5 h-2.5 text-[#f59e0b]" />
-                        <span>LOCATION UNAVAILABLE</span>
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <span className="text-[#64748b] block text-[9px] font-bold">ASSIGNMENT:</span>
-                    <span className={`text-[10px] font-medium ${inc.assignedTo ? 'text-[#10b981]' : 'text-[#64748b]'}`}>
-                      {inc.assignedTo || 'UNASSIGNED'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Footer Actions */}
-                <div className="flex items-center justify-between pt-1.5 border-t border-[#334155]">
-                  {inc.duplicate_count ? (
-                    <span className="text-[10px] text-[#f59e0b] flex items-center gap-1 font-medium">
-                      <Copy className="w-3 h-3" />
-                      <span>{inc.duplicate_count} LINKED REPORTS</span>
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[10px] text-[#64748b]">
-                      ID: {(inc.uuid || inc.id || 'N/A').substring(0, 10)}...
-                    </span>
-                  )}
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenDispatch(inc);
-                    }}
-                    className="bg-[#1e293b] hover:bg-[#2563eb] text-[#f8fafc] text-[11px] font-semibold px-2.5 py-0.5 rounded border border-[#334155] hover:border-[#3b82f6] transition-colors flex items-center gap-1"
-                  >
-                    <span>DISPATCH</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Keyboard Shortcuts Modal */}
-      {showShortcutsModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-[#111827] border border-[#334155] rounded-lg max-w-sm w-full p-4 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-[#334155] mb-3">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-[#38bdf8]" />
-                <h3 className="font-bold text-xs uppercase text-[#f8fafc]">
-                  KEYBOARD SHORTCUTS
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowShortcutsModal(false)}
-                className="text-[#94a3b8] hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
-                <span className="text-[#cbd5e1]">Next Incident</span>
-                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">j / ↓</kbd>
-              </div>
-              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
-                <span className="text-[#cbd5e1]">Previous Incident</span>
-                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">k / ↑</kbd>
-              </div>
-              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
-                <span className="text-[#cbd5e1]">Open Dispatch Modal</span>
-                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">a</kbd>
-              </div>
-              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
-                <span className="text-[#cbd5e1]">Focus Search Input</span>
-                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">/</kbd>
-              </div>
-              <div className="flex justify-between items-center py-1">
-                <span className="text-[#cbd5e1]">Toggle Shortcuts Help</span>
-                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">?</kbd>
-              </div>
-            </div>
+          {searchQuery && (
             <button
-              onClick={() => setShowShortcutsModal(false)}
-              className="mt-4 w-full bg-[#1e293b] hover:bg-[#334155] text-white text-xs font-semibold py-1.5 rounded border border-[#334155]"
+              type="button"
+              aria-label="Clear search query"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-[#cbd5e1] hover:text-[#f8fafc]"
             >
-              CLOSE
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
+          )}
+        </div>
+        <select
+          aria-label="Sort incidents"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          className="min-h-[44px] bg-[#1e293b] border border-[#475569] rounded px-2 py-2 text-xs font-semibold text-[#e2e8f0]"
+        >
+          <option value="SEVERITY">Priority</option>
+          <option value="NEWEST">Newest</option>
+        </select>
+      </div>
+
+      {/* Bulk Selection Bar */}
+      {selectedIds.size > 0 && (
+        <div
+          data-testid="bulk-action-bar"
+          className="px-2.5 py-2 bg-[#082f49] border-b border-[#0284c7] flex items-center justify-between gap-2 shrink-0"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#e0f2fe]">
+            <CheckSquare className="w-4 h-4 text-[#38bdf8]" aria-hidden="true" />
+            <span>{selectedIds.size} selected</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleSelectAll}
+              className="min-h-[44px] px-2.5 py-1.5 text-[11px] font-bold bg-[#1e293b] text-[#f8fafc] border border-[#475569] rounded hover:bg-[#334155]"
+            >
+              ALL
+            </button>
+            <button
+              type="button"
+              onClick={handleClearSelection}
+              className="min-h-[44px] px-2.5 py-1.5 text-[11px] font-bold bg-[#1e293b] text-[#cbd5e1] border border-[#475569] rounded hover:bg-[#334155]"
+            >
+              CLEAR
+            </button>
+            {onBulkAcknowledge && (
+              <button
+                type="button"
+                data-testid="bulk-ack-btn"
+                onClick={() => setShowBulkModal(true)}
+                className="min-h-[44px] px-3 py-1.5 text-[11px] font-bold bg-[#047857] hover:bg-[#059669] text-[#f8fafc] border border-[#34d399] rounded flex items-center gap-1"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>BULK ACK ({selectedIds.size})</span>
+              </button>
+            )}
           </div>
         </div>
       )}
-    </aside>
+
+      {/* Virtualized Queue Viewport */}
+      <div
+        ref={scrollContainerRef}
+        data-testid="incident-queue-viewport"
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        className="flex-1 overflow-y-auto relative p-2"
+      >
+        {isLoading && incidents.length === 0 ? (
+          <PaneSkeleton rows={5} label="Loading emergency incidents..." />
+        ) : filteredIncidents.length === 0 ? (
+          <div
+            data-testid="incident-empty-state"
+            className="h-full min-h-[200px] flex flex-col items-center justify-center text-center p-4 bg-[#111827] border border-[#334155] rounded"
+          >
+            <Radio className="w-8 h-8 text-[#94a3b8] mb-2" aria-hidden="true" />
+            <p className="text-xs font-bold uppercase text-[#e2e8f0]">
+              No matching incidents
+            </p>
+            <p className="text-[11px] text-[#94a3b8] mt-1 max-w-[220px]">
+              {incidents.length === 0
+                ? 'Mesh emergency channel is quiet. Live SOS beacons will appear here immediately upon reception.'
+                : 'Clear search or switch severity tabs to view active incidents.'}
+            </p>
+          </div>
+        ) : (
+          <div
+            data-testid="incident-virtual-track"
+            style={{ height: `${totalVirtualHeight}px`, position: 'relative' }}
+          >
+            {visibleIncidents.map((inc, localIdx) => {
+              const actualIndex = startIdx + localIdx;
+              const stableId = getStableId(inc, actualIndex);
+              const strId = String(stableId);
+              const isSelectedForView =
+                selectedIncident &&
+                (selectedIncident.id === inc.id ||
+                  (selectedIncident.uuid && selectedIncident.uuid === inc.uuid));
+              const isChecked = selectedIds.has(strId);
+              const sev = getSeverity(inc);
+              const sevMeta = getSeverityMeta(sev);
+              const statusMeta = getStatusMeta(inc.status);
+              const SevIcon = sevMeta.Icon;
+
+              const hasGps =
+                Number.isFinite(Number(inc.latitude ?? inc.lat)) &&
+                Number.isFinite(Number(inc.longitude ?? inc.lng)) &&
+                (Number(inc.latitude ?? inc.lat) !== 0 || Number(inc.longitude ?? inc.lng) !== 0);
+              const latVal = hasGps ? Number(inc.latitude ?? inc.lat).toFixed(4) : null;
+              const lngVal = hasGps ? Number(inc.longitude ?? inc.lng).toFixed(4) : null;
+              const hops = inc.hop_count ?? inc.hopCount;
+              const timeStr = inc.created_at || inc.timestamp
+                ? new Date(inc.created_at || inc.timestamp).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : 'Time unknown';
+
+              return (
+                <article
+                  key={strId}
+                  data-testid="incident-card"
+                  style={{
+                    position: 'absolute',
+                    top: `${actualIndex * ROW_STRIDE}px`,
+                    left: 0,
+                    right: 0,
+                    height: `${ROW_STRIDE - 6}px`,
+                  }}
+                  className={`rounded border p-2.5 flex flex-col justify-between transition-colors ${
+                    sevMeta.borderClass
+                  } ${
+                    isSelectedForView
+                      ? 'bg-[#1e293b] border-[#38bdf8]'
+                      : 'bg-[#111827] border-[#334155] hover:border-[#64748b]'
+                  }`}
+                >
+                  {/* Row 1: Checkbox + Severity + Status + Time */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isChecked}
+                        aria-label={`Select incident ${inc.title || stableId}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelection(stableId, actualIndex, e.shiftKey);
+                        }}
+                        className="min-w-[44px] min-h-[44px] -my-2 -ml-1.5 flex items-center justify-center text-[#cbd5e1] hover:text-[#38bdf8] shrink-0"
+                      >
+                        {isChecked ? (
+                          <CheckSquare className="w-4 h-4 text-[#38bdf8]" aria-hidden="true" />
+                        ) : (
+                          <Square className="w-4 h-4 text-[#94a3b8]" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold shrink-0 ${sevMeta.badgeClass}`}
+                      >
+                        <SevIcon className="w-3 h-3" aria-hidden="true" />
+                        <span>{sevMeta.label}</span>
+                      </span>
+
+                      <span className="text-[11px] font-mono font-semibold text-[#e2e8f0] truncate">
+                        {inc.incident_type || inc.category || 'SOS'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold ${statusMeta.badgeClass}`}
+                      >
+                        {statusMeta.label}
+                      </span>
+                      <span className="text-[10px] font-mono text-[#cbd5e1] flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-[#94a3b8]" aria-hidden="true" />
+                        <span>{timeStr}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Row 2: Clickable Title & Coordinates */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectIncident && onSelectIncident(inc)}
+                    className="w-full text-left flex items-center justify-between gap-2 min-w-0 py-0.5 focus:outline-none"
+                  >
+                    <span className="text-xs font-bold text-[#f8fafc] truncate">
+                      {inc.title || inc.message || `SOS Beacon #${stableId}`}
+                    </span>
+                    <span className="text-[10px] font-mono text-[#cbd5e1] flex items-center gap-1 shrink-0">
+                      <Navigation className="w-3 h-3 text-[#38bdf8]" aria-hidden="true" />
+                      <span>{hasGps ? `${latVal}, ${lngVal}` : 'Location unavailable'}</span>
+                    </span>
+                  </button>
+
+                  {/* Row 3: Sender / Hops / Action */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[11px] text-[#cbd5e1] truncate">
+                        {inc.title
+                          ? inc.message || inc.notes || inc.senderName || inc.sender_id || inc.senderId || 'Active emergency alert'
+                          : inc.senderName || inc.sender_id || inc.senderId || inc.notes || 'Active emergency alert'}
+                      </span>
+                      {hops !== undefined && hops !== null && (
+                        <span
+                          data-testid="hop-badge"
+                          className="px-1.5 py-0.5 bg-[#1e293b] border border-[#475569] rounded text-[10px] font-mono text-[#cbd5e1] shrink-0"
+                        >
+                          {Number(hops) === 0 ? 'DIRECT RF' : `HOP: ${hops}`}
+                        </span>
+                      )}
+                    </div>
+
+                    {onOpenDispatch && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenDispatch(inc);
+                        }}
+                        className="min-h-[44px] px-3 py-1 bg-[#1e293b] hover:bg-[#0284c7] text-[#e0f2fe] border border-[#38bdf8] rounded text-[11px] font-bold tracking-wider transition-colors shrink-0"
+                      >
+                        DISPATCH
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Bulk Acknowledge Confirmation Modal */}
+      {showBulkModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bulk-ack-dialog-title"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-[#111827] border border-[#475569] rounded-md p-4 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3
+                id="bulk-ack-dialog-title"
+                className="text-sm font-bold text-[#f8fafc] uppercase flex items-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#34d399]" aria-hidden="true" />
+                <span>Confirm Bulk Acknowledge ({selectedIncidentObjects.length})</span>
+              </h3>
+              <button
+                type="button"
+                aria-label="Close confirmation dialog"
+                onClick={() => setShowBulkModal(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#cbd5e1] hover:text-[#f8fafc]"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#cbd5e1]">
+              You are about to acknowledge {selectedIncidentObjects.length} selected{' '}
+              {selectedIncidentObjects.length === 1 ? 'incident' : 'incidents'}:
+            </p>
+
+            <ul className="max-h-36 overflow-y-auto bg-[#0f172a] border border-[#334155] rounded p-2 space-y-1 text-xs font-mono text-[#e2e8f0]">
+              {selectedIncidentObjects.slice(0, 10).map((inc, idx) => (
+                <li key={String(getStableId(inc, idx))} className="truncate">
+                  #{inc.id || inc.uuid} — {inc.title || inc.incident_type || 'SOS'}
+                </li>
+              ))}
+              {selectedIncidentObjects.length > 10 && (
+                <li className="text-[#94a3b8]">
+                  ...and {selectedIncidentObjects.length - 10} more incidents
+                </li>
+              )}
+            </ul>
+
+            <div>
+              <label
+                htmlFor="bulk-ack-notes"
+                className="block text-[11px] font-semibold uppercase text-[#cbd5e1] mb-1"
+              >
+                Audit Note (Optional)
+              </label>
+              <input
+                id="bulk-ack-notes"
+                type="text"
+                value={bulkNotes}
+                onChange={(e) => setBulkNotes(e.target.value)}
+                placeholder="Batch triage verification by command..."
+                className="w-full min-h-[44px] bg-[#0f172a] border border-[#475569] rounded px-3 py-2 text-xs text-[#f8fafc]"
+              />
+            </div>
+
+            {bulkError && (
+              <div
+                role="alert"
+                className="p-2 bg-[#450a0a] border border-[#dc2626] rounded text-xs text-[#fecaca]"
+              >
+                {bulkError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(false)}
+                className="min-h-[44px] px-4 py-2 bg-[#1e293b] hover:bg-[#334155] text-[#e2e8f0] border border-[#475569] rounded text-xs font-bold"
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-bulk-ack-btn"
+                disabled={isBulkSubmitting}
+                onClick={handleConfirmBulkAck}
+                className="min-h-[44px] px-4 py-2 bg-[#047857] hover:bg-[#059669] disabled:opacity-50 text-[#f8fafc] border border-[#34d399] rounded text-xs font-bold"
+              >
+                {isBulkSubmitting ? 'ACKNOWLEDGING...' : 'CONFIRM ACKNOWLEDGE'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

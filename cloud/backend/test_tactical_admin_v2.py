@@ -1,4 +1,5 @@
 import os
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 
@@ -50,24 +51,27 @@ def test_custom_roles_crud_validation_and_audit():
     dup_sys = client.post("/api/v1/roles", json={"name": "MEDIC", "description": "dup"}, headers=OP_HEADERS)
     assert dup_sys.status_code == 409
 
-    # Create valid custom role
+    # Create valid custom role (unique per run so persistent local DB never collides)
+    suffix = uuid.uuid4().hex[:6].upper()
+    role_a = f"K9-{suffix}"
+    role_b = f"DIVER-{suffix}"
     create_res = client.post(
         "/api/v1/roles",
-        json={"name": "K9-SEARCH", "description": "Canine search unit"},
+        json={"name": role_a, "description": "Canine search unit"},
         headers=OP_HEADERS,
     )
     assert create_res.status_code == 201
     role = create_res.json()
-    assert role["name"] == "K9-SEARCH"
+    assert role["name"] == role_a
 
     # Rename
     patch_res = client.patch(
         f"/api/v1/roles/{role['id']}",
-        json={"name": "WATER-DIVER", "description": "Swift water rescue"},
+        json={"name": role_b, "description": "Swift water rescue"},
         headers=OP_HEADERS,
     )
     assert patch_res.status_code == 200
-    assert patch_res.json()["name"] == "WATER-DIVER"
+    assert patch_res.json()["name"] == role_b
 
     # Archive
     arch_res = client.post(f"/api/v1/roles/{role['id']}/archive", headers=OP_HEADERS)
