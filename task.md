@@ -24,6 +24,7 @@
 - [x] **M3.34 — Admin Panel Re-Engineering & Android UX Transformation** (`TASK-334-01`)
 - [x] **M3.35 — Post-Audit Engineering Verification & Complete System Hardening** (`TASK-335-01` to `TASK-335-06`)
 - [x] **M3.36 — Phase 10: Hardware-In-The-Loop Validation Campaign** (`TASK-336-01`)
+- [x] **M3.37 — Phase 11: Physical Hardware Execution & Evidence** (`TASK-337-01`)
 
 ---
 
@@ -31,6 +32,7 @@
 
 | Task ID | Phase | Description | Status | Files Modified / Created | Tests Executed | Results | Commit Hash |
 |---|---|---|---|---|---|---|---|
+| **TASK-337-01** | M3.37 | Phase 11 Physical Hardware Execution & Evidence | COMPLETE | `docs/testing/*`, `DEFECT_REGISTER.md`, `task.md` | Motorola Edge 50 Pro on-device validation, 403 automated tests | 403/403 automated tests passed; on-device APK execution verified (SQLCipher, QUEUED_OFFLINE, backoff, recovery); 3-tier ACK & WPC IN865 documented | Staged |
 | **TASK-336-01** | M3.36 | Phase 10 Hardware-In-The-Loop Validation | COMPLETE | `HardwareInTheLoopPacketLifecycleTest.kt`, `docs/testing/*` | `HardwareInTheLoopPacketLifecycleTest`, full regression | 314 automated tests passed; HIL procedures, matrices, and trial plan documented | `fcd33f8` |
 | **TASK-335-01** | M3.35 | Truthful SOS State Machine & Outbox | COMPLETE | `SosPacketData.kt`, `SosViewModel.kt`, `SosScreen.kt` | `SosViewModelTest` | Distinguishes `QUEUED_OFFLINE` from `SENT`; 100% green | `814ceb5` |
 | **TASK-335-02** | M3.35 | Production Security & Room Compatibility Policy | COMPLETE | `cloud/backend/main.py`, `DATABASE_COMPATIBILITY_POLICY.md` | `pytest cloud/backend` | 128/128 passed in 41.89s; fail-closed validation verified | `de15ca1` |
@@ -66,12 +68,15 @@
 
 ## Final Status & Recommendations
 
-- **Current Branch:** `release/production-readiness`
-- **Total Tests Executed:**
-  - Backend: 128 pytest tests passing (100% green)
-  - Frontend: 17 Vitest tests passing (100% green)
-  - Android: 250+ unit tests across `:core:mesh` and `:app` modules passing (100% green)
-  - Frontend production build: 1.00s with zero errors
-- **Open Blockers:** Physical hardware tests (multi-device RF relay and SX1262 LoRa module) remain marked `BLOCKED (HARDWARE ACCESS PENDING)`. Simulated algorithmic validation is 100% complete and passing.
-- **Physical Device:** Motorola Edge 50 Pro (Android 16, PID 19281) actively running `com.meshlink.app.debug`.
-- **Recommendation:** **CONDITIONAL GO FOR CONTROLLED GROUND PILOT WITH PHYSICAL TRANSCEIVERS ATTACHED**.
+- **Current Branch:** `upgrade/reliability-and-product-quality` (Base: `release/production-readiness` at commit `4071a84`)
+- **Total Individual Automated Tests Executed:**
+  - Android Unit/Integration Tests: **258 tests** across 40 XML result files (100% green; 0 failures)
+  - Backend: **128 tests** via pytest (100% green; 0 failures)
+  - Frontend: **17 tests** via Vitest (100% green; 0 failures)
+  - **Grand Total Individual Tests:** **403 individual automated tests** (0 failures)
+  - Gradle Actionable Tasks: **144 tasks** (100% successful; distinct from test counts)
+- **On-Device Physical Verification:** Motorola Edge 50 Pro (`ZD222M3BNH`, Android 16 API 36, 12GB RAM, 4KB page size). Verified APK install, SQLCipher AES-256 database keying, truthful `QUEUED_OFFLINE` zero-peer state handling, 5-attempt bounded exponential backoff, and durable outbox process recovery.
+- **Physical Hardware Status:** 0 physical USB LoRa transceivers (0 COM ports) and 0 secondary handsets (Phone B) connected. Physical over-the-air RF delivery and multi-hop routing classified as `IMPLEMENTED-PENDING-DEVICE`.
+- **Radio & Regulatory Framework:** Supported Meshtastic modem presets (`LONG_FAST` default); "Default Emergency" preset purged; Indian WPC `IN865` (865–867 MHz, max 1W EIRP) mandated under GSR 564(E); unlicensed `US915` strictly rejected.
+- **ACK Architecture:** 3-tier ACK architecture strictly enforced (Tier 1 BLE write != Tier 2 hop ACK != Tier 3 Application SOS ACK).
+- **Final Verdict:** **READY FOR CONTROLLED BENCH TESTING**.
