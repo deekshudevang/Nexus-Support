@@ -1,6 +1,5 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
 import * as api from './api';
 
@@ -218,5 +217,54 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Tactical assignment successfully committed and relayed to field mesh/i)).toBeInTheDocument();
     });
+
+    // Verify 5-second undo toast appears
+    expect(screen.getByTestId('undo-dispatch-toast')).toBeInTheDocument();
+    expect(screen.getByText(/UNDO/i)).toBeInTheDocument();
+  });
+
+  it('toggles sunlight mode for glare and high-contrast environments', async () => {
+    sessionStorage.setItem('meshlink_op_token', 'valid-op-token');
+    vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
+    vi.spyOn(api, 'requestWsTicket').mockResolvedValue('test-ticket');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Toggle sunlight mode/i)).toBeInTheDocument();
+    });
+
+    const toggleBtn = screen.getByLabelText(/Toggle sunlight mode/i);
+    fireEvent.click(toggleBtn);
+
+    // Root container should have theme-sunlight class
+    const container = toggleBtn.closest('.theme-sunlight');
+    expect(container).toBeInTheDocument();
+  });
+
+  it('filters event types and toggles pinned events in EventTimeline', async () => {
+    sessionStorage.setItem('meshlink_op_token', 'valid-op-token');
+    vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
+    vi.spyOn(api, 'requestWsTicket').mockResolvedValue('test-ticket');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/REAL-TIME STREAM AUDIT TIMELINE/i)).toBeInTheDocument();
+    });
+
+    // Expand
+    fireEvent.click(screen.getByText(/REAL-TIME STREAM AUDIT TIMELINE/i));
+
+    // Verify filter buttons exist
+    expect(screen.getByRole('button', { name: /^ALL$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^SOS$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^ASSIGNMENT$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^CSV$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^JSON$/i })).toBeInTheDocument();
   });
 });

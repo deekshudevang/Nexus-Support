@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meshlink.app.crypto.identity.AdminAuthManager
 import com.meshlink.app.crypto.identity.AdminAuthResult
+import com.meshlink.app.data.local.dao.AdminAuditDao
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.SosPacketDao
+import com.meshlink.app.data.local.entity.AdminAuditEntity
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
@@ -89,6 +91,7 @@ class AdminDashboardViewModel @Inject constructor(
     private val sosPacketDao: SosPacketDao,
     private val settingsRepository: SettingsRepository,
     private val adminAuthManager: AdminAuthManager,
+    private val adminAuditDao: AdminAuditDao,
     @Named("localDeviceId") private val localDeviceId: String
 ) : ViewModel() {
 
@@ -102,10 +105,16 @@ class AdminDashboardViewModel @Inject constructor(
     private val _lockoutRemainingSeconds = MutableStateFlow(adminAuthManager.getLockoutRemainingSeconds())
     val lockoutRemainingSeconds: StateFlow<Long> = _lockoutRemainingSeconds.asStateFlow()
 
+    private val _sessionRemainingSeconds = MutableStateFlow(adminAuthManager.getSessionRemainingSeconds())
+    val sessionRemainingSeconds: StateFlow<Long> = _sessionRemainingSeconds.asStateFlow()
+
     private val _authError = MutableStateFlow<String?>(null)
     val authError: StateFlow<String?> = _authError.asStateFlow()
 
-    // Audit trail
+    private val _selectedAuditAction = MutableStateFlow<String?>(null)
+    val selectedAuditAction: StateFlow<String?> = _selectedAuditAction.asStateFlow()
+
+    // Persistent Room Audit trail with immediate in-memory cache
     private val _auditLog = MutableStateFlow<List<AdminAuditEntry>>(emptyList())
     val auditLog: StateFlow<List<AdminAuditEntry>> = _auditLog.asStateFlow()
 
@@ -123,6 +132,7 @@ class AdminDashboardViewModel @Inject constructor(
                 _isAuthorized.value = true
                 _authError.value = null
                 _lockoutRemainingSeconds.value = 0L
+                _sessionRemainingSeconds.value = adminAuthManager.getSessionRemainingSeconds()
                 recordAuditAction("ADMIN_UNLOCKED", "Administrative access granted on device $localDeviceId")
                 true
             }
@@ -149,6 +159,46 @@ class AdminDashboardViewModel @Inject constructor(
         }
     }
 
+    fun unlockWithBiometric(): Boolean {
+        return when (val result = adminAuthManager.authenticateBiometric()) {
+            is AdminAuthResult.Success -> {
+                _isAuthorized.value = true
+                _authError.value = null
+                _lockoutRemainingSeconds.value = 0L
+                _sessionRemainingSeconds.value = adminAuthManager.getSessionRemainingSeconds()
+                recordAuditAction("ADMIN_BIOMETRIC_UNLOCKED", "Administrative access granted via biometric verification on device $localDeviceId")
+                true
+            }
+            is AdminAuthResult.LockedOut -> {
+                _isAuthorized.value = false
+                _lockoutRemainingSeconds.value = result.remainingSeconds
+                _authError.value = "Terminal locked due to excessive failed attempts. Try again in ${result.remainingSeconds}s."
+                recordAuditAction("ADMIN_LOCKOUT", "Biometric unlock rejected: terminal locked out for ${result.remainingSeconds}s on device $localDeviceId")
+                false
+            }
+            is AdminAuthResult.NotProvisioned -> {
+                _isAuthorized.value = false
+                _isProvisioned.value = false
+                _authError.value = "Admin credentials not provisioned. Set master PIN first."
+                recordAuditAction("ADMIN_NOT_PROVISIONED", "Biometric unlock attempted on unprovisioned device $localDeviceId")
+                false
+            }
+            is AdminAuthResult.InvalidPin -> false
+        }
+    }
+
+    fun extendSession() {
+        if (checkAuthorized("extend session")) {
+            adminAuthManager.extendSession(300_000L)
+            _sessionRemainingSeconds.value = adminAuthManager.getSessionRemainingSeconds()
+            recordAuditAction("SESSION_EXTENDED", "Administrative session extended by 5 minutes on device $localDeviceId")
+        }
+    }
+
+    fun setAuditFilter(action: String?) {
+        _selectedAuditAction.value = action
+    }
+
     fun provisionMasterPin(pin: String): Boolean {
         val success = adminAuthManager.provisionMasterPin(pin)
         if (success) {
@@ -156,7 +206,7 @@ class AdminDashboardViewModel @Inject constructor(
             _authError.value = null
             recordAuditAction("ADMIN_CREDENTIAL_PROVISIONED", "Master administrative credential provisioned in Keystore on device $localDeviceId")
         } else {
-            _authError.value = "Invalid PIN. Must be between 4 and 32 characters."
+            _authError.value = "Invalid PIN. Must be between 4 and 8 digits."
         }
         return success
     }
@@ -164,12 +214,14 @@ class AdminDashboardViewModel @Inject constructor(
     fun lockAdmin(reason: String = "USER_LOCK") {
         adminAuthManager.lockSession()
         _isAuthorized.value = false
+        _sessionRemainingSeconds.value = 0L
         recordAuditAction("ADMIN_LOCKED", "Administrative session locked ($reason) on device $localDeviceId")
     }
 
     private fun checkAuthorized(operationName: String): Boolean {
         if (!adminAuthManager.isSessionValid()) {
             _isAuthorized.value = false
+            _sessionRemainingSeconds.value = 0L
             _authError.value = "Session expired or unauthorized. Please re-authenticate."
             recordAuditAction("UNAUTHORIZED_ACCESS_BLOCKED", "Blocked unauthorized attempt to $operationName on device $localDeviceId")
             return false
@@ -177,8 +229,38 @@ class AdminDashboardViewModel @Inject constructor(
         return true
     }
 
+    fun refreshSessionState() {
+        _systemUptime.value = formatDeviceUptime()
+        _lockoutRemainingSeconds.value = adminAuthManager.getLockoutRemainingSeconds()
+        if (_isAuthorized.value) {
+            val remaining = adminAuthManager.getSessionRemainingSeconds()
+            _sessionRemainingSeconds.value = remaining
+            if (remaining <= 0L && !adminAuthManager.isSessionValid()) {
+                _isAuthorized.value = false
+                _sessionRemainingSeconds.value = 0L
+                _authError.value = "Administrative session expired due to inactivity."
+                recordAuditAction("ADMIN_SESSION_EXPIRED", "Session automatically expired after 5m of inactivity on device $localDeviceId")
+            }
+        }
+    }
+
     init {
         recordAuditAction("SESSION_INIT", "Admin dashboard initialized on device $localDeviceId")
+        viewModelScope.launch {
+            adminAuditDao.getRecent(100).collect { entities ->
+                if (entities.isNotEmpty()) {
+                    _auditLog.value = entities.map { entity ->
+                        AdminAuditEntry(
+                            id = entity.id,
+                            timestamp = entity.timestamp,
+                            action = entity.action,
+                            detail = entity.detail,
+                            actor = entity.actor
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // Consolidated node state from Room Known Devices, Nearby Connections, and Routing Graph
@@ -334,7 +416,37 @@ class AdminDashboardViewModel @Inject constructor(
             detail = detail,
             actor = localDeviceId
         )
-        _auditLog.value = (listOf(entry) + _auditLog.value).take(50)
+        _auditLog.value = (listOf(entry) + _auditLog.value).take(100)
+        viewModelScope.launch {
+            adminAuditDao.insert(
+                AdminAuditEntity(
+                    id = entry.id,
+                    timestamp = entry.timestamp,
+                    action = entry.action,
+                    detail = entry.detail,
+                    actor = entry.actor
+                )
+            )
+        }
+    }
+
+    suspend fun getExportableAuditLogJson(): String {
+        val entries = adminAuditDao.getAllEntries()
+        val sb = StringBuilder()
+        sb.append("[\n")
+        entries.forEachIndexed { index, entry ->
+            sb.append("  {\n")
+            sb.append("    \"id\": \"${entry.id}\",\n")
+            sb.append("    \"timestamp\": ${entry.timestamp},\n")
+            sb.append("    \"action\": \"${entry.action.replace("\"", "\\\"")}\",\n")
+            sb.append("    \"detail\": \"${entry.detail.replace("\"", "\\\"")}\",\n")
+            sb.append("    \"actor\": \"${entry.actor.replace("\"", "\\\"")}\"\n")
+            sb.append("  }")
+            if (index < entries.size - 1) sb.append(",")
+            sb.append("\n")
+        }
+        sb.append("]\n")
+        return sb.toString()
     }
 
     private fun formatDeviceUptime(): String {

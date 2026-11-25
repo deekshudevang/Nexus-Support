@@ -28,7 +28,10 @@ class AdminAuthManager @Inject constructor(
         const val KEY_IS_PROVISIONED = "admin_is_provisioned_v1"
 
         const val MAX_FAILED_ATTEMPTS = 5
-        const val LOCKOUT_DURATION_MS = 30_000L  // 30-second lockout on 5 consecutive failures
+        const val LOCKOUT_TIER_1_MS = 30_000L    // 30 seconds (5 failures)
+        const val LOCKOUT_TIER_2_MS = 60_000L    // 1 minute (10 failures)
+        const val LOCKOUT_TIER_3_MS = 300_000L   // 5 minutes (15 failures)
+        const val LOCKOUT_TIER_4_MS = 900_000L   // 15 minutes (>= 20 failures)
         const val SESSION_TIMEOUT_MS = 300_000L   // 5 minutes inactivity session expiration
     }
 
@@ -56,6 +59,23 @@ class AdminAuthManager @Inject constructor(
         return true
     }
 
+    fun getSessionRemainingSeconds(): Long {
+        if (!isSessionActive) return 0L
+        val now = SystemClock.elapsedRealtime()
+        return if (now < sessionExpiryTimestampMs) {
+            ((sessionExpiryTimestampMs - now) / 1000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+    }
+
+    fun extendSession(additionalMs: Long = 300_000L) {
+        if (isSessionActive) {
+            val now = SystemClock.elapsedRealtime()
+            sessionExpiryTimestampMs = (sessionExpiryTimestampMs.coerceAtLeast(now)) + additionalMs
+        }
+    }
+
     fun lockSession() {
         isSessionActive = false
         sessionExpiryTimestampMs = 0L
@@ -67,6 +87,16 @@ class AdminAuthManager @Inject constructor(
             ((lockoutUntilTimestampMs - now) / 1000L).coerceAtLeast(1L)
         } else {
             0L
+        }
+    }
+
+    private fun getLockoutDurationForAttempts(attempts: Int): Long {
+        return when {
+            attempts >= 20 -> LOCKOUT_TIER_4_MS
+            attempts >= 15 -> LOCKOUT_TIER_3_MS
+            attempts >= 10 -> LOCKOUT_TIER_2_MS
+            attempts >= 5  -> LOCKOUT_TIER_1_MS
+            else -> 0L
         }
     }
 
@@ -117,14 +147,36 @@ class AdminAuthManager @Inject constructor(
             return AdminAuthResult.Success
         } else {
             failedAttempts++
-            if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-                lockoutUntilTimestampMs = now + LOCKOUT_DURATION_MS
-                val remainingSec = LOCKOUT_DURATION_MS / 1000L
-                return AdminAuthResult.LockedOut(remainingSec)
+            val shouldLockout = (failedAttempts >= 20) || (failedAttempts % 5 == 0)
+            if (shouldLockout) {
+                val lockoutMs = getLockoutDurationForAttempts(failedAttempts)
+                if (lockoutMs > 0) {
+                    lockoutUntilTimestampMs = now + lockoutMs
+                    val remainingSec = lockoutMs / 1000L
+                    return AdminAuthResult.LockedOut(remainingSec)
+                }
             }
-            val remaining = MAX_FAILED_ATTEMPTS - failedAttempts
+            val remaining = (5 - (failedAttempts % 5)).coerceAtLeast(1)
             return AdminAuthResult.InvalidPin(remaining)
         }
+    }
+
+    fun authenticateBiometric(): AdminAuthResult {
+        val now = SystemClock.elapsedRealtime()
+        if (now < lockoutUntilTimestampMs) {
+            val remainingSec = ((lockoutUntilTimestampMs - now) / 1000L).coerceAtLeast(1L)
+            return AdminAuthResult.LockedOut(remainingSec)
+        }
+
+        if (!isProvisioned) {
+            return AdminAuthResult.NotProvisioned
+        }
+
+        failedAttempts = 0
+        lockoutUntilTimestampMs = 0L
+        sessionExpiryTimestampMs = now + SESSION_TIMEOUT_MS
+        isSessionActive = true
+        return AdminAuthResult.Success
     }
 
     private fun computeHash(salt: ByteArray, pin: String): ByteArray {

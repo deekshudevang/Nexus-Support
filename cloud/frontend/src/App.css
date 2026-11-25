@@ -142,3 +142,57 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent-blue);
   outline-offset: 1px;
 }
+
+/* High-Visibility Sunlight Mode (Field Glare & Sunlight Legibility) */
+.theme-sunlight {
+  color-scheme: light;
+  --bg-void: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-panel: #f1f5f9;
+  --bg-panel-hover: #e2e8f0;
+  --border-tactical: #cbd5e1;
+  --border-light: rgba(100, 116, 139, 0.2);
+  --text-main: #0f172a;
+  --text-muted: #334155;
+  --text-dim: #64748b;
+}
+
+.theme-sunlight .bg-\[\#0b0f19\] {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.theme-sunlight .bg-\[\#111827\] {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+.theme-sunlight .bg-\[\#1e293b\] {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.theme-sunlight .bg-\[\#0f172a\] {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.theme-sunlight .border-\[\#334155\] {
+  border-color: #cbd5e1 !important;
+}
+
+.theme-sunlight .text-slate-100,
+.theme-sunlight .text-slate-200,
+.theme-sunlight .text-slate-300,
+.theme-sunlight .text-\[\#f8fafc\],
+.theme-sunlight .text-\[\#e2e8f0\] {
+  color: #0f172a !important;
+}
+
+.theme-sunlight .text-slate-400 {
+  color: #334155 !important;
+}
+
+.theme-sunlight .tactical-map-container .leaflet-tile-pane {
+  filter: contrast(1.2) !important;
+}

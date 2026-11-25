@@ -8,7 +8,10 @@ import {
   RefreshCw,
   Activity,
   Radio,
-  AlertTriangle
+  AlertTriangle,
+  Sun,
+  Moon,
+  BellRing
 } from 'lucide-react';
 
 export default function TopHUD({
@@ -17,8 +20,11 @@ export default function TopHUD({
   setSoundEnabled,
   onLogout,
   onRefresh,
-  activeNodesCount = 142,
-  totalNodesCount = 144,
+  activeNodesCount = 0,
+  totalNodesCount = 0,
+  sunlightMode = false,
+  onToggleSunlightMode,
+  hasCriticalAlert = false,
 }) {
   const [zuluTime, setZuluTime] = useState('');
 
@@ -93,6 +99,34 @@ export default function TopHUD({
                 : 'WSS OFFLINE'}
             </span>
           </div>
+
+          {/* Visual Siren Alert Indicator (Deaf/Hard of Hearing dispatchers) */}
+          {hasCriticalAlert && (
+            <div
+              data-testid="visual-alert-beacon"
+              className="flex items-center gap-1 px-2 py-0.5 bg-[#450a0a] text-[#fecaca] border border-[#ef4444] rounded text-[11px] font-bold animate-pulse"
+              title="CRITICAL INCIDENT ACTIVE"
+            >
+              <BellRing className="w-3.5 h-3.5 text-[#ef4444]" />
+              <span>ALERT</span>
+            </div>
+          )}
+
+          {/* Sunlight Mode Toggle */}
+          {onToggleSunlightMode && (
+            <button
+              onClick={onToggleSunlightMode}
+              className="p-1.5 bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] rounded border border-[#334155] transition-colors"
+              title={sunlightMode ? 'Switch to Dark Slate Mode' : 'Switch to Sunlight High-Contrast Mode'}
+              aria-label="Toggle sunlight mode"
+            >
+              {sunlightMode ? (
+                <Moon className="w-4 h-4 text-[#f59e0b]" />
+              ) : (
+                <Sun className="w-4 h-4 text-[#38bdf8]" />
+              )}
+            </button>
+          )}
 
           {/* Audio Mute/Unmute */}
           <button

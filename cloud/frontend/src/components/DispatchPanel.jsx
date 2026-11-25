@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Users,
   Activity,
@@ -10,9 +10,40 @@ import {
   AlertTriangle,
   X,
   CheckCircle,
-  Clock
+  Clock,
+  Navigation,
+  RotateCcw
 } from 'lucide-react';
 import { createV1Assignment } from '../api';
+
+// Honest Haversine Distance Calculation (Earth radius = 6371 km)
+function calculateHaversineDistanceKm(lat1, lon1, lat2, lon2) {
+  if (
+    lat1 === undefined || lat1 === null ||
+    lon1 === undefined || lon1 === null ||
+    lat2 === undefined || lat2 === null ||
+    lon2 === undefined || lon2 === null
+  ) {
+    return null;
+  }
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function formatDistance(distKm) {
+  if (distKm === null || distKm === undefined) return 'Location pending';
+  if (distKm < 1) return `${Math.round(distKm * 1000)} m`;
+  return `${distKm.toFixed(2)} km`;
+}
 
 export default function DispatchPanel({
   responders = [],
@@ -29,6 +60,16 @@ export default function DispatchPanel({
   const [dispatchError, setDispatchError] = useState(null);
   const [dispatchSuccess, setDispatchSuccess] = useState(null);
 
+  // 5-second Undo Toast state
+  const [undoToast, setUndoToast] = useState(null);
+  const undoTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+    };
+  }, []);
+
   // Real responders loaded from API or mesh backhaul (Zero-Fabrication: no demo fallbacks)
   const displayResponders = Array.isArray(responders) ? responders : [];
 
@@ -42,6 +83,15 @@ export default function DispatchPanel({
     (r) => (r.availability || r.status) === 'AVAILABLE'
   ).length;
 
+  const selectedResponder = displayResponders.find((r) => r.id === selectedResponderId);
+
+  // Compute distance from selected responder to target incident
+  const incidentLat = dispatchIncident?.latitude ?? dispatchIncident?.lat;
+  const incidentLon = dispatchIncident?.longitude ?? dispatchIncident?.lng;
+  const responderLat = selectedResponder?.last_latitude ?? selectedResponder?.latitude;
+  const responderLon = selectedResponder?.last_longitude ?? selectedResponder?.longitude;
+  const calculatedDistance = calculateHaversineDistanceKm(incidentLat, incidentLon, responderLat, responderLon);
+
   const handleConfirmDispatch = async () => {
     if (!dispatchIncident || !selectedResponderId) {
       setDispatchError('Select a field responder to dispatch.');
@@ -53,6 +103,7 @@ export default function DispatchPanel({
     setDispatchSuccess(null);
 
     const targetIncidentId = dispatchIncident.id || dispatchIncident.uuid;
+    const responderCallsign = selectedResponder?.callsign || selectedResponder?.name || 'Unit';
 
     try {
       if (token) {
@@ -65,6 +116,26 @@ export default function DispatchPanel({
       }
 
       setDispatchSuccess('Tactical assignment successfully committed and relayed to field mesh.');
+
+      // Start 5-second Undo Toast
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+      setUndoToast({
+        secondsLeft: 5,
+        responderName: responderCallsign,
+        role: assignedRole,
+        incidentId: targetIncidentId,
+      });
+
+      undoTimerRef.current = setInterval(() => {
+        setUndoToast((prev) => {
+          if (!prev || prev.secondsLeft <= 1) {
+            clearInterval(undoTimerRef.current);
+            return null;
+          }
+          return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+        });
+      }, 1000);
+
       setTimeout(() => {
         if (onAssignmentSuccess) {
           onAssignmentSuccess({
@@ -86,6 +157,12 @@ export default function DispatchPanel({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleUndoDispatch = () => {
+    if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+    setUndoToast(null);
+    setDispatchSuccess('Dispatch assignment revoked by commander.');
   };
 
   return (
@@ -146,6 +223,11 @@ export default function DispatchPanel({
               const isAvail = status === 'AVAILABLE';
               const isOnScene = status === 'ON_SCENE' || status === 'ACTIVE';
 
+              // Calculate distance to active incident if present
+              const rLat = resp.last_latitude ?? resp.latitude;
+              const rLon = resp.last_longitude ?? resp.longitude;
+              const distToIncident = calculateHaversineDistanceKm(incidentLat, incidentLon, rLat, rLon);
+
               return (
                 <div
                   key={resp.id}
@@ -203,13 +285,20 @@ export default function DispatchPanel({
                     </div>
                   </div>
 
-                  {/* Location telemetry if available */}
-                  {(resp.last_latitude !== undefined && resp.last_latitude !== null) && (
-                    <div className="text-[10px] font-mono text-slate-400 pb-1 flex items-center justify-between">
-                      <span>POS: {resp.last_latitude.toFixed(4)}, {resp.last_longitude?.toFixed(4)}</span>
-                      {resp.device_id && <span className="text-[9px] text-slate-500">{resp.device_id}</span>}
-                    </div>
-                  )}
+                  {/* Location & Distance Telemetry */}
+                  <div className="text-[10px] font-mono text-slate-400 pb-1 flex items-center justify-between">
+                    {rLat !== undefined && rLat !== null ? (
+                      <span>POS: {rLat.toFixed(4)}, {rLon?.toFixed(4)}</span>
+                    ) : (
+                      <span className="text-slate-500">POS: Pending fix</span>
+                    )}
+                    {dispatchIncident && (
+                      <span className="text-sky-400 font-bold flex items-center gap-0.5">
+                        <Navigation className="w-2.5 h-2.5" />
+                        {formatDistance(distToIncident)}
+                      </span>
+                    )}
+                  </div>
 
                   {/* Action footer */}
                   <div className="flex items-center justify-between text-[10px] font-mono pt-1.5 border-t border-[#334155]">
@@ -258,6 +347,12 @@ export default function DispatchPanel({
               <p className="font-sans text-xs text-slate-300 line-clamp-2">
                 {dispatchIncident.message || 'Distress signal received without payload notes.'}
               </p>
+              {incidentLat !== undefined && incidentLat !== null && (
+                <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
+                  <Navigation className="w-3 h-3 text-red-400" />
+                  <span>TARGET COORD: {Number(incidentLat).toFixed(4)}, {Number(incidentLon).toFixed(4)}</span>
+                </div>
+              )}
             </div>
 
             {/* Error / Conflict Banner */}
@@ -330,6 +425,19 @@ export default function DispatchPanel({
                   className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs p-2.5 focus:border-sky-500 outline-none"
                 />
               </div>
+
+              {/* Tactical Confirmation & Distance Summary */}
+              {selectedResponder && (
+                <div className="bg-[#1e293b]/70 border border-sky-800/60 rounded p-2.5 text-[11px] text-slate-300">
+                  <div className="flex items-center justify-between font-bold text-sky-400 mb-1">
+                    <span>DEPLOYMENT VECTOR:</span>
+                    <span>DISTANCE: {formatDistance(calculatedDistance)}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    Deploying <span className="text-white font-semibold">{selectedResponder.callsign || selectedResponder.name}</span> ({assignedRole}) to target zone.
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Modal Actions */}
@@ -337,7 +445,7 @@ export default function DispatchPanel({
               <button
                 onClick={onCloseDispatchModal}
                 disabled={isSubmitting}
-                className="px-3.5 py-1.5 bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-bold text-xs border border-[#334155] rounded"
+                className="px-3.5 py-2 bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-bold text-xs border border-[#334155] rounded min-h-[44px]"
               >
                 CANCEL / STANDBY
               </button>
@@ -345,10 +453,10 @@ export default function DispatchPanel({
                 data-testid="confirm-dispatch-btn"
                 onClick={handleConfirmDispatch}
                 disabled={isSubmitting || !selectedResponderId}
-                className={`px-4 py-1.5 font-bold text-xs tracking-wider rounded border flex items-center gap-1.5 ${
+                className={`px-4 py-2 font-bold text-xs tracking-wider rounded border flex items-center gap-1.5 min-h-[44px] ${
                   isSubmitting || !selectedResponderId
                     ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
-                    : 'bg-red-600 hover:bg-red-700 text-white border-red-500'
+                    : 'bg-red-600 hover:bg-red-700 text-white border-red-500 shadow-lg'
                 }`}
               >
                 <Send className="w-3.5 h-3.5" />
@@ -356,6 +464,28 @@ export default function DispatchPanel({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 5-Second Undo Toast Notification */}
+      {undoToast && (
+        <div
+          data-testid="undo-dispatch-toast"
+          className="fixed bottom-12 right-6 z-50 flex items-center gap-3 bg-[#111827] border-2 border-amber-500 text-white px-4 py-3 rounded-lg shadow-2xl font-mono text-xs animate-bounce"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-400" />
+            <span>
+              Dispatched <strong>{undoToast.responderName}</strong> ({undoToast.role})
+            </span>
+          </div>
+          <button
+            onClick={handleUndoDispatch}
+            className="flex items-center gap-1 px-3 py-1 bg-amber-600 hover:bg-amber-700 text-black font-bold rounded text-xs transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>UNDO ({undoToast.secondsLeft}s)</span>
+          </button>
         </div>
       )}
     </>

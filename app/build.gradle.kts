@@ -23,6 +23,9 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.jvmArgs("-Xmx1024m")
+        }
     }
 
     buildTypes {

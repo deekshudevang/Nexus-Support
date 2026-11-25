@@ -3,9 +3,11 @@ package com.meshlink.app.ui.admin
 import android.os.SystemClock
 import com.meshlink.app.crypto.identity.AdminAuthManager
 import com.meshlink.app.crypto.identity.AdminCredentialStore
+import com.meshlink.app.data.local.dao.AdminAuditDao
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.SosPacketDao
+import com.meshlink.app.data.local.entity.AdminAuditEntity
 import com.meshlink.app.data.local.entity.AssignmentEntity
 import com.meshlink.app.data.local.entity.KnownDeviceEntity
 import com.meshlink.app.data.local.entity.SosPacketEntity
@@ -22,7 +24,9 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -51,6 +55,7 @@ class AdminDashboardViewModelTest {
     private lateinit var settingsRepo: SettingsRepository
     private lateinit var fakeCredentialStore: FakeAdminCredentialStore
     private lateinit var adminAuthManager: AdminAuthManager
+    private lateinit var fakeAdminAuditDao: FakeAdminAuditDao
 
     private val localDeviceId = "local-device-admin-123"
 
@@ -61,6 +66,19 @@ class AdminDashboardViewModelTest {
         override fun contains(key: String): Boolean = map.containsKey(key)
         override fun remove(key: String) { map.remove(key) }
         override fun clear() { map.clear() }
+    }
+
+    class FakeAdminAuditDao : AdminAuditDao {
+        val entriesFlow = MutableStateFlow<List<AdminAuditEntity>>(emptyList())
+        override fun getRecent(limit: Int): Flow<List<AdminAuditEntity>> = entriesFlow
+        override fun getByAction(action: String, limit: Int): Flow<List<AdminAuditEntity>> = flow {
+            entriesFlow.collect { list -> emit(list.filter { it.action == action }.take(limit)) }
+        }
+        override suspend fun insert(entry: AdminAuditEntity) {
+            entriesFlow.value = listOf(entry) + entriesFlow.value
+        }
+        override suspend fun getAllEntries(): List<AdminAuditEntity> = entriesFlow.value
+        override suspend fun deleteOlderThan(cutoffTimestamp: Long): Int = 0
     }
 
     @Before
@@ -78,6 +96,7 @@ class AdminDashboardViewModelTest {
 
         fakeCredentialStore = FakeAdminCredentialStore()
         adminAuthManager = AdminAuthManager(fakeCredentialStore)
+        fakeAdminAuditDao = FakeAdminAuditDao()
 
         every { routingTable.graphFlow } returns MutableStateFlow(emptyMap())
         every { nearbyRepo.discoveredDevices } returns MutableStateFlow(emptyList())
@@ -104,6 +123,7 @@ class AdminDashboardViewModelTest {
         sosPacketDao = sosPacketDao,
         settingsRepository = settingsRepo,
         adminAuthManager = adminAuthManager,
+        adminAuditDao = fakeAdminAuditDao,
         localDeviceId = localDeviceId
     )
 
@@ -309,5 +329,97 @@ class AdminDashboardViewModelTest {
         assertFalse("Session must be revoked after timeout", vm.isAuthorized.value)
         coVerify(exactly = 0) { assignmentDao.updateStatus("task-99", any(), any(), any()) }
         assertTrue(vm.auditLog.value.any { it.action == "UNAUTHORIZED_ACCESS_BLOCKED" })
+    }
+
+    @Test
+    fun test_biometricUnlock_succeeds_when_provisioned() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // 1. Biometric fails if unprovisioned
+        assertFalse("Biometric unlock fails when not provisioned", vm.unlockWithBiometric())
+        assertFalse(vm.isAuthorized.value)
+
+        // 2. Provision PIN
+        assertTrue(vm.provisionMasterPin("AdminMaster12"))
+        advanceUntilIdle()
+
+        // 3. Biometric unlock succeeds
+        assertTrue("Biometric unlock must succeed when provisioned", vm.unlockWithBiometric())
+        assertTrue(vm.isAuthorized.value)
+        assertTrue(vm.auditLog.value.any { it.action == "ADMIN_BIOMETRIC_UNLOCKED" })
+    }
+
+    @Test
+    fun test_sessionCountdown_and_extendSession() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.provisionMasterPin("AdminMaster12")
+        assertTrue(vm.unlockAdmin("AdminMaster12"))
+        assertTrue(vm.isAuthorized.value)
+
+        val initialRemaining = vm.sessionRemainingSeconds.value
+        assertTrue("Initial session remaining should be ~300s", initialRemaining in 290L..300L)
+
+        // Extend session by 5 minutes
+        vm.extendSession()
+        val extendedRemaining = vm.sessionRemainingSeconds.value
+        assertTrue("Extended session should be > initial", extendedRemaining >= initialRemaining)
+        assertTrue(vm.auditLog.value.any { it.action == "SESSION_EXTENDED" })
+    }
+
+    @Test
+    fun test_escalatingLockout_tiers() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.provisionMasterPin("AdminMaster12")
+
+        // 5 failures -> tier 1 (30s)
+        for (i in 1..5) {
+            vm.unlockAdmin("wrong-$i")
+        }
+        assertEquals(30L, vm.lockoutRemainingSeconds.value)
+
+        // Advance past 30s
+        every { SystemClock.elapsedRealtime() } returns (120_000L + 31_000L)
+        // 5 more failures (total 10) -> tier 2 (60s)
+        for (i in 6..10) {
+            vm.unlockAdmin("wrong-$i")
+        }
+        assertEquals(60L, vm.lockoutRemainingSeconds.value)
+
+        // Advance past 60s
+        every { SystemClock.elapsedRealtime() } returns (120_000L + 95_000L)
+        // 5 more failures (total 15) -> tier 3 (300s = 5m)
+        for (i in 11..15) {
+            vm.unlockAdmin("wrong-$i")
+        }
+        assertEquals(300L, vm.lockoutRemainingSeconds.value)
+
+        // Advance past 300s
+        every { SystemClock.elapsedRealtime() } returns (120_000L + 400_000L)
+        // 5 more failures (total 20) -> tier 4 (900s = 15m)
+        for (i in 16..20) {
+            vm.unlockAdmin("wrong-$i")
+        }
+        assertEquals(900L, vm.lockoutRemainingSeconds.value)
+    }
+
+    @Test
+    fun test_auditTrail_persistedInRoomDao_and_exportable() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.recordAuditAction("TEST_ACTION", "Testing audit trail persistence")
+        advanceUntilIdle()
+
+        val entries = vm.auditLog.value
+        assertTrue("Audit log should contain inserted action", entries.any { it.action == "TEST_ACTION" })
+
+        val json = vm.getExportableAuditLogJson()
+        assertTrue("Exported JSON should contain TEST_ACTION", json.contains("TEST_ACTION"))
+        assertTrue("Exported JSON should be valid JSON array", json.trim().startsWith("[") && json.trim().endsWith("]"))
     }
 }

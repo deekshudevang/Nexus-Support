@@ -32,6 +32,7 @@ export default function App() {
 
   const [wsStatus, setWsStatus] = useState('CLOSED'); // 'CLOSED' | 'CONNECTING' | 'OPEN'
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [sunlightMode, setSunlightMode] = useState(false);
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
@@ -209,8 +210,19 @@ export default function App() {
     );
   }
 
+  const hasCriticalAlert = incidents.some(
+    (inc) =>
+      ((inc.severity && Number(inc.severity) >= 8) || inc.severity === 'CRITICAL') &&
+      inc.status !== 'RESOLVED' &&
+      inc.status !== 'ACKNOWLEDGED'
+  );
+
   return (
-    <div className="h-screen w-screen bg-[#0b0f19] text-[#f8fafc] flex flex-col overflow-hidden select-none">
+    <div
+      className={`h-screen w-screen flex flex-col overflow-hidden select-none ${
+        sunlightMode ? 'theme-sunlight bg-[#f8fafc] text-slate-900' : 'bg-[#0b0f19] text-[#f8fafc]'
+      }`}
+    >
       {/* 1. Top HUD & Emergency Broadcast Ticker */}
       <TopHUD
         wsStatus={wsStatus}
@@ -220,6 +232,9 @@ export default function App() {
         onRefresh={refreshTacticalState}
         activeNodesCount={nodes.length}
         totalNodesCount={nodes.length}
+        sunlightMode={sunlightMode}
+        onToggleSunlightMode={() => setSunlightMode((prev) => !prev)}
+        hasCriticalAlert={hasCriticalAlert}
       />
 
       {/* 2. Main 3-Column Tactical Bento Workspace */}

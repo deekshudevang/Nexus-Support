@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Flame,
   HeartPulse,
@@ -12,7 +12,10 @@ import {
   Send,
   AlertTriangle,
   Copy,
-  ChevronRight
+  ChevronRight,
+  HelpCircle,
+  X,
+  ArrowUpDown
 } from 'lucide-react';
 
 export default function IncidentQueue({
@@ -23,6 +26,9 @@ export default function IncidentQueue({
 }) {
   const [filterSeverity, setFilterSeverity] = useState('ALL'); // 'ALL' | 'CRITICAL' | 'URGENT' | 'LOW' | 'RESOLVED'
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState('PRIORITY'); // 'PRIORITY' | 'AGE' | 'HOP'
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const searchInputRef = useRef(null);
 
   // Priority / Severity icon mapper
   const getEmergencyIcon = (type = '') => {
@@ -33,9 +39,26 @@ export default function IncidentQueue({
     return <ShieldAlert className="w-4 h-4 text-[#cbd5e1]" />;
   };
 
+  // Live SLA Timer Formatter
+  const getSlaInfo = (timestamp) => {
+    if (!timestamp) return { text: 'T+00:00', badgeClass: 'bg-[#1e293b] text-[#94a3b8] border-[#334155]' };
+    const nowSec = Date.now() / 1000;
+    const diffSec = Math.max(0, Math.floor(nowSec - timestamp));
+    const mins = Math.floor(diffSec / 60);
+    const secs = diffSec % 60;
+    const text = `T+${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+    if (diffSec > 900) {
+      return { text, badgeClass: 'bg-[#450a0a] text-[#fca5a5] border-[#ef4444]' };
+    } else if (diffSec > 300) {
+      return { text, badgeClass: 'bg-[#451a03] text-[#fde68a] border-[#f59e0b]' };
+    }
+    return { text, badgeClass: 'bg-[#064e3b] text-[#a7f3d0] border-[#10b981]' };
+  };
+
   // Filter and search logic
   const filteredIncidents = useMemo(() => {
-    return incidents.filter((inc) => {
+    const result = incidents.filter((inc) => {
       const sev = inc.severity !== undefined ? inc.severity : 5;
       const status = (inc.status || 'ACTIVE').toUpperCase();
 
@@ -71,7 +94,67 @@ export default function IncidentQueue({
 
       return true;
     });
-  }, [incidents, filterSeverity, searchQuery]);
+
+    // Sorting
+    return result.sort((a, b) => {
+      if (sortMode === 'AGE') {
+        return (b.timestamp || 0) - (a.timestamp || 0);
+      } else if (sortMode === 'HOP') {
+        return (a.hopCount || 0) - (b.hopCount || 0);
+      }
+      // Default: Priority / Severity desc
+      const sevA = a.severity !== undefined ? a.severity : (a.priority === 'CRITICAL' ? 10 : 5);
+      const sevB = b.severity !== undefined ? b.severity : (b.priority === 'CRITICAL' ? 10 : 5);
+      return sevB - sevA;
+    });
+  }, [incidents, filterSeverity, searchQuery, sortMode]);
+
+  // Keyboard navigation shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Don't intercept when user is typing in inputs or textareas
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+        if (e.key === 'Escape') {
+          e.target.blur();
+        }
+        return;
+      }
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((prev) => !prev);
+      } else if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (filteredIncidents.length === 0) return;
+        const currentIndex = filteredIncidents.findIndex(
+          (i) => (i.uuid || i.id) === (selectedIncident?.uuid || selectedIncident?.id)
+        );
+        const nextIndex = currentIndex < filteredIncidents.length - 1 ? currentIndex + 1 : 0;
+        onSelectIncident(filteredIncidents[nextIndex]);
+      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (filteredIncidents.length === 0) return;
+        const currentIndex = filteredIncidents.findIndex(
+          (i) => (i.uuid || i.id) === (selectedIncident?.uuid || selectedIncident?.id)
+        );
+        const prevIndex = currentIndex > 0 ? currentIndex - 1 : filteredIncidents.length - 1;
+        onSelectIncident(filteredIncidents[prevIndex]);
+      } else if (e.key === 'a') {
+        e.preventDefault();
+        if (selectedIncident) {
+          onOpenDispatch(selectedIncident);
+        } else if (filteredIncidents.length > 0) {
+          onOpenDispatch(filteredIncidents[0]);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [filteredIncidents, selectedIncident, onSelectIncident, onOpenDispatch]);
 
   // Counts for tabs
   const criticalCount = useMemo(() => {
@@ -99,17 +182,28 @@ export default function IncidentQueue({
             {incidents.length} TOTAL
           </span>
         </div>
-        <button
-          onClick={() => {
-            if (filteredIncidents.length > 0) {
-              onOpenDispatch(filteredIncidents[0]);
-            }
-          }}
-          className="bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-semibold px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors shadow-sm"
-        >
-          <Send className="w-3 h-3" />
-          <span>NEW DISPATCH</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {/* Keyboard Shortcuts Trigger Button */}
+          <button
+            onClick={() => setShowShortcutsModal(true)}
+            className="p-1 text-[#94a3b8] hover:text-[#f8fafc] bg-[#1e293b] hover:bg-[#334155] rounded border border-[#334155] transition-colors"
+            title="Keyboard Shortcuts (?)"
+            aria-label="View keyboard shortcuts"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-[#38bdf8]" />
+          </button>
+          <button
+            onClick={() => {
+              if (filteredIncidents.length > 0) {
+                onOpenDispatch(filteredIncidents[0]);
+              }
+            }}
+            className="bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-semibold px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors shadow-sm"
+          >
+            <Send className="w-3 h-3" />
+            <span>DISPATCH</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter Tabs */}
@@ -159,23 +253,37 @@ export default function IncidentQueue({
         </button>
       </div>
 
-      {/* Search Input Bar */}
-      <div className="p-2 bg-[#111827] border-b border-[#334155] flex gap-1.5">
+      {/* Search & Sort Controls Bar */}
+      <div className="p-2 bg-[#111827] border-b border-[#334155] flex items-center gap-1.5">
         <div className="relative flex-1">
           <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-2.5" />
           <input
+            ref={searchInputRef}
             data-testid="search-input"
             type="text"
-            placeholder="Search by callsign, message, ID..."
+            placeholder="Search (/ to focus)..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-[#0b0f19] border border-[#334155] rounded text-[#f8fafc] text-xs pl-8 pr-2.5 py-1.5 focus:border-[#38bdf8] outline-none"
           />
         </div>
+
+        {/* Sort selector */}
+        <select
+          value={sortMode}
+          onChange={(e) => setSortMode(e.target.value)}
+          className="bg-[#0b0f19] border border-[#334155] rounded text-[#94a3b8] text-[11px] px-2 py-1.5 outline-none focus:border-[#38bdf8]"
+          title="Sort incidents"
+        >
+          <option value="PRIORITY">Priority</option>
+          <option value="AGE">Newest</option>
+          <option value="HOP">Hops</option>
+        </select>
+
         {searchQuery && (
           <button
             onClick={() => setSearchQuery('')}
-            className="px-2.5 py-1 bg-[#1e293b] text-[#94a3b8] hover:text-white rounded text-xs border border-[#334155]"
+            className="px-2 py-1 bg-[#1e293b] text-[#94a3b8] hover:text-white rounded text-xs border border-[#334155]"
           >
             CLEAR
           </button>
@@ -201,6 +309,7 @@ export default function IncidentQueue({
               inc.longitude !== undefined &&
               Number.isFinite(inc.latitude) &&
               Number.isFinite(inc.longitude);
+            const sla = getSlaInfo(inc.timestamp);
 
             return (
               <div
@@ -212,7 +321,7 @@ export default function IncidentQueue({
                     : 'bg-[#111827] border-[#334155] hover:border-[#475569] hover:bg-[#172033]'
                 } ${isCritical ? 'border-l-4 border-l-[#dc2626]' : 'border-l-4 border-l-[#2563eb]'}`}
               >
-                {/* Header: Priority Badge & Hop Badge */}
+                {/* Header: Priority Badge, Hop Badge & Live SLA */}
                 <div className="flex items-center justify-between gap-1 mb-2">
                   <div className="flex items-center gap-1.5">
                     <span
@@ -241,11 +350,12 @@ export default function IncidentQueue({
                     </span>
                   </div>
 
-                  {/* Relative / Timestamp */}
-                  <span className="font-mono text-[10px] text-[#64748b]">
-                    {inc.timestamp
-                      ? new Date(inc.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                      : 'LIVE'}
+                  {/* Live SLA Elapsed Timer */}
+                  <span
+                    className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${sla.badgeClass}`}
+                    title="Elapsed Incident SLA"
+                  >
+                    {sla.text}
                   </span>
                 </div>
 
@@ -319,6 +429,56 @@ export default function IncidentQueue({
           })
         )}
       </div>
+
+      {/* Keyboard Shortcuts Modal */}
+      {showShortcutsModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-[#111827] border border-[#334155] rounded-lg max-w-sm w-full p-4 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#334155] mb-3">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-[#38bdf8]" />
+                <h3 className="font-bold text-xs uppercase text-[#f8fafc]">
+                  KEYBOARD SHORTCUTS
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowShortcutsModal(false)}
+                className="text-[#94a3b8] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
+                <span className="text-[#cbd5e1]">Next Incident</span>
+                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">j / ↓</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
+                <span className="text-[#cbd5e1]">Previous Incident</span>
+                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">k / ↑</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
+                <span className="text-[#cbd5e1]">Open Dispatch Modal</span>
+                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">a</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-[#1e293b]">
+                <span className="text-[#cbd5e1]">Focus Search Input</span>
+                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">/</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1">
+                <span className="text-[#cbd5e1]">Toggle Shortcuts Help</span>
+                <kbd className="bg-[#1e293b] text-[#38bdf8] font-mono px-2 py-0.5 rounded border border-[#334155]">?</kbd>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowShortcutsModal(false)}
+              className="mt-4 w-full bg-[#1e293b] hover:bg-[#334155] text-white text-xs font-semibold py-1.5 rounded border border-[#334155]"
+            >
+              CLOSE
+            </button>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

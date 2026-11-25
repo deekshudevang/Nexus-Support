@@ -4,10 +4,12 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.meshlink.app.data.local.dao.AdminAuditDao
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.MessageDao
 import com.meshlink.app.data.local.dao.PendingMessageDao
+import com.meshlink.app.data.local.entity.AdminAuditEntity
 import com.meshlink.app.data.local.entity.AssignmentEntity
 import com.meshlink.app.data.local.entity.KnownDeviceEntity
 import com.meshlink.app.data.local.entity.LocationEventEntity
@@ -26,9 +28,10 @@ import com.meshlink.app.data.local.entity.SosPacketEntity
         LocationSyncQueueEntity::class,
         ProcessedEventEntity::class,
         SosPacketEntity::class,
-        AssignmentEntity::class
+        AssignmentEntity::class,
+        AdminAuditEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +43,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun processedEventDao(): com.meshlink.app.data.local.dao.ProcessedEventDao
     abstract fun sosPacketDao(): com.meshlink.app.data.local.dao.SosPacketDao
     abstract fun assignmentDao(): AssignmentDao
+    abstract fun adminAuditDao(): AdminAuditDao
 
     companion object {
         /**
@@ -259,6 +263,26 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_assignments_incidentId ON assignments (incidentId)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_assignments_status ON assignments (status)")
+            }
+        }
+
+        /**
+         * v15 → v16: adds admin_audit_log table for persistent field administration trail
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_audit_log (
+                        id        TEXT    NOT NULL PRIMARY KEY,
+                        timestamp INTEGER NOT NULL,
+                        action    TEXT    NOT NULL,
+                        detail    TEXT    NOT NULL,
+                        actor     TEXT    NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_admin_audit_log_timestamp ON admin_audit_log (timestamp)")
             }
         }
     }

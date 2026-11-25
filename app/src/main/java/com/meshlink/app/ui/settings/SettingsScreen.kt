@@ -366,7 +366,9 @@ fun SettingsScreen(
 
             Button(
                 onClick = onAdminDashboardClick,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
                 Text("Tactical Administration Panel", fontWeight = FontWeight.Bold)
