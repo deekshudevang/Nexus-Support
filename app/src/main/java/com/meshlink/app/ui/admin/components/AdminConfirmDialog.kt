@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -25,22 +26,25 @@ fun AdminConfirmDialog(
     confirmLabel: String = "CONFIRM",
     dismissLabel: String = "CANCEL",
     isDestructive: Boolean = false,
+    gloveFriendly: Boolean = false,
+    palette: AdminPalette = DarkAdminPalette,
     icon: ImageVector = Icons.Filled.Warning,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val confirmBg = if (isDestructive) Color(0xFFB91C1C) else Color(0xFF2563EB)
+    val confirmBg = if (isDestructive) palette.criticalButtonBg else palette.primaryButtonBg
+    val minHeight = if (gloveFriendly) 56.dp else 48.dp
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111827),
-        titleContentColor = Color(0xFFF8FAFC),
-        textContentColor = Color(0xFF94A3B8),
+        containerColor = palette.surface,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
         icon = {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isDestructive) Color(0xFFEF4444) else Color(0xFF38BDF8)
+                tint = if (isDestructive) palette.criticalFg else palette.accent
             )
         },
         title = {
@@ -66,7 +70,7 @@ fun AdminConfirmDialog(
                     containerColor = confirmBg,
                     contentColor = Color.White
                 ),
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier.heightIn(min = minHeight)
             ) {
                 Text(
                     text = confirmLabel,
@@ -79,15 +83,27 @@ fun AdminConfirmDialog(
             OutlinedButton(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(4.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier.heightIn(min = minHeight)
             ) {
                 Text(
                     text = dismissLabel,
-                    color = Color(0xFFCBD5E1),
+                    color = palette.textPrimary,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp
                 )
             }
         }
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AdminConfirmDialogPreview() {
+    AdminConfirmDialog(
+        title = "Lock Console?",
+        message = "Immediately terminates admin session and returns to PIN gate.",
+        isDestructive = true,
+        onConfirm = {},
+        onDismiss = {}
     )
 }

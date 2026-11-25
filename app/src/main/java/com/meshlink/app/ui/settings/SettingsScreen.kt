@@ -1,5 +1,7 @@
 package com.meshlink.app.ui.settings
 
+import androidx.compose.ui.res.stringResource
+import com.meshlink.app.R
 import com.meshlink.app.ui.components.NexusCard
 
 import androidx.compose.foundation.layout.*
@@ -371,27 +373,31 @@ fun SettingsScreen(
                     .heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
-                Text("Tactical Administration Panel", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_admin_panel_cta), fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Button(
                 onClick = onDiagnosticsClick,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
             ) {
-                Text("View Diagnostics Dashboard", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_diagnostics_cta), fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Button(
                 onClick = onDebugDashboardClick,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             ) {
-                Text("View QA Debug Dashboard", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
+                Text(stringResource(R.string.settings_debug_cta), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
             }
         }
     }

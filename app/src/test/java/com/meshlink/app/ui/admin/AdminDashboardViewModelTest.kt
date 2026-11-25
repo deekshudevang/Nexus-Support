@@ -1,8 +1,10 @@
 package com.meshlink.app.ui.admin
 
 import android.os.SystemClock
+import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.identity.AdminAuthManager
 import com.meshlink.app.crypto.identity.AdminCredentialStore
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.AdminAuditDao
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
@@ -11,8 +13,6 @@ import com.meshlink.app.data.local.entity.AdminAuditEntity
 import com.meshlink.app.data.local.entity.AssignmentEntity
 import com.meshlink.app.data.local.entity.KnownDeviceEntity
 import com.meshlink.app.data.local.entity.SosPacketEntity
-import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.mesh.routing.RoutingTable
@@ -36,6 +36,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,6 +57,8 @@ class AdminDashboardViewModelTest {
     private lateinit var fakeCredentialStore: FakeAdminCredentialStore
     private lateinit var adminAuthManager: AdminAuthManager
     private lateinit var fakeAdminAuditDao: FakeAdminAuditDao
+    private lateinit var keyProvider: KeyProvider
+    private lateinit var encryptionService: EncryptionService
 
     private val localDeviceId = "local-device-admin-123"
 
@@ -74,11 +77,11 @@ class AdminDashboardViewModelTest {
         override fun getByAction(action: String, limit: Int): Flow<List<AdminAuditEntity>> = flow {
             entriesFlow.collect { list -> emit(list.filter { it.action == action }.take(limit)) }
         }
+        override suspend fun getLatestEntry(): AdminAuditEntity? = entriesFlow.value.firstOrNull()
         override suspend fun insert(entry: AdminAuditEntity) {
             entriesFlow.value = listOf(entry) + entriesFlow.value
         }
-        override suspend fun getAllEntries(): List<AdminAuditEntity> = entriesFlow.value
-        override suspend fun deleteOlderThan(cutoffTimestamp: Long): Int = 0
+        override suspend fun getAllEntries(): List<AdminAuditEntity> = entriesFlow.value.reversed()
     }
 
     @Before
@@ -93,6 +96,10 @@ class AdminDashboardViewModelTest {
         deviceDao = mockk(relaxed = true)
         sosPacketDao = mockk(relaxed = true)
         settingsRepo = mockk(relaxed = true)
+        keyProvider = mockk(relaxed = true)
+        every { keyProvider.publicKeyBytes } returns byteArrayOf(1, 2, 3, 4)
+        every { keyProvider.sign(any()) } returns "ecdsa-sig-test"
+        encryptionService = EncryptionService()
 
         fakeCredentialStore = FakeAdminCredentialStore()
         adminAuthManager = AdminAuthManager(fakeCredentialStore)
@@ -124,6 +131,8 @@ class AdminDashboardViewModelTest {
         settingsRepository = settingsRepo,
         adminAuthManager = adminAuthManager,
         adminAuditDao = fakeAdminAuditDao,
+        keyProvider = keyProvider,
+        encryptionService = encryptionService,
         localDeviceId = localDeviceId
     )
 
@@ -178,7 +187,6 @@ class AdminDashboardViewModelTest {
         val nodes = vm.nodes.value
         assertEquals(1, nodes.size)
         assertEquals("peer-beta", nodes.first().deviceId)
-        // Invariant: Unreported battery must be null, never hardcoded to 75%
         assertNull("Unreported battery must remain null", nodes.first().batteryLevel)
         assertTrue(nodes.first().isVerified)
     }
@@ -188,14 +196,12 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        // Attempt privileged actions while locked
         vm.updateAssignmentStatus("task-42", "ACCEPTED")
         vm.setUseNearby(false)
         vm.setUseMeshtastic(true)
         vm.setBatteryOptimization(false)
         advanceUntilIdle()
 
-        // Invariant: DAOs and settings repos must NOT be touched
         coVerify(exactly = 0) { assignmentDao.updateStatus(any(), any(), any(), any()) }
         coVerify(exactly = 0) { settingsRepo.setUseNearby(any()) }
         coVerify(exactly = 0) { settingsRepo.setUseMeshtastic(any()) }
@@ -212,13 +218,11 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        // Provision and unlock
-        vm.provisionMasterPin("Tactical8492#")
-        val unlocked = vm.unlockAdmin("Tactical8492#")
-        assertTrue("Unlock must succeed with provisioned PIN", unlocked)
+        assertTrue(vm.provisionMasterPin("849210"))
+        val unlocked = vm.unlockAdmin("849210")
+        assertTrue("Unlock must succeed with provisioned 4-8 digit PIN", unlocked)
         assertTrue(vm.isAuthorized.value)
 
-        // Execute privileged operations
         vm.updateAssignmentStatus("task-42", "ACCEPTED")
         advanceUntilIdle()
         coVerify(exactly = 1) { assignmentDao.updateStatus("task-42", "ACCEPTED", any(), false) }
@@ -237,38 +241,44 @@ class AdminDashboardViewModelTest {
     }
 
     @Test
+    fun pinProvisioning_enforces4To8NumericDigitsOnly() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertFalse("Reject < 4 digits", vm.provisionMasterPin("123"))
+        assertFalse("Reject > 8 digits", vm.provisionMasterPin("123456789"))
+        assertFalse("Reject non-digits", vm.provisionMasterPin("abcd12"))
+        assertTrue("Accept 4 digits", vm.provisionMasterPin("4829"))
+        assertTrue("Accept 8 digits", vm.provisionMasterPin("48291037"))
+    }
+
+    @Test
     fun test_adminAuthorization_lifecycle_provisioning_and_authentication() = runTest(testDispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        // 1. Initial state: not provisioned, locked
         assertFalse("Must be locked by default", vm.isAuthorized.value)
         assertFalse("Must not be provisioned initially", vm.isProvisioned.value)
 
-        // 2. Authentication fails closed if unprovisioned
-        val unprovAttempt = vm.unlockAdmin("Tactical99#")
+        val unprovAttempt = vm.unlockAdmin("774912")
         assertFalse(unprovAttempt)
         assertFalse(vm.isAuthorized.value)
         assertTrue(vm.auditLog.value.any { it.action == "ADMIN_NOT_PROVISIONED" })
 
-        // 3. Provision master PIN
-        val provisioned = vm.provisionMasterPin("Tactical99#")
+        val provisioned = vm.provisionMasterPin("774912")
         assertTrue("Provisioning must succeed", provisioned)
         assertTrue("State must reflect provisioned", vm.isProvisioned.value)
 
-        // 4. Reject invalid PIN
-        val wrongAttempt = vm.unlockAdmin("WrongPassword")
+        val wrongAttempt = vm.unlockAdmin("000001")
         assertFalse(wrongAttempt)
         assertFalse(vm.isAuthorized.value)
         assertTrue(vm.auditLog.value.any { it.action == "ADMIN_AUTH_FAILED" })
 
-        // 5. Authenticate with valid PIN
-        val validAttempt = vm.unlockAdmin("Tactical99#")
+        val validAttempt = vm.unlockAdmin("774912")
         assertTrue(validAttempt)
         assertTrue(vm.isAuthorized.value)
         assertTrue(vm.auditLog.value.any { it.action == "ADMIN_UNLOCKED" })
 
-        // 6. Explicit lock
         vm.lockAdmin("USER_MANUAL")
         assertFalse(vm.isAuthorized.value)
         assertTrue(vm.auditLog.value.any { it.action == "ADMIN_LOCKED" })
@@ -279,30 +289,25 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        vm.provisionMasterPin("StrongPIN123")
+        vm.provisionMasterPin("739104")
 
-        // 4 failed attempts: not yet locked out
         for (i in 1..4) {
-            val result = vm.unlockAdmin("bad-$i")
+            val result = vm.unlockAdmin("100$i")
             assertFalse(result)
             assertEquals(0L, vm.lockoutRemainingSeconds.value)
         }
 
-        // 5th failed attempt: triggers 30s lockout
-        val fifth = vm.unlockAdmin("bad-5")
+        val fifth = vm.unlockAdmin("1005")
         assertFalse(fifth)
         assertTrue("Lockout must be active after 5 failures", vm.lockoutRemainingSeconds.value > 0L)
         assertTrue(vm.auditLog.value.any { it.action == "ADMIN_LOCKOUT" })
 
-        // Even with the correct PIN, access is rejected during lockout
-        val lockedAttempt = vm.unlockAdmin("StrongPIN123")
+        val lockedAttempt = vm.unlockAdmin("739104")
         assertFalse("Access must be denied during lockout period", lockedAttempt)
 
-        // Advance hardware clock past 30 seconds lockout
         every { SystemClock.elapsedRealtime() } returns (120_000L + 35_000L)
 
-        // Now authentication with correct PIN succeeds
-        val postLockoutAttempt = vm.unlockAdmin("StrongPIN123")
+        val postLockoutAttempt = vm.unlockAdmin("739104")
         assertTrue("Authentication must succeed after lockout expires", postLockoutAttempt)
         assertTrue(vm.isAuthorized.value)
     }
@@ -314,18 +319,15 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        vm.provisionMasterPin("AdminMaster77")
-        assertTrue(vm.unlockAdmin("AdminMaster77"))
+        vm.provisionMasterPin("482910")
+        assertTrue(vm.unlockAdmin("482910"))
         assertTrue(vm.isAuthorized.value)
 
-        // Advance time past 5 minutes (300,000 ms) session timeout
         every { SystemClock.elapsedRealtime() } returns (120_000L + 301_000L)
 
-        // Privileged operation attempted after session expiration
         vm.updateAssignmentStatus("task-99", "COMPLETED")
         advanceUntilIdle()
 
-        // Invariant: Session is revoked, operation is blocked, and audit log records block
         assertFalse("Session must be revoked after timeout", vm.isAuthorized.value)
         coVerify(exactly = 0) { assignmentDao.updateStatus("task-99", any(), any(), any()) }
         assertTrue(vm.auditLog.value.any { it.action == "UNAUTHORIZED_ACCESS_BLOCKED" })
@@ -336,15 +338,12 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        // 1. Biometric fails if unprovisioned
         assertFalse("Biometric unlock fails when not provisioned", vm.unlockWithBiometric())
         assertFalse(vm.isAuthorized.value)
 
-        // 2. Provision PIN
-        assertTrue(vm.provisionMasterPin("AdminMaster12"))
+        assertTrue(vm.provisionMasterPin("518293"))
         advanceUntilIdle()
 
-        // 3. Biometric unlock succeeds
         assertTrue("Biometric unlock must succeed when provisioned", vm.unlockWithBiometric())
         assertTrue(vm.isAuthorized.value)
         assertTrue(vm.auditLog.value.any { it.action == "ADMIN_BIOMETRIC_UNLOCKED" })
@@ -355,14 +354,13 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        vm.provisionMasterPin("AdminMaster12")
-        assertTrue(vm.unlockAdmin("AdminMaster12"))
+        vm.provisionMasterPin("518293")
+        assertTrue(vm.unlockAdmin("518293"))
         assertTrue(vm.isAuthorized.value)
 
         val initialRemaining = vm.sessionRemainingSeconds.value
         assertTrue("Initial session remaining should be ~300s", initialRemaining in 290L..300L)
 
-        // Extend session by 5 minutes
         vm.extendSession()
         val extendedRemaining = vm.sessionRemainingSeconds.value
         assertTrue("Extended session should be > initial", extendedRemaining >= initialRemaining)
@@ -374,52 +372,51 @@ class AdminDashboardViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        vm.provisionMasterPin("AdminMaster12")
+        vm.provisionMasterPin("518293")
 
-        // 5 failures -> tier 1 (30s)
-        for (i in 1..5) {
-            vm.unlockAdmin("wrong-$i")
-        }
+        for (i in 1..5) vm.unlockAdmin("900$i")
         assertEquals(30L, vm.lockoutRemainingSeconds.value)
 
-        // Advance past 30s
         every { SystemClock.elapsedRealtime() } returns (120_000L + 31_000L)
-        // 5 more failures (total 10) -> tier 2 (60s)
-        for (i in 6..10) {
-            vm.unlockAdmin("wrong-$i")
-        }
+        for (i in 6..10) vm.unlockAdmin("900$i")
         assertEquals(60L, vm.lockoutRemainingSeconds.value)
 
-        // Advance past 60s
         every { SystemClock.elapsedRealtime() } returns (120_000L + 95_000L)
-        // 5 more failures (total 15) -> tier 3 (300s = 5m)
-        for (i in 11..15) {
-            vm.unlockAdmin("wrong-$i")
-        }
+        for (i in 11..15) vm.unlockAdmin("90$i")
         assertEquals(300L, vm.lockoutRemainingSeconds.value)
 
-        // Advance past 300s
         every { SystemClock.elapsedRealtime() } returns (120_000L + 400_000L)
-        // 5 more failures (total 20) -> tier 4 (900s = 15m)
-        for (i in 16..20) {
-            vm.unlockAdmin("wrong-$i")
-        }
+        for (i in 16..20) vm.unlockAdmin("90$i")
         assertEquals(900L, vm.lockoutRemainingSeconds.value)
     }
 
     @Test
-    fun test_auditTrail_persistedInRoomDao_and_exportable() = runTest(testDispatcher) {
+    fun test_auditTrail_hashChained_persisted_and_signedEncryptedExport() = runTest(testDispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        vm.recordAuditAction("TEST_ACTION", "Testing audit trail persistence")
+        assertTrue(vm.provisionMasterPin("518293"))
+        assertTrue(vm.unlockAdmin("518293"))
+        vm.recordAuditAction("TEST_ACTION", "Testing hash-chained audit trail persistence")
         advanceUntilIdle()
 
         val entries = vm.auditLog.value
-        assertTrue("Audit log should contain inserted action", entries.any { it.action == "TEST_ACTION" })
+        assertTrue(entries.size >= 2)
+        val latest = entries.first()
+        val previous = entries[1]
+        assertTrue("entryHash must be populated", latest.entryHash.length == 64)
+        assertEquals("Hash chain prevHash must link to previous entryHash", previous.entryHash, latest.prevHash)
+        assertEquals("ecdsa-sig-test", latest.signature)
 
         val json = vm.getExportableAuditLogJson()
         assertTrue("Exported JSON should contain TEST_ACTION", json.contains("TEST_ACTION"))
+        assertTrue("Exported JSON should contain entryHash", json.contains("entryHash"))
         assertTrue("Exported JSON should be valid JSON array", json.trim().startsWith("[") && json.trim().endsWith("]"))
+
+        val encryptedExport = vm.getExportableSignedEncryptedAuditLogJson()
+        assertTrue(encryptedExport.contains("NEXUS_SIGNED_ENCRYPTED_AUDIT_V1"))
+        assertTrue(encryptedExport.contains("AES-256-GCM"))
+        assertTrue(encryptedExport.contains("ecdsa-sig-test"))
+        assertFalse("Ciphertext must not expose raw plaintext TEST_ACTION", encryptedExport.contains("TEST_ACTION"))
     }
 }

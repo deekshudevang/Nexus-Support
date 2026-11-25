@@ -16,5 +16,8 @@ data class AdminAuditEntity(
     val timestamp: Long,
     val action: String,
     val detail: String,
-    val actor: String
+    val actor: String,
+    val prevHash: String = "",
+    val entryHash: String = "",
+    val signature: String = ""
 )

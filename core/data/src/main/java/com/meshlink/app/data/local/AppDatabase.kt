@@ -31,7 +31,7 @@ import com.meshlink.app.data.local.entity.SosPacketEntity
         AssignmentEntity::class,
         AdminAuditEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -283,6 +283,17 @@ abstract class AppDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_admin_audit_log_timestamp ON admin_audit_log (timestamp)")
+            }
+        }
+
+        /**
+         * v16 → v17: adds hash-chain & ECDSA signature columns to admin_audit_log for tamper-evidence
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE admin_audit_log ADD COLUMN prevHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE admin_audit_log ADD COLUMN entryHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE admin_audit_log ADD COLUMN signature TEXT NOT NULL DEFAULT ''")
             }
         }
     }

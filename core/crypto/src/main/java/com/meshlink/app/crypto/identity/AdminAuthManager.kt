@@ -102,7 +102,7 @@ class AdminAuthManager @Inject constructor(
 
     fun provisionMasterPin(pin: String): Boolean {
         val trimmed = pin.trim()
-        if (trimmed.length < 4 || trimmed.length > 32) return false
+        if (trimmed.length !in 4..8 || !trimmed.all { it.isDigit() }) return false
 
         val saltBytes = ByteArray(32)
         secureRandom.nextBytes(saltBytes)

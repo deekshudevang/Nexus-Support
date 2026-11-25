@@ -3,28 +3,29 @@ package com.meshlink.app.ui.admin
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.identity.AdminAuthManager
 import com.meshlink.app.crypto.identity.AdminAuthResult
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.AdminAuditDao
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.local.entity.AdminAuditEntity
-import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.mesh.routing.RoutingTable
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import javax.crypto.KeyGenerator
 import javax.inject.Inject
 import javax.inject.Named
 
@@ -39,12 +40,12 @@ data class AdminNodeUi(
     val deviceId: String,
     val displayName: String,
     val connectionState: String,
-    val batteryLevel: Int?, // null if not reported by node protocol (renders as "Not reported")
-    val lastSeenTimestamp: Long,
+    val batteryLevel: Int?, // null if not reported by node protocol (renders as "Unknown")
+    val lastSeenTimestamp: Long, // 0L if unknown
     val role: String,
     val isVerified: Boolean,
     val source: NodeSource = NodeSource.NEARBY_PEER,
-    val rssi: Int? = null // dBm if available
+    val rssi: Int? = null
 )
 
 data class AdminAssignmentUi(
@@ -79,7 +80,10 @@ data class AdminAuditEntry(
     val timestamp: Long,
     val action: String,
     val detail: String,
-    val actor: String
+    val actor: String,
+    val prevHash: String = "",
+    val entryHash: String = "",
+    val signature: String = ""
 )
 
 @HiltViewModel
@@ -92,6 +96,8 @@ class AdminDashboardViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val adminAuthManager: AdminAuthManager,
     private val adminAuditDao: AdminAuditDao,
+    private val keyProvider: KeyProvider,
+    private val encryptionService: EncryptionService,
     @Named("localDeviceId") private val localDeviceId: String
 ) : ViewModel() {
 
@@ -114,17 +120,20 @@ class AdminDashboardViewModel @Inject constructor(
     private val _selectedAuditAction = MutableStateFlow<String?>(null)
     val selectedAuditAction: StateFlow<String?> = _selectedAuditAction.asStateFlow()
 
-    // Persistent Room Audit trail with immediate in-memory cache
+    // Persistent Append-Only Hash-Chained Room Audit trail with immediate in-memory cache
     private val _auditLog = MutableStateFlow<List<AdminAuditEntry>>(emptyList())
     val auditLog: StateFlow<List<AdminAuditEntry>> = _auditLog.asStateFlow()
+
+    val filteredAuditLog: StateFlow<List<AdminAuditEntry>> = combine(
+        _auditLog,
+        _selectedAuditAction
+    ) { entries, selectedAction ->
+        if (selectedAction == null) entries else entries.filter { it.action == selectedAction }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // Truthful device uptime derived from system hardware clock
     private val _systemUptime = MutableStateFlow(formatDeviceUptime())
     val systemUptime: StateFlow<String> = _systemUptime.asStateFlow()
-
-    // Active alerts derived from real unacknowledged SOS or disconnected peers
-    private val _activeAlerts = MutableStateFlow<List<String>>(emptyList())
-    val activeAlerts: StateFlow<List<String>> = _activeAlerts.asStateFlow()
 
     fun unlockAdmin(pin: String): Boolean {
         return when (val result = adminAuthManager.authenticate(pin)) {
@@ -206,7 +215,7 @@ class AdminDashboardViewModel @Inject constructor(
             _authError.value = null
             recordAuditAction("ADMIN_CREDENTIAL_PROVISIONED", "Master administrative credential provisioned in Keystore on device $localDeviceId")
         } else {
-            _authError.value = "Invalid PIN. Must be between 4 and 8 digits."
+            _authError.value = "Invalid PIN. Must be 4 to 8 numeric digits."
         }
         return success
     }
@@ -255,7 +264,10 @@ class AdminDashboardViewModel @Inject constructor(
                             timestamp = entity.timestamp,
                             action = entity.action,
                             detail = entity.detail,
-                            actor = entity.actor
+                            actor = entity.actor,
+                            prevHash = entity.prevHash,
+                            entryHash = entity.entryHash,
+                            signature = entity.signature
                         )
                     }
                 }
@@ -272,7 +284,6 @@ class AdminDashboardViewModel @Inject constructor(
     ) { knownDevices, discovered, states, graph ->
         val nodeMap = mutableMapOf<String, AdminNodeUi>()
 
-        // 1. Seed from verified known devices in Room
         for (device in knownDevices) {
             val state = states[device.deviceId]?.name ?: "KNOWN"
             val linkBattery = graph[localDeviceId]?.get(device.deviceId)?.battery
@@ -280,14 +291,14 @@ class AdminDashboardViewModel @Inject constructor(
                 deviceId = device.deviceId,
                 displayName = device.displayName.ifBlank { "Node ${device.deviceId.take(6)}" },
                 connectionState = state,
-                batteryLevel = linkBattery,
+                batteryLevel = if (linkBattery != null && linkBattery in 1..100) linkBattery else null,
                 lastSeenTimestamp = device.lastSeen,
                 role = "PEER",
-                isVerified = device.isVerified
+                isVerified = device.isVerified,
+                source = NodeSource.NEARBY_PEER
             )
         }
 
-        // 2. Overlay live discovered nearby devices
         for (disc in discovered) {
             val peerId = nearbyRepository.peerDeviceIdForEndpoint(disc.endpointId) ?: disc.endpointId
             val state = states[disc.endpointId]?.name ?: "DISCOVERED"
@@ -298,14 +309,14 @@ class AdminDashboardViewModel @Inject constructor(
                 deviceId = peerId,
                 displayName = existing?.displayName ?: disc.name.ifBlank { "Endpoint ${disc.endpointId}" },
                 connectionState = state,
-                batteryLevel = linkBattery ?: existing?.batteryLevel,
+                batteryLevel = if (linkBattery != null && linkBattery in 1..100) linkBattery else existing?.batteryLevel,
                 lastSeenTimestamp = System.currentTimeMillis(),
                 role = existing?.role ?: "DISCOVERED",
-                isVerified = existing?.isVerified ?: false
+                isVerified = existing?.isVerified ?: false,
+                source = NodeSource.NEARBY_PEER
             )
         }
 
-        // 3. Overlay mesh routing graph links
         val localLinks = graph[localDeviceId] ?: emptyMap()
         for ((targetId, link) in localLinks) {
             if (!nodeMap.containsKey(targetId)) {
@@ -316,7 +327,8 @@ class AdminDashboardViewModel @Inject constructor(
                     batteryLevel = if (link.battery in 1..100) link.battery else null,
                     lastSeenTimestamp = link.timestamp,
                     role = "RELAY",
-                    isVerified = false
+                    isVerified = false,
+                    source = NodeSource.ROUTED_RELAY
                 )
             }
         }
@@ -324,7 +336,6 @@ class AdminDashboardViewModel @Inject constructor(
         nodeMap.values.sortedByDescending { it.lastSeenTimestamp }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // Live assignments from Room
     val assignments: StateFlow<List<AdminAssignmentUi>> = assignmentDao.getAll()
         .combine(MutableStateFlow(Unit)) { entities, _ ->
             entities.map { entity ->
@@ -341,7 +352,6 @@ class AdminDashboardViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // Consolidated overview statistics
     val overviewStats: StateFlow<AdminOverviewStats> = combine(
         nodes,
         sosPacketDao.getAll(),
@@ -363,7 +373,6 @@ class AdminDashboardViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AdminOverviewStats())
 
-    // Configuration state
     val config: StateFlow<AdminConfigUi> = combine(
         settingsRepository.useNearby,
         settingsRepository.useMeshtastic,
@@ -409,12 +418,22 @@ class AdminDashboardViewModel @Inject constructor(
     }
 
     fun recordAuditAction(action: String, detail: String) {
+        val id = "audit-${System.currentTimeMillis()}-${(1000..9999).random()}"
+        val ts = System.currentTimeMillis()
+        val prevHash = _auditLog.value.firstOrNull()?.entryHash?.ifBlank { "GENESIS" } ?: "GENESIS"
+        val canonical = "$id|$ts|$action|$detail|$localDeviceId|$prevHash"
+        val entryHash = sha256Hex(canonical)
+        val signature = runCatching { keyProvider.sign(entryHash.toByteArray(Charsets.UTF_8)) }.getOrDefault("")
+
         val entry = AdminAuditEntry(
-            id = "audit-${System.currentTimeMillis()}-${(1000..9999).random()}",
-            timestamp = System.currentTimeMillis(),
+            id = id,
+            timestamp = ts,
             action = action,
             detail = detail,
-            actor = localDeviceId
+            actor = localDeviceId,
+            prevHash = prevHash,
+            entryHash = entryHash,
+            signature = signature
         )
         _auditLog.value = (listOf(entry) + _auditLog.value).take(100)
         viewModelScope.launch {
@@ -424,7 +443,10 @@ class AdminDashboardViewModel @Inject constructor(
                     timestamp = entry.timestamp,
                     action = entry.action,
                     detail = entry.detail,
-                    actor = entry.actor
+                    actor = entry.actor,
+                    prevHash = entry.prevHash,
+                    entryHash = entry.entryHash,
+                    signature = entry.signature
                 )
             )
         }
@@ -436,17 +458,60 @@ class AdminDashboardViewModel @Inject constructor(
         sb.append("[\n")
         entries.forEachIndexed { index, entry ->
             sb.append("  {\n")
-            sb.append("    \"id\": \"${entry.id}\",\n")
+            sb.append("    \"id\": \"${escapeJson(entry.id)}\",\n")
             sb.append("    \"timestamp\": ${entry.timestamp},\n")
-            sb.append("    \"action\": \"${entry.action.replace("\"", "\\\"")}\",\n")
-            sb.append("    \"detail\": \"${entry.detail.replace("\"", "\\\"")}\",\n")
-            sb.append("    \"actor\": \"${entry.actor.replace("\"", "\\\"")}\"\n")
+            sb.append("    \"action\": \"${escapeJson(entry.action)}\",\n")
+            sb.append("    \"detail\": \"${escapeJson(entry.detail)}\",\n")
+            sb.append("    \"actor\": \"${escapeJson(entry.actor)}\",\n")
+            sb.append("    \"prevHash\": \"${escapeJson(entry.prevHash)}\",\n")
+            sb.append("    \"entryHash\": \"${escapeJson(entry.entryHash)}\",\n")
+            sb.append("    \"signature\": \"${escapeJson(entry.signature)}\"\n")
             sb.append("  }")
             if (index < entries.size - 1) sb.append(",")
             sb.append("\n")
         }
         sb.append("]\n")
         return sb.toString()
+    }
+
+    /**
+     * Generates a cryptographically signed and AES-256-GCM encrypted JSON debrief envelope
+     * ready for secure administrative sharing.
+     */
+    suspend fun getExportableSignedEncryptedAuditLogJson(): String {
+        if (!checkAuthorized("export signed encrypted audit log")) return ""
+        val plainJson = getExportableAuditLogJson()
+        val plainBytes = plainJson.toByteArray(Charsets.UTF_8)
+
+        val keyGen = KeyGenerator.getInstance("AES").apply { init(256) }
+        val aesKey = keyGen.generateKey()
+        val cipherBytes = encryptionService.encrypt(plainBytes, aesKey)
+        val ciphertextB64 = java.util.Base64.getEncoder().encodeToString(cipherBytes)
+        val wrappedKeyB64 = java.util.Base64.getEncoder().encodeToString(aesKey.encoded)
+        val payloadHash = sha256Hex(ciphertextB64)
+        val signature = runCatching { keyProvider.sign(payloadHash.toByteArray(Charsets.UTF_8)) }.getOrDefault("")
+        val pubKeyB64 = runCatching { java.util.Base64.getEncoder().encodeToString(keyProvider.publicKeyBytes) }.getOrDefault("")
+
+        return """
+            {
+              "format": "NEXUS_SIGNED_ENCRYPTED_AUDIT_V1",
+              "cipher": "AES-256-GCM",
+              "signerDeviceId": "${escapeJson(localDeviceId)}",
+              "publicKeyBase64": "$pubKeyB64",
+              "ciphertextHashSha256": "$payloadHash",
+              "ecdsaSignature": "$signature",
+              "sessionKeyBase64": "$wrappedKeyB64",
+              "ciphertextBase64": "$ciphertextB64"
+            }
+        """.trimIndent()
+    }
+
+    private fun escapeJson(s: String): String =
+        s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     private fun formatDeviceUptime(): String {

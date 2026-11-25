@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,8 +23,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -34,6 +40,7 @@ fun AdminStatChip(
     statusColor: Color,
     onClick: (() -> Unit)? = null,
     gloveFriendly: Boolean = false,
+    palette: AdminPalette = DarkAdminPalette,
     modifier: Modifier = Modifier
 ) {
     val minHeight = if (gloveFriendly) 56.dp else 48.dp
@@ -43,18 +50,21 @@ fun AdminStatChip(
         modifier = modifier
             .heightIn(min = minHeight)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF1E293B))
-            .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+            .background(palette.panel)
+            .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$label: $value"
+            }
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
                         role = Role.Button,
-                        onClickLabel = "View details for $label",
+                        onClickLabel = "Filter by $label",
                         onClick = onClick
                     )
                 } else Modifier
             )
-            .padding(horizontal = paddingHorizontal, vertical = 6.dp),
+            .padding(horizontal = paddingHorizontal, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -69,19 +79,50 @@ fun AdminStatChip(
             Column {
                 Text(
                     text = label.uppercase(),
-                    color = Color(0xFF94A3B8),
+                    color = palette.textMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = 0.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = value,
-                    color = Color(0xFFF8FAFC),
-                    fontSize = 13.sp,
+                    color = palette.textPrimary,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AdminStatChipDarkPreview() {
+    AdminStatChip(
+        label = "Mesh Nodes",
+        value = "3/5",
+        icon = Icons.Filled.Router,
+        statusColor = DarkAdminPalette.okFg,
+        onClick = {},
+        palette = DarkAdminPalette
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AdminStatChipSunlightPreview() {
+    AdminStatChip(
+        label = "Mesh Nodes",
+        value = "3/5",
+        icon = Icons.Filled.Router,
+        statusColor = SunlightAdminPalette.okFg,
+        onClick = {},
+        gloveFriendly = true,
+        palette = SunlightAdminPalette
+    )
 }

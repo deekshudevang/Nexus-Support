@@ -1,4 +1,122 @@
 <resources>
     <string name="app_name">Nexus Support</string>
     <string name="nav_ai">AI</string>
+
+    <!-- Admin Navigation & Header -->
+    <string name="admin_gate_title">Admin Authentication Gate</string>
+    <string name="admin_console_title">FIELD ADMIN CONSOLE</string>
+    <string name="admin_nav_back">Navigate back</string>
+    <string name="admin_glove_mode_enable">Enable glove mode with 56dp touch targets</string>
+    <string name="admin_glove_mode_disable">Disable glove mode</string>
+    <string name="admin_sunlight_mode_enable">Switch to high-contrast sunlight mode</string>
+    <string name="admin_sunlight_mode_disable">Switch to dark slate mode</string>
+    <string name="admin_lock_button">Lock admin console</string>
+    <string name="admin_lock_dialog_title">Lock Administrative Console?</string>
+    <string name="admin_lock_dialog_message">This immediately terminates your privileged admin session and returns to the PIN authentication gate.</string>
+    <string name="admin_lock_confirm">LOCK NOW</string>
+    <string name="admin_cancel">CANCEL</string>
+    <string name="admin_confirm">CONFIRM</string>
+    <string name="admin_shield_entry_cd">Tactical Administration console (locked)</string>
+
+    <!-- Admin Tabs -->
+    <string name="admin_tab_overview">OVERVIEW</string>
+    <string name="admin_tab_nodes">NODES</string>
+    <string name="admin_tab_assignments">ASSIGNMENTS</string>
+    <string name="admin_tab_config">CONFIG</string>
+
+    <!-- Admin Auth Gate -->
+    <string name="admin_auth_title">FIELD ADMIN AUTHENTICATION</string>
+    <string name="admin_auth_setup_title">INITIALIZE ADMIN CREDENTIALS</string>
+    <string name="admin_auth_subtitle">Enter 4 to 8 digit master PIN or use biometric authentication.</string>
+    <string name="admin_auth_setup_subtitle">Set a 4 to 8 digit master PIN stored securely in Android KeyStore.</string>
+    <string name="admin_auth_locked_title">TERMINAL LOCKED</string>
+    <string name="admin_auth_locked_desc">Too many failed attempts. Try again in %1$ds.</string>
+    <string name="admin_auth_pin_label">Master PIN (4-8 digits)</string>
+    <string name="admin_auth_new_pin_label">New Master PIN (4-8 digits)</string>
+    <string name="admin_auth_confirm_pin_label">Confirm Master PIN</string>
+    <string name="admin_auth_unlock_cta">UNLOCK ADMIN PANEL</string>
+    <string name="admin_auth_biometric_cta">BIOMETRIC UNLOCK</string>
+    <string name="admin_auth_set_pin_cta">SET MASTER PIN</string>
+    <string name="admin_auth_biometric_prompt_title">Verify Field Administrator Identity</string>
+    <string name="admin_auth_biometric_prompt_subtitle">Unlock Nexus-Support Tactical Admin Console</string>
+    <string name="admin_auth_biometric_unavailable">Biometric hardware unavailable or not enrolled. Enter your master PIN.</string>
+    <string name="admin_auth_error_pin_length">PIN must be 4 to 8 numeric digits.</string>
+    <string name="admin_auth_error_pin_mismatch">PINs do not match. Re-enter accurately.</string>
+
+    <!-- Admin Overview Tab -->
+    <string name="admin_session_timeout_label">ADMIN SESSION TIMEOUT</string>
+    <string name="admin_session_autolock_in">AUTO-LOCK IN %1$s</string>
+    <string name="admin_session_extend_cta">+5M EXTEND</string>
+    <string name="admin_sos_banner_title">ACTIVE EMERGENCY ALERTS</string>
+    <string name="admin_sos_banner_desc">%1$d unacknowledged SOS beacons in mesh queue</string>
+    <string name="admin_sos_dispatch_cta">DISPATCH</string>
+    <string name="admin_stat_sos">Active SOS</string>
+    <string name="admin_stat_nodes">Mesh Nodes</string>
+    <string name="admin_stat_assignments">Pending Tasks</string>
+    <string name="admin_stat_uptime">Device Uptime</string>
+    <string name="admin_stat_mesh_state">Mesh State</string>
+    <string name="admin_audit_title">APPEND-ONLY AUDIT TRAIL</string>
+    <string name="admin_audit_subtitle">Hash-chained ECDSA-signed administrative log</string>
+    <string name="admin_audit_export_cta">EXPORT</string>
+    <string name="admin_audit_share_title">Export Signed Encrypted Admin Audit Log</string>
+    <string name="admin_audit_empty_title">Audit Trail Empty</string>
+    <string name="admin_audit_empty_desc">No administrative events matching filter criteria recorded on device.</string>
+    <string name="admin_audit_actor">Actor: %1$s</string>
+    <string name="admin_audit_hash_verified">Hash-chained</string>
+
+    <!-- Admin Nodes Tab -->
+    <string name="admin_nodes_search_placeholder">Search by node name or device ID</string>
+    <string name="admin_nodes_clear_search">Clear search</string>
+    <string name="admin_nodes_sort_label">Sort:</string>
+    <string name="admin_nodes_sort_recent">Recent</string>
+    <string name="admin_nodes_sort_name">Name</string>
+    <string name="admin_nodes_sort_state">State</string>
+    <string name="admin_nodes_empty_title">No Nodes Found</string>
+    <string name="admin_nodes_empty_search">No discovered or mesh nodes match \'%1$s\'.</string>
+    <string name="admin_nodes_empty_idle">No active mesh peers or known devices registered on local gateway.</string>
+    <string name="admin_nodes_inspector_title">NODE TELEMETRY INSPECTOR</string>
+    <string name="admin_nodes_close_sheet">Close node details</string>
+    <string name="admin_nodes_battery_unknown">Battery: Unknown</string>
+    <string name="admin_nodes_battery_percent">%1$d%%</string>
+    <string name="admin_nodes_last_seen_unknown">Last seen: Unknown</string>
+    <string name="admin_nodes_last_seen">Last seen: %1$s</string>
+    <string name="admin_nodes_copy_key">Copy Device Key Fingerprint</string>
+    <string name="admin_nodes_verified_sas">VERIFIED (Cryptographic SAS match)</string>
+    <string name="admin_nodes_unverified_sas">UNVERIFIED</string>
+
+    <!-- Admin Assignments Tab -->
+    <string name="admin_assignments_empty_title">No Assignments Found</string>
+    <string name="admin_assignments_empty_desc">No field assignments matching selected filters.</string>
+    <string name="admin_assignments_no_desc">No operational notes provided.</string>
+    <string name="admin_assignments_mark_accepted">MARK ACCEPTED</string>
+    <string name="admin_assignments_mark_completed">MARK COMPLETED</string>
+    <string name="admin_assignments_finalized">Task Finalized</string>
+    <string name="admin_assignments_undo">UNDO</string>
+    <string name="admin_assignments_updated_msg">Assignment updated to %1$s</string>
+
+    <!-- Admin Config Tab -->
+    <string name="admin_config_transports_title">MESH TRANSPORT PROTOCOLS</string>
+    <string name="admin_config_transports_desc">Configure active physical and radio transmission channels</string>
+    <string name="admin_config_nearby_title">Google Nearby Connections (BLE + Wi-Fi Direct)</string>
+    <string name="admin_config_nearby_desc">High-bandwidth P2P mesh between phones. Higher battery draw during continuous Wi-Fi Direct transfers; max range ~100m.</string>
+    <string name="admin_config_meshtastic_title">Meshtastic LoRa Radio Bridge</string>
+    <string name="admin_config_meshtastic_desc">Long-range off-grid radio link (IN865 865–867 MHz). Saves phone battery; lower throughput (text/SOS only); multi-km range.</string>
+    <string name="admin_config_power_title">POWER &amp; DISPATCH RELIABILITY</string>
+    <string name="admin_config_power_desc">Tradeoff between continuous BLE scanning and battery runtime</string>
+    <string name="admin_config_battery_title">Adaptive Battery Saver</string>
+    <string name="admin_config_battery_desc">Duty-cycles background discovery for up to 36h runtime. Disable for zero-latency continuous emergency beaconing.</string>
+    <string name="admin_config_state_active">ACTIVE</string>
+    <string name="admin_config_state_disabled">DISABLED</string>
+    <string name="admin_config_state_saving">SAVING POWER</string>
+    <string name="admin_config_reset_title">SAFE OPERATIONAL DEFAULTS</string>
+    <string name="admin_config_reset_summary">Nearby=ON, Meshtastic=OFF, Battery Saver=ON</string>
+    <string name="admin_config_reset_cta">RESET</string>
+    <string name="admin_config_reset_dialog_title">Reset Configuration to Safe Defaults?</string>
+    <string name="admin_config_reset_dialog_message">Consequence: Enables Google Nearby mesh, disables external Meshtastic LoRa bridge, and enables Adaptive Battery Saver.</string>
+    <string name="admin_config_reset_confirm">RESTORE DEFAULTS</string>
+
+    <!-- Settings Advanced Entries -->
+    <string name="settings_admin_panel_cta">Tactical Administration Panel</string>
+    <string name="settings_diagnostics_cta">View Diagnostics Dashboard</string>
+    <string name="settings_debug_cta">View QA Debug Dashboard</string>
 </resources>

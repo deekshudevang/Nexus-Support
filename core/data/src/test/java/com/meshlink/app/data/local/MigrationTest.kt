@@ -389,6 +389,36 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    @Throws(IOException::class)
+    fun migrate15To17_preservesAuditEntriesAndAddsHashChainColumns() {
+        helper.createDatabase(TEST_DB, 15).apply {
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB,
+            17,
+            true,
+            AppDatabase.MIGRATION_15_16,
+            AppDatabase.MIGRATION_16_17
+        )
+
+        db.execSQL(
+            "INSERT INTO admin_audit_log (id, timestamp, action, detail, actor, prevHash, entryHash, signature) " +
+            "VALUES ('audit-1', 1700000000, 'ADMIN_UNLOCKED', 'Unlocked console', 'dev-1', 'GENESIS', 'hash123', 'sig456')"
+        )
+        val cursor = db.query("SELECT id, action, prevHash, entryHash, signature FROM admin_audit_log WHERE id = 'audit-1'")
+        cursor.moveToFirst()
+        assertEquals("audit-1", cursor.getString(0))
+        assertEquals("ADMIN_UNLOCKED", cursor.getString(1))
+        assertEquals("GENESIS", cursor.getString(2))
+        assertEquals("hash123", cursor.getString(3))
+        assertEquals("sig456", cursor.getString(4))
+        cursor.close()
+        db.close()
+    }
+
     /**
      * Verifies ADR-0007 failure-recovery policy: in production configuration
      * (where fallbackToDestructiveMigration is disabled), missing migrations

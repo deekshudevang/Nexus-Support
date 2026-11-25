@@ -37,7 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import com.meshlink.app.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,10 +193,13 @@ private fun ChatListHeader(
                 onCheckedChange = { onToggleScan() },
                 modifier = Modifier.padding(end = 8.dp)
             )
-            IconButton(onClick = onAdminClick) {
+            IconButton(
+                onClick = onAdminClick,
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     Icons.Default.Security,
-                    contentDescription = "Tactical Administration",
+                    contentDescription = stringResource(R.string.admin_shield_entry_cd),
                     tint     = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
                 )

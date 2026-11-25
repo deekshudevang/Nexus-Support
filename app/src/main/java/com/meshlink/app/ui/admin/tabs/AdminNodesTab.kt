@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,18 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.BatteryUnknown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,7 +38,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,41 +47,52 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.meshlink.app.R
 import com.meshlink.app.ui.admin.AdminNodeUi
 import com.meshlink.app.ui.admin.components.AdminEmptyState
+import com.meshlink.app.ui.admin.components.AdminPalette
+import com.meshlink.app.ui.admin.components.DarkAdminPalette
 import com.meshlink.app.ui.admin.components.StatusBadge
+import com.meshlink.app.ui.admin.components.SunlightAdminPalette
 import com.meshlink.app.ui.components.MeshAvatar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private enum class NodeSortMode { RECENT, NAME, STATE }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminNodesTab(
     nodes: List<AdminNodeUi>,
+    selectedFilter: String = "ALL",
+    onSelectFilter: (String) -> Unit = {},
     gloveFriendly: Boolean = false,
+    palette: AdminPalette = DarkAdminPalette,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("ALL") }
+    var sortMode by remember { mutableStateOf(NodeSortMode.RECENT) }
     var inspectNode by remember { mutableStateOf<AdminNodeUi?>(null) }
     val clipboardManager = LocalClipboardManager.current
     val minTargetHeight = if (gloveFriendly) 56.dp else 48.dp
 
-    val filteredNodes = remember(nodes, searchQuery, selectedFilter) {
-        nodes.filter { node ->
+    val filteredNodes = remember(nodes, searchQuery, selectedFilter, sortMode) {
+        val filtered = nodes.filter { node ->
             val matchesSearch = if (searchQuery.isBlank()) true else {
                 node.displayName.contains(searchQuery, ignoreCase = true) ||
-                        node.deviceId.contains(searchQuery, ignoreCase = true)
+                    node.deviceId.contains(searchQuery, ignoreCase = true)
             }
             val matchesFilter = when (selectedFilter) {
                 "CONNECTED" -> node.connectionState == "CONNECTED"
@@ -96,6 +102,11 @@ fun AdminNodesTab(
             }
             matchesSearch && matchesFilter
         }
+        when (sortMode) {
+            NodeSortMode.RECENT -> filtered.sortedByDescending { it.lastSeenTimestamp }
+            NodeSortMode.NAME -> filtered.sortedBy { it.displayName.lowercase(Locale.US) }
+            NodeSortMode.STATE -> filtered.sortedBy { it.connectionState }
+        }
     }
 
     Column(
@@ -103,26 +114,34 @@ fun AdminNodesTab(
             .fillMaxSize()
             .padding(12.dp)
     ) {
-        // Search field
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search by node name or device ID...", color = Color(0xFF64748B), fontSize = 12.sp) },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.admin_nodes_search_placeholder),
+                    color = palette.textMuted,
+                    fontSize = 12.sp
+                )
+            },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = null,
-                    tint = Color(0xFF94A3B8),
+                    tint = palette.textMuted,
                     modifier = Modifier.size(18.dp)
                 )
             },
             trailingIcon = {
                 if (searchQuery.isNotBlank()) {
-                    IconButton(onClick = { searchQuery = "" }) {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.size(minTargetHeight)
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Clear search",
-                            tint = Color(0xFF94A3B8),
+                            contentDescription = stringResource(R.string.admin_nodes_clear_search),
+                            tint = palette.textMuted,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -130,11 +149,11 @@ fun AdminNodesTab(
             },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFF38BDF8),
-                unfocusedBorderColor = Color(0xFF334155),
-                focusedTextColor = Color(0xFFF8FAFC),
-                unfocusedTextColor = Color(0xFFF8FAFC),
-                cursorColor = Color(0xFF38BDF8)
+                focusedBorderColor = palette.accent,
+                unfocusedBorderColor = palette.border,
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                cursorColor = palette.accent
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,54 +162,101 @@ fun AdminNodesTab(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Filter chips
         val filterOptions = listOf("ALL", "CONNECTED", "ROUTED", "VERIFIED")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             filterOptions.forEach { opt ->
+                val count = if (opt == "ALL") nodes.size else nodes.count {
+                    when (opt) {
+                        "CONNECTED" -> it.connectionState == "CONNECTED"
+                        "ROUTED" -> it.connectionState == "MESH_ROUTE" || it.role == "RELAY"
+                        "VERIFIED" -> it.isVerified
+                        else -> false
+                    }
+                }
                 FilterChip(
                     selected = selectedFilter == opt,
-                    onClick = { selectedFilter = opt },
+                    onClick = { onSelectFilter(opt) },
                     label = {
                         Text(
-                            text = "$opt (${if (opt == "ALL") nodes.size else nodes.count { 
-                                when (opt) {
-                                    "CONNECTED" -> it.connectionState == "CONNECTED"
-                                    "ROUTED" -> it.connectionState == "MESH_ROUTE" || it.role == "RELAY"
-                                    "VERIFIED" -> it.isVerified
-                                    else -> false
-                                }
-                            }})",
+                            text = "$opt ($count)",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                     },
                     shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.heightIn(min = minTargetHeight),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF2563EB),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF1E293B),
-                        labelColor = Color(0xFF94A3B8)
+                        selectedContainerColor = palette.primaryButtonBg,
+                        selectedLabelColor = palette.primaryButtonFg,
+                        containerColor = palette.panel,
+                        labelColor = palette.textSecondary
                     )
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Sort Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.admin_nodes_sort_label),
+                color = palette.textMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            listOf(
+                NodeSortMode.RECENT to R.string.admin_nodes_sort_recent,
+                NodeSortMode.NAME to R.string.admin_nodes_sort_name,
+                NodeSortMode.STATE to R.string.admin_nodes_sort_state
+            ).forEach { (mode, labelRes) ->
+                FilterChip(
+                    selected = sortMode == mode,
+                    onClick = { sortMode = mode },
+                    label = {
+                        Text(
+                            text = stringResource(labelRes),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.heightIn(min = minTargetHeight),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = palette.primaryButtonBg,
+                        selectedLabelColor = palette.primaryButtonFg,
+                        containerColor = palette.surface,
+                        labelColor = palette.textSecondary
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (filteredNodes.isEmpty()) {
             AdminEmptyState(
                 icon = Icons.Filled.Devices,
-                title = "No Nodes Found",
+                title = stringResource(R.string.admin_nodes_empty_title),
                 description = if (searchQuery.isNotBlank()) {
-                    "No discovered or mesh nodes match '$searchQuery'."
+                    stringResource(R.string.admin_nodes_empty_search, searchQuery)
                 } else {
-                    "No active mesh peers or known devices registered on local gateway."
-                }
+                    stringResource(R.string.admin_nodes_empty_idle)
+                },
+                palette = palette,
+                modifier = Modifier.verticalScroll(rememberScrollState())
             )
         } else {
             LazyColumn(
@@ -201,6 +267,7 @@ fun AdminNodesTab(
                     AdminNodeCard(
                         node = node,
                         minHeight = minTargetHeight,
+                        palette = palette,
                         onClick = { inspectNode = node }
                     )
                 }
@@ -208,13 +275,19 @@ fun AdminNodesTab(
         }
     }
 
-    // Node Inspection Bottom Sheet
     inspectNode?.let { node ->
+        val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
+        val lastSeenStr = if (node.lastSeenTimestamp > 0L) {
+            stringResource(R.string.admin_nodes_last_seen, dateFormat.format(Date(node.lastSeenTimestamp)))
+        } else {
+            stringResource(R.string.admin_nodes_last_seen_unknown)
+        }
+
         ModalBottomSheet(
             onDismissRequest = { inspectNode = null },
             sheetState = rememberModalBottomSheetState(),
-            containerColor = Color(0xFF111827),
-            contentColor = Color(0xFFF8FAFC)
+            containerColor = palette.surface,
+            contentColor = palette.textPrimary
         ) {
             Column(
                 modifier = Modifier
@@ -227,39 +300,58 @@ fun AdminNodesTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "NODE TELEMETRY INSPECTOR",
+                        text = stringResource(R.string.admin_nodes_inspector_title),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF94A3B8),
+                        color = palette.textMuted,
                         letterSpacing = 0.5.sp
                     )
-                    IconButton(onClick = { inspectNode = null }) {
-                        Icon(imageVector = Icons.Filled.Close, contentDescription = "Close sheet", tint = Color(0xFF94A3B8))
+                    IconButton(
+                        onClick = { inspectNode = null },
+                        modifier = Modifier.size(minTargetHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.admin_nodes_close_sheet),
+                            tint = palette.textMuted
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
                     text = node.displayName,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF8FAFC)
+                    color = palette.textPrimary
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Detail Items
-                DetailRow("Device ID", node.deviceId, onCopy = {
-                    clipboardManager.setText(AnnotatedString(node.deviceId))
-                })
-                DetailRow("Connection State", node.connectionState)
+                DetailRow(
+                    label = "Device Key Fingerprint / ID",
+                    value = node.deviceId,
+                    palette = palette,
+                    minHeight = minTargetHeight,
+                    copyDesc = stringResource(R.string.admin_nodes_copy_key),
+                    onCopy = { clipboardManager.setText(AnnotatedString(node.deviceId)) }
+                )
+                DetailRow("Connection State", node.connectionState, palette, minTargetHeight)
                 DetailRow(
                     "Battery Level",
-                    if (node.batteryLevel != null) "${node.batteryLevel}%" else "Not reported (truthful telemetry)"
+                    if (node.batteryLevel != null) "${node.batteryLevel}%" else stringResource(R.string.admin_nodes_battery_unknown),
+                    palette,
+                    minTargetHeight
                 )
-                DetailRow("Role", node.role)
-                DetailRow("SAS Verification", if (node.isVerified) "VERIFIED (Cryptographic SAS match)" else "UNVERIFIED")
+                DetailRow("Telemetry Freshness", lastSeenStr, palette, minTargetHeight)
+                DetailRow("Role", node.role, palette, minTargetHeight)
+                DetailRow(
+                    "SAS Verification",
+                    stringResource(if (node.isVerified) R.string.admin_nodes_verified_sas else R.string.admin_nodes_unverified_sas),
+                    palette,
+                    minTargetHeight
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -270,15 +362,22 @@ fun AdminNodesTab(
 @Composable
 private fun AdminNodeCard(
     node: AdminNodeUi,
-    minHeight: androidx.compose.ui.unit.Dp,
+    minHeight: Dp,
+    palette: AdminPalette,
     onClick: () -> Unit
 ) {
-    val isConnected = node.connectionState == "CONNECTED"
+    val dateFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val lastSeenLabel = if (node.lastSeenTimestamp > 0L) {
+        stringResource(R.string.admin_nodes_last_seen, dateFormat.format(Date(node.lastSeenTimestamp)))
+    } else {
+        stringResource(R.string.admin_nodes_last_seen_unknown)
+    }
+
     val stateColor = when (node.connectionState) {
-        "CONNECTED" -> Color(0xFF22C55E)
-        "MESH_ROUTE" -> Color(0xFF38BDF8)
-        "DISCOVERED" -> Color(0xFFF59E0B)
-        else -> Color(0xFF94A3B8)
+        "CONNECTED" -> palette.okFg
+        "MESH_ROUTE" -> palette.accent
+        "DISCOVERED" -> palette.warnFg
+        else -> palette.textMuted
     }
 
     Row(
@@ -286,8 +385,8 @@ private fun AdminNodeCard(
             .fillMaxWidth()
             .heightIn(min = minHeight)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF1E293B))
-            .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
+            .background(palette.panel)
+            .border(1.dp, palette.border, RoundedCornerShape(6.dp))
             .clickable(role = Role.Button, onClickLabel = "Inspect node ${node.displayName}", onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -297,18 +396,13 @@ private fun AdminNodeCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            MeshAvatar(
-                name = node.displayName,
-                size = 36.dp
-            )
-
+            MeshAvatar(name = node.displayName, size = 36.dp)
             Spacer(modifier = Modifier.width(10.dp))
-
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = node.displayName,
-                        color = Color(0xFFF8FAFC),
+                        color = palette.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -319,18 +413,22 @@ private fun AdminNodeCard(
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
                             contentDescription = "Verified SAS key",
-                            tint = Color(0xFF22C55E),
+                            tint = palette.okFg,
                             modifier = Modifier.size(13.dp)
                         )
                     }
                 }
-
                 Spacer(modifier = Modifier.height(2.dp))
-
                 Text(
-                    text = "ID: ${node.deviceId.take(12)}...  •  Role: ${node.role}",
-                    color = Color(0xFF94A3B8),
+                    text = "${node.deviceId.take(12)} • ${node.role}",
+                    color = palette.textMuted,
                     fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = lastSeenLabel,
+                    color = palette.textMuted,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
@@ -340,14 +438,16 @@ private fun AdminNodeCard(
             StatusBadge(
                 label = node.connectionState,
                 icon = Icons.Filled.Router,
-                statusColor = stateColor
+                statusColor = stateColor,
+                palette = palette
             )
-
             Spacer(modifier = Modifier.height(4.dp))
-
-            // Truthful battery display
-            val batteryText = if (node.batteryLevel != null) "${node.batteryLevel}%" else "Unknown"
-            val batteryColor = if (node.batteryLevel != null && node.batteryLevel < 20) Color(0xFFEF4444) else Color(0xFF94A3B8)
+            val batteryText = if (node.batteryLevel != null) {
+                stringResource(R.string.admin_nodes_battery_percent, node.batteryLevel)
+            } else {
+                stringResource(R.string.admin_nodes_battery_unknown)
+            }
+            val batteryColor = if (node.batteryLevel != null && node.batteryLevel < 20) palette.criticalFg else palette.textMuted
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = if (node.batteryLevel == null) Icons.Filled.BatteryUnknown else Icons.Filled.BatteryFull,
@@ -372,31 +472,55 @@ private fun AdminNodeCard(
 private fun DetailRow(
     label: String,
     value: String,
+    palette: AdminPalette,
+    minHeight: Dp,
+    copyDesc: String = "",
     onCopy: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .background(Color(0xFF0B0F19), RoundedCornerShape(4.dp))
-            .border(1.dp, Color(0xFF334155), RoundedCornerShape(4.dp))
+            .padding(vertical = 4.dp)
+            .background(palette.background, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(4.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label.uppercase(), fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
-            Text(text = value, fontSize = 12.sp, color = Color(0xFFF8FAFC), fontFamily = FontFamily.Monospace)
+            Text(text = label.uppercase(), fontSize = 10.sp, color = palette.textMuted, fontWeight = FontWeight.Bold)
+            Text(text = value, fontSize = 12.sp, color = palette.textPrimary, fontFamily = FontFamily.Monospace)
         }
         if (onCopy != null) {
-            IconButton(onClick = onCopy) {
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(minHeight)
+            ) {
                 Icon(
                     imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = "Copy $label",
-                    tint = Color(0xFF38BDF8),
+                    contentDescription = copyDesc,
+                    tint = palette.accent,
                     modifier = Modifier.size(16.dp)
                 )
             }
         }
     }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0B0F19)
+@Composable
+private fun AdminNodesLoadedPreview() {
+    AdminNodesTab(
+        nodes = listOf(
+            AdminNodeUi("dev-01", "Relay Alpha", "CONNECTED", 84, System.currentTimeMillis(), "RELAY", true),
+            AdminNodeUi("dev-02", "Scout Beta", "KNOWN", null, 0L, "PEER", false)
+        ),
+        palette = DarkAdminPalette
+    )
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFFF8FAFC)
+@Composable
+private fun AdminNodesEmptySunlightPreview() {
+    AdminNodesTab(nodes = emptyList(), palette = SunlightAdminPalette)
 }
