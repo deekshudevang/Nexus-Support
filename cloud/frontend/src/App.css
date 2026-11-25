@@ -1,6 +1,4 @@
-@import "leaflet.markercluster/dist/MarkerCluster.css";
-@import "leaflet.markercluster/dist/MarkerCluster.Default.css";
-@import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
+@import "tailwindcss";
 
 :root {
   color-scheme: dark;
@@ -30,19 +28,28 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+@layer base {
+  html, body, #root {
+    min-height: 100%;
+    width: 100%;
+    background: var(--bg-void);
+    color: var(--text-main);
+    font-family: var(--font-sans);
+  }
 
-html, body, #root {
-  height: 100%;
-  width: 100%;
-  background: var(--bg-void);
-  color: var(--text-main);
-  font-family: var(--font-sans);
-  overflow: hidden;
+  button {
+    cursor: pointer;
+  }
+
+  /* WCAG 2.1 Non-Text Contrast >= 3:1 Focus Ring (#38bdf8 on dark = 6.83:1, #0369a1 on light = 5.42:1) */
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
 }
 
 /* Crisp Scrollbars */
@@ -146,22 +153,7 @@ html, body, #root {
   font-variant-numeric: tabular-nums;
 }
 
-button {
-  cursor: pointer;
-  border: none;
-  background: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-/* WCAG 2.1 Non-Text Contrast >= 3:1 Focus Ring (#38bdf8 on dark = 6.83:1, #0369a1 on light = 5.45:1) */
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+/* Focus ring override handled in @layer base */
 
 /* High-Visibility Sunlight Mode (Verified >= 4.5:1 across ALL text & semantic classes) */
 .theme-sunlight {
@@ -178,6 +170,7 @@ textarea:focus-visible,
   --focus-ring: #0369a1;
 }
 
+.theme-sunlight .bg-\[\#090d16\],
 .theme-sunlight .bg-\[\#0b0f19\] {
   background-color: #f8fafc !important;
   color: #0f172a !important;
@@ -228,8 +221,36 @@ textarea:focus-visible,
 .theme-sunlight .text-red-400,
 .theme-sunlight .text-red-500,
 .theme-sunlight .text-\[\#ef4444\],
-.theme-sunlight .text-\[\#f87171\] {
+.theme-sunlight .text-\[\#f87171\],
+.theme-sunlight .text-\[\#fca5a5\] {
   color: #b91c1c !important;
+}
+
+.theme-sunlight .bg-\[\#450a0a\] {
+  background-color: #fef2f2 !important;
+  color: #7f1d1d !important;
+}
+
+.theme-sunlight .text-\[\#fecaca\] {
+  color: #7f1d1d !important;
+}
+
+.theme-sunlight .bg-\[\#0369a1\] {
+  background-color: #0369a1 !important;
+  color: #ffffff !important;
+}
+
+.theme-sunlight .bg-\[\#1e293b\].text-\[\#94a3b8\] {
+  background-color: #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+.theme-sunlight .hover\:bg-\[\#334155\]:hover {
+  background-color: #e2e8f0 !important;
+}
+
+.theme-sunlight .hover\:text-\[\#f8fafc\]:hover {
+  color: #0f172a !important;
 }
 
 .theme-sunlight .text-emerald-400,

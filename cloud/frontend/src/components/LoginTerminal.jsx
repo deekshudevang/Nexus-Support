@@ -1,16 +1,40 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ShieldAlert, KeyRound, AlertTriangle, Lock, Eye, EyeOff } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Moon,
+  ShieldAlert,
+  Sun,
+} from 'lucide-react';
+import { getApiBaseUrl } from '../api';
 import { markUserGesture } from '../sound';
 
 export default function LoginTerminal({
   onAuthenticate,
   authError,
-  isAuthenticating,
+  isAuthenticating = false,
   lockoutSeconds = 0,
+  sunlightMode = false,
+  onToggleSunlightMode,
+  gatewayStatus: controlledGatewayStatus,
 }) {
   const [tokenInput, setTokenInput] = useState('');
   const [showToken, setShowToken] = useState(false);
+  const [localSunlight, setLocalSunlight] = useState(false);
+  const [probedGatewayStatus, setProbedGatewayStatus] = useState(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'unreachable'
+      : 'checking'
+  );
+
   const autoHideRef = useRef(null);
+  const effectiveSunlight = onToggleSunlightMode ? sunlightMode : localSunlight;
+  const gatewayStatus = controlledGatewayStatus || probedGatewayStatus;
+  const appVersion =
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
 
   useEffect(() => {
     return () => {
@@ -18,13 +42,46 @@ export default function LoginTerminal({
     };
   }, []);
 
-  const revealTemporarily = () => {
-    setShowToken(true);
-    if (autoHideRef.current) clearTimeout(autoHideRef.current);
-    autoHideRef.current = setTimeout(() => {
-      setShowToken(false);
-    }, 10000);
-  };
+  useEffect(() => {
+    if (controlledGatewayStatus) return undefined;
+
+    let active = true;
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+    const probeHealth = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (active) setProbedGatewayStatus('unreachable');
+        return;
+      }
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/health`, {
+          method: 'GET',
+          signal: controller?.signal,
+        });
+        if (active) {
+          setProbedGatewayStatus(res.ok ? 'reachable' : 'unreachable');
+        }
+      } catch {
+        if (active) setProbedGatewayStatus('unreachable');
+      }
+    };
+
+    probeHealth();
+    const handleOnline = () => probeHealth();
+    const handleOffline = () => {
+      if (active) setProbedGatewayStatus('unreachable');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      active = false;
+      controller?.abort();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [controlledGatewayStatus]);
 
   const hideToken = () => {
     if (autoHideRef.current) clearTimeout(autoHideRef.current);
@@ -35,101 +92,112 @@ export default function LoginTerminal({
     if (showToken) {
       hideToken();
     } else {
-      revealTemporarily();
+      setShowToken(true);
+      if (autoHideRef.current) clearTimeout(autoHideRef.current);
+      autoHideRef.current = setTimeout(() => {
+        setShowToken(false);
+      }, 10000);
+    }
+  };
+
+  const handleToggleTheme = () => {
+    if (onToggleSunlightMode) {
+      onToggleSunlightMode();
+    } else {
+      setLocalSunlight((prev) => !prev);
     }
   };
 
   const isLockedOut = lockoutSeconds > 0;
+  const isSubmitDisabled = isAuthenticating || isLockedOut || !tokenInput.trim();
 
   const handleSubmit = (e) => {
     e.preventDefault();
     markUserGesture();
-    if (!tokenInput.trim() || isLockedOut) return;
+    if (isSubmitDisabled) return;
+    const credential = tokenInput.trim();
     hideToken();
-    onAuthenticate(tokenInput.trim());
+    onAuthenticate?.(credential);
   };
 
   return (
-    <div className="h-screen w-screen bg-[#0b0f19] text-[#f8fafc] flex flex-col items-center justify-center p-4 font-sans">
-      <div className="w-full max-w-md bg-[#111827] border border-[#475569] rounded-lg p-6 relative">
-        <div className="flex items-center gap-3 mb-4 border-b border-[#334155] pb-4">
-          <div className="p-2.5 bg-[#1e293b] border border-[#475569] rounded">
-            <ShieldAlert className="w-6 h-6 text-[#f87171]" aria-hidden="true" />
+    <div
+      data-testid="login-screen"
+      className={`min-h-screen w-full overflow-y-auto bg-[#0b0f19] text-[#f8fafc] flex flex-col items-center justify-center p-4 sm:p-6 font-sans ${
+        effectiveSunlight && !onToggleSunlightMode ? 'theme-sunlight sunlight-mode' : ''
+      }`}
+    >
+      <main className="w-full max-w-[440px] bg-[#111827] border border-[#334155] rounded-lg p-6 space-y-4 my-auto">
+        {/* Header Bar */}
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#334155]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 bg-[#1e293b] border border-[#334155] rounded flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5 text-[#f87171]" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-[#f8fafc] uppercase leading-tight">
+                MESHLINK COMMAND TERMINAL
+              </h1>
+              <p className="text-xs text-[#94a3b8] font-medium mt-0.5 truncate">
+                EMERGENCY OPERATIONS // DISPATCH CONSOLE
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="font-bold text-base text-[#f8fafc] tracking-wide uppercase">
-              MESHLINK COMMAND TERMINAL
-            </h1>
-            <p className="text-xs text-[#94a3b8] font-medium">
-              EMERGENCY OPERATIONS // DISPATCH CONSOLE
-            </p>
-          </div>
+
+          <button
+            type="button"
+            data-testid="login-sunlight-toggle"
+            aria-label={effectiveSunlight ? 'Switch to dark mode' : 'Switch to sunlight mode'}
+            aria-pressed={effectiveSunlight}
+            onClick={handleToggleTheme}
+            className="min-w-[44px] min-h-[44px] bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] border border-[#475569] rounded flex items-center justify-center shrink-0"
+          >
+            {effectiveSunlight ? (
+              <Moon className="w-4 h-4 text-[#0369a1]" aria-hidden="true" />
+            ) : (
+              <Sun className="w-4 h-4 text-[#38bdf8]" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
-        <p className="text-xs text-[#cbd5e1] mb-5 leading-relaxed">
-          Access restricted to authorized incident dispatchers and disaster response coordinators. Enter operator security credential to initialize console.
+        {/* Single Short Instruction */}
+        <p className="text-xs text-[#cbd5e1] leading-5">
+          Enter your operator security credential to initialize dispatch control.
         </p>
 
-        {isLockedOut && (
-          <div
-            role="alert"
-            data-testid="login-lockout-banner"
-            className="mb-4 p-3 bg-[#450a0a] border border-[#dc2626] text-[#fecaca] text-xs rounded flex items-start gap-2.5"
-          >
-            <AlertTriangle className="w-4 h-4 text-[#f87171] shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <span className="font-bold block uppercase tracking-wider">Rate Limit Lockout</span>
-              <span className="text-xs block text-[#fecaca]">
-                Too many failed authentication attempts. Retry allowed in {lockoutSeconds}s.
-              </span>
-            </div>
-          </div>
-        )}
-
-        {!isLockedOut && authError && (
-          <div
-            role="alert"
-            data-testid="auth-error"
-            className="mb-4 p-3 bg-[#450a0a] border border-[#dc2626] text-[#fecaca] text-xs rounded flex items-start gap-2.5"
-          >
-            <AlertTriangle className="w-4 h-4 text-[#f87171] shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="space-y-0.5">
-              <span className="font-bold block uppercase tracking-wider">Authentication Rejected</span>
-              <span className="text-xs block text-[#fecaca]">{authError}</span>
-            </div>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Credential Form */}
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
             <label
               htmlFor="operator-token-input"
-              className="block text-xs font-semibold text-[#cbd5e1] uppercase mb-1.5 flex items-center gap-1.5"
+              className="block text-xs font-semibold text-[#cbd5e1] mb-2"
             >
-              <KeyRound className="w-3.5 h-3.5 text-[#38bdf8]" aria-hidden="true" />
-              <span>Operator Credential / Token</span>
+              Operator credential
             </label>
-            <div className="flex items-stretch gap-1.5">
+            <div className="relative w-full">
               <input
                 id="operator-token-input"
                 data-testid="token-input"
                 type={showToken ? 'text' : 'password'}
-                autoComplete="current-password"
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
                 value={tokenInput}
-                disabled={isLockedOut}
+                disabled={isLockedOut || isAuthenticating}
                 onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="Enter operator token or password"
-                className="flex-1 min-h-[44px] bg-[#0b0f19] border border-[#475569] rounded text-[#f8fafc] px-3 py-2 text-xs font-mono"
+                aria-invalid={Boolean(authError || isLockedOut)}
+                aria-describedby={
+                  isLockedOut || authError ? 'login-inline-alert' : undefined
+                }
+                className="w-full min-h-[44px] bg-[#0b0f19] border border-[#475569] rounded text-[#f8fafc] pl-3 pr-12 py-2.5 text-sm font-mono focus:border-[#38bdf8]"
               />
               <button
                 type="button"
                 data-testid="toggle-token-visibility"
                 onClick={toggleReveal}
-                onMouseDown={revealTemporarily}
-                onMouseUp={hideToken}
-                aria-label={showToken ? 'Hide token' : 'Show token for 10 seconds'}
-                title="Click or hold to reveal (auto-hides in 10s)"
-                className="min-h-[44px] min-w-[44px] px-3 bg-[#1e293b] hover:bg-[#334155] text-[#cbd5e1] border border-[#475569] rounded flex items-center justify-center"
+                disabled={isLockedOut}
+                aria-label={showToken ? 'Hide token' : 'Show token'}
+                className="absolute right-0 inset-y-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#cbd5e1] hover:text-[#f8fafc] disabled:opacity-50 rounded-r"
               >
                 {showToken ? (
                   <EyeOff className="w-4 h-4 text-[#38bdf8]" aria-hidden="true" />
@@ -140,27 +208,95 @@ export default function LoginTerminal({
             </div>
           </div>
 
+          {/* Inline Validation / Server / Rate-Limit Alert */}
+          {(isLockedOut || authError) && (
+            <div
+              id="login-inline-alert"
+              role="alert"
+              data-testid={isLockedOut ? 'login-lockout-banner' : 'auth-error'}
+              className="p-3 bg-[#450a0a] border border-[#dc2626] text-[#fecaca] text-xs rounded flex items-start gap-2.5"
+            >
+              <AlertTriangle
+                className="w-4 h-4 text-[#f87171] shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-bold">
+                  {isLockedOut ? 'Rate limit lockout' : 'Authentication rejected'}
+                </p>
+                <p className="text-xs leading-4">
+                  {isLockedOut
+                    ? `Too many failed authentication attempts. Retry allowed in ${lockoutSeconds}s.`
+                    : authError}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Submit Action */}
           <button
             data-testid="auth-submit"
             type="submit"
-            disabled={isAuthenticating || isLockedOut || !tokenInput.trim()}
-            className={`w-full min-h-[44px] py-2.5 rounded font-semibold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
-              isAuthenticating || isLockedOut || !tokenInput.trim()
-                ? 'bg-[#1e293b] text-[#94a3b8] border border-[#475569] cursor-not-allowed'
-                : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#3b82f6]'
+            disabled={isSubmitDisabled}
+            className={`w-full min-h-[44px] px-4 py-2.5 rounded font-semibold text-xs uppercase tracking-wider flex items-center justify-center gap-2 border ${
+              isSubmitDisabled
+                ? 'bg-[#1e293b] text-[#94a3b8] border-[#334155] cursor-not-allowed'
+                : 'bg-[#0369a1] hover:bg-[#0284c7] text-white border-[#38bdf8] cursor-pointer'
             }`}
           >
-            <Lock className="w-4 h-4" aria-hidden="true" />
+            {isAuthenticating ? (
+              <Loader2
+                className="w-4 h-4 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <Lock className="w-4 h-4" aria-hidden="true" />
+            )}
             <span>
               {isLockedOut
-                ? `LOCKED (${lockoutSeconds}S)`
+                ? `Locked (${lockoutSeconds}s)`
                 : isAuthenticating
-                ? 'VERIFYING CREDENTIALS...'
-                : 'SIGN IN TO DISPATCH CONSOLE'}
+                ? 'Authenticating...'
+                : 'Sign in to dispatch console'}
             </span>
           </button>
         </form>
-      </div>
+
+        {/* Honest Gateway Status Footer */}
+        <footer
+          data-testid="login-gateway-footer"
+          className="pt-3 border-t border-[#334155] flex items-center justify-between gap-2 text-[11px] font-mono text-[#94a3b8]"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full inline-block shrink-0 ${
+                gatewayStatus === 'reachable'
+                  ? 'bg-[#34d399]'
+                  : gatewayStatus === 'checking'
+                  ? 'bg-[#fbbf24]'
+                  : 'bg-[#ef4444]'
+              }`}
+            />
+            <span
+              className={
+                gatewayStatus === 'reachable'
+                  ? 'text-[#34d399]'
+                  : gatewayStatus === 'checking'
+                  ? 'text-[#cbd5e1]'
+                  : 'text-[#fca5a5]'
+              }
+            >
+              {gatewayStatus === 'reachable'
+                ? 'Gateway reachable'
+                : gatewayStatus === 'checking'
+                ? 'Checking gateway...'
+                : 'Gateway unreachable'}
+            </span>
+          </span>
+          <span className="shrink-0">v{appVersion}</span>
+        </footer>
+      </main>
     </div>
   );
 }

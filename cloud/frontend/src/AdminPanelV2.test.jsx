@@ -32,32 +32,79 @@ describe('Nexus-Support Admin Panel V2 Upgrade Suite', () => {
     vi.useRealTimers();
   });
 
-  it('LoginTerminal reveals password temporarily for 10s and enforces 429 lockout banner', () => {
+  it('LoginTerminal supports accessible submit, reveal toggle (10s auto-hide), loading, error, lockout, gateway status, and sunlight toggle', () => {
     vi.useFakeTimers();
+    const onAuth = vi.fn();
     const { rerender } = render(
       <LoginTerminal
-        onAuthenticate={vi.fn()}
+        onAuthenticate={onAuth}
         authError=""
         isAuthenticating={false}
         lockoutSeconds={0}
+        gatewayStatus="unreachable"
       />
     );
 
     const input = screen.getByTestId('token-input');
     const toggle = screen.getByTestId('toggle-token-visibility');
-    expect(input.type).toBe('password');
+    const submit = screen.getByTestId('auth-submit');
 
+    expect(input).toHaveAttribute('autocomplete', 'off');
+    expect(input).toHaveAttribute('spellcheck', 'false');
+    expect(input.type).toBe('password');
+    expect(submit).toBeDisabled();
+    expect(screen.getByTestId('login-gateway-footer')).toHaveTextContent('Gateway unreachable');
+
+    expect(toggle).toHaveAttribute('aria-label', 'Show token');
     fireEvent.click(toggle);
     expect(input.type).toBe('text');
+    expect(toggle).toHaveAttribute('aria-label', 'Hide token');
 
     act(() => {
       vi.advanceTimersByTime(10000);
     });
     expect(input.type).toBe('password');
+    expect(toggle).toHaveAttribute('aria-label', 'Show token');
 
+    fireEvent.change(input, { target: { value: '  sec-token-99  ' } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(onAuth).toHaveBeenCalledWith('sec-token-99');
+
+    // Sunlight toggle works standalone
+    fireEvent.click(screen.getByTestId('login-sunlight-toggle'));
+    expect(screen.getByTestId('login-screen').className).toContain('theme-sunlight');
+
+    // Loading state
     rerender(
       <LoginTerminal
-        onAuthenticate={vi.fn()}
+        onAuthenticate={onAuth}
+        authError=""
+        isAuthenticating={true}
+        lockoutSeconds={0}
+        gatewayStatus="reachable"
+      />
+    );
+    expect(screen.getByTestId('auth-submit')).toBeDisabled();
+    expect(screen.getByTestId('auth-submit')).toHaveTextContent('Authenticating...');
+    expect(screen.getByTestId('login-gateway-footer')).toHaveTextContent('Gateway reachable');
+
+    // Inline error state
+    rerender(
+      <LoginTerminal
+        onAuthenticate={onAuth}
+        authError="Invalid operator credentials"
+        isAuthenticating={false}
+        lockoutSeconds={0}
+      />
+    );
+    expect(screen.getByTestId('auth-error')).toHaveTextContent('Authentication rejected');
+    expect(screen.getByTestId('auth-error')).toHaveTextContent('Invalid operator credentials');
+
+    // Lockout state
+    rerender(
+      <LoginTerminal
+        onAuthenticate={onAuth}
         authError="Too many attempts"
         isAuthenticating={false}
         lockoutSeconds={42}

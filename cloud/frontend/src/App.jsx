@@ -265,7 +265,7 @@ export default function App() {
       try {
         const ticket = await requestWsTicket(token);
         if (cancelled) return;
-        const wsUrl = `${getWsBaseUrl()}/ws?ticket=${encodeURIComponent(ticket)}`;
+        const wsUrl = `${getWsBaseUrl()}/ws/events?ticket=${encodeURIComponent(ticket)}`;
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
@@ -490,6 +490,8 @@ export default function App() {
           authError={authError}
           isAuthenticating={isAuthenticating}
           lockoutSeconds={lockoutSeconds}
+          sunlightMode={sunlightMode}
+          onToggleSunlightMode={() => setSunlightMode((s) => !s)}
         />
       </div>
     );

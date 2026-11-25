@@ -51,19 +51,17 @@ export default function TopHUD({
 
   return (
     <>
-      <header className="bg-[#111827] border-b border-[#334155] flex justify-between items-center w-full px-3 min-h-[52px] py-1 z-50 shrink-0">
+      <header className="bg-[#111827] border-b border-[#334155] flex flex-wrap justify-between items-center gap-2 w-full px-3 min-h-[52px] py-1.5 z-50 shrink-0">
         {/* Brand Anchor */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-[#f87171]" aria-hidden="true" />
-            <span className="font-bold tracking-tight text-[#f8fafc] text-sm md:text-base uppercase font-sans">
-              MESHLINK COMMAND // INCIDENT DISPATCH
-            </span>
-          </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <ShieldAlert className="w-5 h-5 text-[#f87171] shrink-0" aria-hidden="true" />
+          <span className="font-bold tracking-tight text-[#f8fafc] text-xs sm:text-sm md:text-base uppercase font-sans truncate">
+            MESHLINK COMMAND // INCIDENT DISPATCH
+          </span>
         </div>
 
         {/* Tactical Telemetry & Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <div className="hidden lg:flex items-center gap-2 text-[#cbd5e1] font-sans text-xs bg-[#1e293b] px-2.5 py-1.5 rounded border border-[#475569]">
             <span className="flex items-center gap-1.5 text-[#34d399] font-semibold">
               <Activity className="w-3.5 h-3.5" aria-hidden="true" />
