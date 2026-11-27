@@ -73,6 +73,42 @@ class IncidentResponse(BaseModel):
     created_at: int
     updated_at: int
     resolved_at: Optional[int] = None
+    hop_count: Optional[int] = 0
+    sender_id: Optional[str] = None
+    signature_status: Optional[str] = None
+    suspected_flood: bool = False
+    delivery_status: Optional[str] = None
+    ack_status: Optional[str] = None
+
+
+def _enrich_incidents_with_sos(db: Session, incidents: List[IncidentModel]) -> List[dict]:
+    if not incidents:
+        return []
+    ids = [i.id for i in incidents]
+    sos_map = {
+        s.uuid: s
+        for s in db.query(SosPacketModel).filter(SosPacketModel.uuid.in_(ids)).all()
+    }
+    enriched = []
+    for inc in incidents:
+        row = {c.name: getattr(inc, c.name) for c in inc.__table__.columns}
+        sos = sos_map.get(inc.id)
+        if sos:
+            row["hop_count"] = sos.hopCount or 0
+            row["sender_id"] = sos.senderId
+            row["signature_status"] = sos.signature_status or "UNVERIFIED"
+            row["suspected_flood"] = bool(sos.suspected_flood)
+            row["ack_status"] = sos.ack_status
+            row["delivery_status"] = sos.ack_status or "RECEIVED_BY_COMMAND"
+        else:
+            row["hop_count"] = 0
+            row["sender_id"] = inc.reporter_contact
+            row["signature_status"] = None
+            row["suspected_flood"] = False
+            row["ack_status"] = None
+            row["delivery_status"] = None
+        enriched.append(row)
+    return enriched
 
 
 class IncidentDetailResponse(IncidentResponse):
@@ -133,7 +169,7 @@ def list_incidents_endpoint(
         query = query.filter(IncidentModel.severity >= min_severity)
 
     incidents = query.order_by(IncidentModel.created_at.desc()).offset(offset).limit(limit).all()
-    return incidents
+    return _enrich_incidents_with_sos(db, incidents)
 
 
 @router.get("/{incident_id}", response_model=IncidentDetailResponse)
@@ -167,7 +203,7 @@ def get_incident_endpoint(
         .all()
     )
 
-    data = {c.name: getattr(inc, c.name) for c in inc.__table__.columns}
+    data = _enrich_incidents_with_sos(db, [inc])[0]
     data["links"] = [
         {
             "id": l.id,
@@ -220,7 +256,7 @@ def transition_incident_endpoint(
                 detail=f"Permission '{Permission.INCIDENT_TRIAGE.value}' required to transition incident status",
             )
 
-    return incident_service.transition_incident(
+    updated = incident_service.transition_incident(
         db=db,
         incident_id=incident_id,
         new_status=target_status,
@@ -228,6 +264,7 @@ def transition_incident_endpoint(
         notes=req.notes,
         organization_id=actor.organization_id,
     )
+    return _enrich_incidents_with_sos(db, [updated])[0]
 
 
 @router.post("/{incident_id}/links")
@@ -334,8 +371,12 @@ def bulk_acknowledge_incidents(
                 )
             )
 
-        if sos and sos.status in ("PENDING", "ACTIVE", "SENT", "RELAYED"):
-            sos.status = "ACKNOWLEDGED"
+        if sos:
+            if sos.status in ("PENDING", "ACTIVE", "SENT", "RELAYED"):
+                sos.status = "ACKNOWLEDGED"
+            sos.ack_status = "ACKNOWLEDGED"
+            sos.acknowledged_by = actor.actor_id
+            sos.acknowledged_at = now
 
         if inc or sos:
             acknowledged_ids.append(inc_id)

@@ -5,6 +5,7 @@ import logging
 import os
 import secrets
 import time
+import uuid as uuid_lib
 from typing import Dict, List, Optional, Set
 from urllib.parse import urlparse
 
@@ -168,20 +169,29 @@ async def rate_limit_middleware(request: Request, call_next):
     client_ip = request.client.host if request.client else "unknown"
     now = time.time()
 
-    # Clean old entries
     history = _ip_request_history.setdefault(client_ip, [])
     cutoff = now - RATE_LIMIT_WINDOW_SEC
-    _ip_request_history[client_ip] = [t for t in history if t > cutoff]
-
-    if len(_ip_request_history[client_ip]) >= RATE_LIMIT_REQUESTS:
-        logger.warning("Rate limit exceeded for client %s", client_ip)
-        return Response(
-            content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
-            status_code=429,
-            media_type="application/json"
-        )
-
-    _ip_request_history[client_ip].append(now)
+    if _ip_lock:
+        async with _ip_lock:
+            _ip_request_history[client_ip] = [t for t in history if t > cutoff]
+            if len(_ip_request_history[client_ip]) >= RATE_LIMIT_REQUESTS:
+                logger.warning("Rate limit exceeded for client %s", client_ip)
+                return Response(
+                    content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
+                    status_code=429,
+                    media_type="application/json"
+                )
+            _ip_request_history[client_ip].append(now)
+    else:
+        _ip_request_history[client_ip] = [t for t in history if t > cutoff]
+        if len(_ip_request_history[client_ip]) >= RATE_LIMIT_REQUESTS:
+            logger.warning("Rate limit exceeded for client %s", client_ip)
+            return Response(
+                content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
+                status_code=429,
+                media_type="application/json"
+            )
+        _ip_request_history[client_ip].append(now)
     response = await call_next(request)
     return response
 
@@ -194,7 +204,29 @@ from app.models.incident import IncidentModel
 from app.models.assignment import AssignmentModel
 from app.models.responder import ResponderModel
 from app.models.location_event import LocationEventModel
+from app.models.incident_event import IncidentEventModel
+from app.models.outbox_event import OutboxEventModel
+from app.models.stream_event import StreamEventModel
 from app.models.tactical_admin import CustomRoleModel, TacticalSectorModel
+from app.services.alert_manager import alert_manager
+
+def _ensure_sos_schema_columns(target_engine):
+    if not str(target_engine.url).startswith("sqlite"):
+        return
+    from sqlalchemy import text
+    expected = {
+        "signature_status": "TEXT NOT NULL DEFAULT 'UNVERIFIED'",
+        "suspected_flood": "INTEGER NOT NULL DEFAULT 0",
+        "relay_count": "INTEGER NOT NULL DEFAULT 1",
+        "ack_status": "TEXT",
+        "acknowledged_by": "TEXT",
+        "acknowledged_at": "INTEGER",
+    }
+    with target_engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(sos_packets)")).fetchall()}
+        for col_name, col_def in expected.items():
+            if col_name not in cols:
+                conn.execute(text(f"ALTER TABLE sos_packets ADD COLUMN {col_name} {col_def}"))
 
 def _get_target_engine(target: Optional[str] = None):
     if DATABASE_URL.startswith("postgresql"):
@@ -209,6 +241,7 @@ def _get_target_engine(target: Optional[str] = None):
 def init_db(db_path: Optional[str] = None):
     target_engine = _get_target_engine(db_path)
     Base.metadata.create_all(bind=target_engine)
+    _ensure_sos_schema_columns(target_engine)
     from sqlalchemy.orm import sessionmaker
     Session = sessionmaker(bind=target_engine)
     with Session() as s:
@@ -261,6 +294,8 @@ class SosPacket(BaseModel):
     timestamp: int
     status: str = Field(..., min_length=1, max_length=32)
     hopCount: Optional[int] = Field(0, ge=0, le=255)
+    signature: Optional[str] = Field(None, max_length=512)
+    publicKey: Optional[str] = Field(None, max_length=1024)
 
 class NodeStatus(BaseModel):
     deviceId: str = Field(..., min_length=1, max_length=128)
@@ -373,33 +408,8 @@ def verify_operator_read(
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid operator token")
 
-# ── WebSocket Single-Use Ticket Store & Connection Manager ───────────────────
-
-class AlertConnectionManager:
-    def __init__(self):
-        self.active_connections: Set[WebSocket] = set()
-        self._lock = asyncio.Lock()
-
-    async def connect(self, websocket: WebSocket):
-        async with self._lock:
-            self.active_connections.add(websocket)
-
-    async def disconnect(self, websocket: WebSocket):
-        async with self._lock:
-            self.active_connections.discard(websocket)
-
-    async def broadcast_sos(self, packet: dict):
-        dead_connections = []
-        async with self._lock:
-            for connection in self.active_connections:
-                try:
-                    await connection.send_text(json.dumps({"type": "sos_alert", "packet": packet}))
-                except Exception:
-                    dead_connections.append(connection)
-            for dead in dead_connections:
-                self.active_connections.discard(dead)
-
-alert_manager = AlertConnectionManager()
+# ── Unified WebSocket Connection Manager (shared with outbox_publisher) ──────
+# Uses app.services.alert_manager.alert_manager imported above.
 
 # ── Health & Diagnostic Endpoints ────────────────────────────────────────────
 _cached_migration_head = None
@@ -613,12 +623,47 @@ async def sync_sos(
     caller_org = x_organization_id or organization_id or "org-default"
     dev_id = x_device_id or device_id or "unspecified"
 
+    now = int(time.time())
     with get_db() as db:
+        from app.core.device_auth import verify_sos_packet_signature
+
         count = 0
         receipts = []
+        broadcast_payloads = []
+        flood_window_start = now - 60
+        batch_unflushed_by_sender = {}
+
         try:
             for p in packets:
                 has_fix = bool(p.gpsFixAvailable if p.gpsFixAvailable is not None else (p.latitude is not None and p.longitude is not None))
+                p_status = p.status.upper().strip()
+                p_hop = p.hopCount or 0
+
+                # Non-destructive flood tagging (>10 SOS from same sender within 60s)
+                recent_db_count = (
+                    db.query(SosPacketModel)
+                    .filter(
+                        SosPacketModel.senderId == p.senderId,
+                        SosPacketModel.timestamp >= flood_window_start,
+                        SosPacketModel.uuid != p.uuid,
+                    )
+                    .count()
+                )
+                prior_unflushed = batch_unflushed_by_sender.get(p.senderId, 0)
+                is_flood = (recent_db_count + prior_unflushed) >= 10
+                batch_unflushed_by_sender[p.senderId] = prior_unflushed + 1
+
+                sig_status = verify_sos_packet_signature(
+                    sender_id=p.senderId,
+                    packet_uuid=p.uuid,
+                    timestamp=p.timestamp,
+                    emergency_type=p.emergencyType,
+                    severity=p.severity,
+                    signature=p.signature,
+                    public_key_str=p.publicKey,
+                    db=db,
+                )
+
                 sos_entry = db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
                 if not sos_entry:
                     sos_entry = SosPacketModel(
@@ -632,27 +677,45 @@ async def sync_sos(
                         gpsFixAvailable=has_fix,
                         message=p.message,
                         timestamp=p.timestamp,
-                        status=p.status,
-                        hopCount=p.hopCount or 0,
+                        status=p_status,
+                        hopCount=p_hop,
+                        signature_status=sig_status,
+                        suspected_flood=is_flood,
+                        relay_count=1,
                     )
                     db.add(sos_entry)
                 else:
-                    sos_entry.senderId = p.senderId
-                    sos_entry.senderName = p.senderName
-                    sos_entry.emergencyType = p.emergencyType
-                    sos_entry.severity = p.severity
-                    sos_entry.latitude = p.latitude
-                    sos_entry.longitude = p.longitude
-                    sos_entry.gpsFixAvailable = has_fix
-                    sos_entry.message = p.message
-                    sos_entry.timestamp = p.timestamp
-                    sos_entry.status = p.status
-                    sos_entry.hopCount = p.hopCount or 0
+                    sos_entry.relay_count = (sos_entry.relay_count or 1) + 1
+                    existing_hop = sos_entry.hopCount if sos_entry.hopCount is not None else p_hop
+                    sos_entry.hopCount = min(existing_hop, p_hop)
+                    sos_entry.suspected_flood = bool(sos_entry.suspected_flood or is_flood)
+                    if sig_status == "INVALID" or (sos_entry.signature_status != "VERIFIED" and sig_status == "VERIFIED"):
+                        sos_entry.signature_status = sig_status
 
-                # Also mirror into IncidentModel so it appears in v1 incidents API
+                    if p_status == "CANCELLED":
+                        sos_entry.status = "CANCELLED"
+                        sos_entry.timestamp = max(sos_entry.timestamp, p.timestamp)
+                    elif sos_entry.status != "CANCELLED" and p.timestamp >= sos_entry.timestamp:
+                        sos_entry.senderId = p.senderId
+                        sos_entry.senderName = p.senderName
+                        sos_entry.emergencyType = p.emergencyType
+                        sos_entry.severity = p.severity
+                        sos_entry.message = p.message
+                        sos_entry.timestamp = p.timestamp
+                        sos_entry.status = p_status
+
+                    if has_fix and (not sos_entry.gpsFixAvailable or p.timestamp >= sos_entry.timestamp):
+                        sos_entry.latitude = p.latitude
+                        sos_entry.longitude = p.longitude
+                        sos_entry.gpsFixAvailable = True
+
+                # Mirror into IncidentModel + emit StreamEventModel for WS replay
                 prio = max(1, min(5, (p.severity + 1) // 2)) if p.severity else 3
                 inc = db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
+                stream_seq_val = None
+                has_coords = p.latitude is not None and p.longitude is not None and (p.latitude != 0.0 or p.longitude != 0.0)
                 if not inc:
+                    init_inc_status = "CANCELLED" if p_status == "CANCELLED" else ("REPORTED" if p_status in ["PENDING", "ACTIVE", "SENT", "RELAYED"] else p_status)
                     inc = IncidentModel(
                         id=p.uuid,
                         title=f"SOS: {p.emergencyType} from {p.senderName}",
@@ -660,28 +723,119 @@ async def sync_sos(
                         category=p.emergencyType.upper(),
                         priority=prio,
                         severity=p.severity,
-                        status="REPORTED" if p.status in ["PENDING", "ACTIVE"] else p.status,
+                        status=init_inc_status,
                         organization_id=caller_org,
                         source="MESH_SOS",
                         reporter_name=p.senderName,
                         reporter_contact=p.senderId,
-                        latitude=p.latitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
-                        longitude=p.longitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
+                        latitude=p.latitude if has_coords else None,
+                        longitude=p.longitude if has_coords else None,
                         version=1,
                         created_at=p.timestamp,
-                        updated_at=int(time.time()),
+                        updated_at=now,
                     )
                     db.add(inc)
+                    db.add(
+                        IncidentEventModel(
+                            incident_id=p.uuid,
+                            event_type="SOS_INGESTED",
+                            from_status=None,
+                            to_status=init_inc_status,
+                            actor_id=p.senderId,
+                            reason="CANCELLED by sender" if p_status == "CANCELLED" else f"Mesh SOS ingested ({p_hop} hops)",
+                            payload={"hop_count": p_hop, "signature_status": sos_entry.signature_status, "suspected_flood": sos_entry.suspected_flood},
+                            created_at=now,
+                        )
+                    )
+                    se = StreamEventModel(
+                        event_id=f"sos_{uuid_lib.uuid4().hex[:16]}",
+                        aggregate_type="INCIDENT",
+                        aggregate_id=p.uuid,
+                        aggregate_version=1,
+                        event_type="sos.cancelled" if p_status == "CANCELLED" else "sos.received",
+                        payload={
+                            "uuid": p.uuid,
+                            "senderId": p.senderId,
+                            "senderName": p.senderName,
+                            "emergencyType": p.emergencyType,
+                            "severity": p.severity,
+                            "status": init_inc_status,
+                            "hopCount": sos_entry.hopCount,
+                            "signature_status": sos_entry.signature_status,
+                            "suspected_flood": sos_entry.suspected_flood,
+                        },
+                        occurred_at=p.timestamp,
+                        published_at=now,
+                        actor_id=p.senderId,
+                    )
+                    db.add(se)
+                    db.flush()
+                    batch_unflushed_by_sender.clear()
+                    stream_seq_val = se.stream_seq
                 else:
-                    inc.updated_at = int(time.time())
-                    inc.severity = p.severity
-                    if p.latitude and (p.latitude != 0.0 or p.longitude != 0.0):
-                        inc.latitude = p.latitude
-                        inc.longitude = p.longitude
+                    inc.updated_at = now
+                    if p_status == "CANCELLED" and inc.status != "CANCELLED":
+                        prev_inc_status = inc.status
+                        inc.status = "CANCELLED"
+                        inc.version = (inc.version or 1) + 1
+                        cancel_note = "CANCELLED by sender"
+                        inc.description = f"{inc.description}\n[{cancel_note}]" if inc.description and cancel_note not in inc.description else (inc.description or cancel_note)
+                        db.add(
+                            IncidentEventModel(
+                                incident_id=inc.id,
+                                event_type="STATUS_CHANGED",
+                                from_status=prev_inc_status,
+                                to_status="CANCELLED",
+                                actor_id=p.senderId,
+                                reason="CANCELLED by sender",
+                                payload={"reason": "CANCELLED by sender", "source": "sender_cancel"},
+                                created_at=now,
+                            )
+                        )
+                        se = StreamEventModel(
+                            event_id=f"sos_cancel_{uuid_lib.uuid4().hex[:16]}",
+                            aggregate_type="INCIDENT",
+                            aggregate_id=inc.id,
+                            aggregate_version=inc.version,
+                            event_type="sos.cancelled",
+                            payload={"uuid": inc.id, "status": "CANCELLED", "reason": "CANCELLED by sender", "senderId": p.senderId},
+                            occurred_at=p.timestamp,
+                            published_at=now,
+                            actor_id=p.senderId,
+                        )
+                        db.add(se)
+                        db.flush()
+                        batch_unflushed_by_sender.clear()
+                        stream_seq_val = se.stream_seq
+                    else:
+                        inc.severity = max(inc.severity or 0, p.severity)
+                        if has_coords and (inc.latitude is None or p.timestamp >= sos_entry.timestamp):
+                            inc.latitude = p.latitude
+                            inc.longitude = p.longitude
+
+                pkt_dict = p.model_dump()
+                pkt_dict.update({
+                    "status": sos_entry.status,
+                    "incident_status": inc.status,
+                    "hopCount": sos_entry.hopCount,
+                    "signature_status": sos_entry.signature_status,
+                    "suspected_flood": sos_entry.suspected_flood,
+                    "relay_count": sos_entry.relay_count,
+                    "ack_status": sos_entry.ack_status,
+                    "stream_seq": stream_seq_val,
+                })
+                broadcast_payloads.append(pkt_dict)
 
                 count += 1
-                logger.info("DEMO FLOW: SOS ingested from sender %s (UUID: %s, type: %s, severity: %s)", p.senderId, p.uuid, p.emergencyType, p.severity)
-                receipts.append({"uuid": p.uuid, "status": "ACKNOWLEDGED", "synced": True})
+                logger.info("SOS ingested from %s (UUID: %s, type: %s, sev: %s, sig: %s, flood: %s)", p.senderId, p.uuid, p.emergencyType, p.severity, sos_entry.signature_status, sos_entry.suspected_flood)
+                receipts.append({
+                    "uuid": p.uuid,
+                    "status": "RECEIVED_BY_COMMAND",
+                    "synced": True,
+                    "signature_status": sos_entry.signature_status,
+                    "suspected_flood": sos_entry.suspected_flood,
+                    "ack_status": sos_entry.ack_status,
+                })
 
             # Process any assignment status updates or ACKs piggybacked on sync
             raw_updates = x_assignment_updates or assignment_updates or x_ack_assignment_ids or ack_assignment_ids
@@ -771,21 +925,47 @@ async def sync_sos(
                 if downlink_list:
                     logger.info("DEMO FLOW: Downlink delivered to device %s: %s active assignment(s)", dev_id, len(downlink_list))
 
+            sos_acks_list = []
+            if relevant_ids:
+                acked_rows = (
+                    db.query(SosPacketModel)
+                    .filter(
+                        SosPacketModel.senderId.in_(relevant_ids),
+                        SosPacketModel.ack_status.isnot(None),
+                    )
+                    .order_by(SosPacketModel.acknowledged_at.desc())
+                    .limit(50)
+                    .all()
+                )
+                for row in acked_rows:
+                    sos_acks_list.append({
+                        "uuid": row.uuid,
+                        "sender_id": row.senderId,
+                        "ack_status": row.ack_status,
+                        "acknowledged_by": row.acknowledged_by,
+                        "acknowledged_at": row.acknowledged_at,
+                    })
+
             db.commit()
         except Exception as e:
             db.rollback()
             logger.error("Failed to sync SOS packets: %s", str(e))
             raise HTTPException(status_code=500, detail="Database insertion error")
 
-    # Broadcast to authenticated WebSocket dashboard clients in real-time
+    # Broadcast enriched packets to authenticated WebSocket dashboard clients in real-time
     ws_subscribers = len(alert_manager.active_connections)
-    for p in packets:
-        await alert_manager.broadcast_sos(p.model_dump())
-        # Resilient fallback: If no active WebSocket connections or high-priority, trigger push fallback
-        if ws_subscribers == 0 or (p.severity and p.severity >= 4):
-            await push_fallback_service.dispatch_push_fallback(p.model_dump())
+    for pkt_payload in broadcast_payloads:
+        await alert_manager.broadcast_sos(pkt_payload)
+        if ws_subscribers == 0 or (pkt_payload.get("severity") and pkt_payload["severity"] >= 4):
+            await push_fallback_service.dispatch_push_fallback(pkt_payload)
 
-    return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list}
+    return {
+        "status": "success",
+        "synced_count": count,
+        "receipts": receipts,
+        "downlinks": downlink_list,
+        "sos_acks": sos_acks_list,
+    }
 
 class AssignmentAckRequest(BaseModel):
     assignment_id: Optional[str] = None
@@ -1023,6 +1203,12 @@ def get_sos(
                 "timestamp": r.timestamp,
                 "status": r.status,
                 "hopCount": r.hopCount or 0,
+                "signature_status": r.signature_status or "UNVERIFIED",
+                "suspected_flood": bool(r.suspected_flood),
+                "relay_count": r.relay_count or 1,
+                "ack_status": r.ack_status,
+                "acknowledged_by": r.acknowledged_by,
+                "acknowledged_at": r.acknowledged_at,
             }
             for r in rows
         ]

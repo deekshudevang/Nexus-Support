@@ -75,7 +75,7 @@ def test_complete_demo_operational_flow_e2e(client, db):
     assert sos_body["synced_count"] == 1
     assert len(sos_body["receipts"]) == 1
     assert sos_body["receipts"][0]["uuid"] == sos_uuid
-    assert sos_body["receipts"][0]["status"] == "ACKNOWLEDGED"
+    assert sos_body["receipts"][0]["status"] == "RECEIVED_BY_COMMAND"
 
     # ── STEP 2: Verify Auto-Created Incident in Database ───────────────────
     db.expire_all()

@@ -449,7 +449,7 @@ def test_sync_sos_nullable_gps_and_receipts(client):
     assert "receipts" in data
     assert len(data["receipts"]) == 1
     assert data["receipts"][0]["uuid"] == "sos-no-gps-001"
-    assert data["receipts"][0]["status"] == "ACKNOWLEDGED"
+    assert data["receipts"][0]["status"] == "RECEIVED_BY_COMMAND"
 
     # Query as operator to verify record was stored truthfully
     get_res = client.get("/api/sos", headers=op_headers)

@@ -296,7 +296,7 @@ def test_terminal_receipt_states_guarantee(client, db, valid_gw_headers):
     assert resp.status_code == 200
     receipts = resp.json().get("receipts", [])
     assert len(receipts) == 1
-    assert receipts[0]["status"] == "ACKNOWLEDGED"
+    assert receipts[0]["status"] == "RECEIVED_BY_COMMAND"
 
     row = db.query(SosPacketModel).filter_by(uuid=sos_id).first()
     assert row is not None

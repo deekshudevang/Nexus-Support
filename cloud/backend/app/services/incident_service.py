@@ -224,6 +224,18 @@ def transition_incident(
     if target_status in ("RESOLVED", "CLOSED") and not incident.resolved_at:
         incident.resolved_at = now
 
+    # Propagate dispatcher acknowledgement / status back to mirrored SosPacketModel
+    from app.models.sos import SosPacketModel
+    sos_pkt = db.query(SosPacketModel).filter(SosPacketModel.uuid == incident.id).first()
+    if sos_pkt:
+        if target_status == "CANCELLED":
+            sos_pkt.status = "CANCELLED"
+            sos_pkt.ack_status = "CANCELLED"
+        else:
+            sos_pkt.ack_status = "ACKNOWLEDGED" if target_status == "TRIAGED" else target_status
+        sos_pkt.acknowledged_by = actor_id
+        sos_pkt.acknowledged_at = now
+
     # Timeline event
     db.add(
         IncidentEventModel(

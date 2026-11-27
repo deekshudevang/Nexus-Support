@@ -103,7 +103,7 @@ def test_flow_a_sos_ingestion_persistence_and_receipt(test_client, gw_headers, l
     assert data["status"] == "success"
     assert data["synced_count"] == 1
     assert data["receipts"][0]["uuid"] == sos_uuid
-    assert data["receipts"][0]["status"] == "ACKNOWLEDGED"
+    assert data["receipts"][0]["status"] == "RECEIVED_BY_COMMAND"
     assert "downlinks" in data
 
     # Query via operator API

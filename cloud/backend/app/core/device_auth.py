@@ -114,6 +114,46 @@ def verify_device_signature(
     return device
 
 
+def verify_sos_packet_signature(
+    sender_id: str,
+    packet_uuid: str,
+    timestamp: int,
+    emergency_type: str,
+    severity: int,
+    signature: Optional[str],
+    public_key_str: Optional[str],
+    db: Session,
+) -> str:
+    """Verify an SOS packet ECDSA P-256 signature non-destructively (VERIFIED | UNVERIFIED | INVALID)."""
+    if not signature:
+        return "UNVERIFIED"
+
+    pem_or_b64 = public_key_str
+    if not pem_or_b64:
+        device = db.query(DeviceModel).filter(DeviceModel.device_id == sender_id).first()
+        if device:
+            pem_or_b64 = device.public_key_pem
+    if not pem_or_b64:
+        return "UNVERIFIED"
+
+    try:
+        key_text = pem_or_b64.strip()
+        if "BEGIN PUBLIC KEY" in key_text:
+            pub_key = serialization.load_pem_public_key(key_text.encode("utf-8"))
+        else:
+            rem = len(key_text) % 4
+            padded = key_text + ("=" * (4 - rem) if rem else "")
+            pub_key = serialization.load_der_public_key(base64.b64decode(padded))
+        if not isinstance(pub_key, ec.EllipticCurvePublicKey):
+            return "INVALID"
+        sig_der = decode_signature_bytes(signature)
+        canonical = f"{packet_uuid}|{sender_id}|{timestamp}|{emergency_type}|{severity}".encode("utf-8")
+        pub_key.verify(sig_der, canonical, ec.ECDSA(hashes.SHA256()))
+        return "VERIFIED"
+    except Exception:
+        return "INVALID"
+
+
 def sign_device_request(
     private_key: ec.EllipticCurvePrivateKey,
     method: str,
