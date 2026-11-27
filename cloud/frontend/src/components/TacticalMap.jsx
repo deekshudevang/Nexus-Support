@@ -514,12 +514,15 @@ export default function TacticalMap({
             {tileBadgeText}
           </span>
           {awaitingGpsIncidents.length > 0 && (
-            <span
+            <button
+              type="button"
               data-testid="awaiting-gps-badge"
-              className="px-2 py-0.5 bg-[#451a03] border border-[#d97706] rounded text-[11px] font-mono font-bold text-[#fde68a]"
+              onClick={() => setViewMode((m) => (m === 'LIST' ? 'MAP' : 'LIST'))}
+              className="min-h-[44px] px-2.5 py-1 bg-[#451a03] hover:bg-[#78350f] border border-[#d97706] rounded text-[11px] font-mono font-bold text-[#fde68a]"
+              title="Click to toggle unmapped incidents list"
             >
               {awaitingGpsIncidents.length} AWAITING GPS FIX
-            </span>
+            </button>
           )}
         </div>
 
@@ -654,7 +657,7 @@ export default function TacticalMap({
       {showLegend && (
         <div
           data-testid="map-legend"
-          className="absolute top-16 right-3 z-30 w-64 bg-[#111827] border border-[#475569] rounded-md p-3 shadow-2xl space-y-2 text-xs"
+          className="absolute top-16 right-3 z-[40] w-64 bg-[#111827] border border-[#475569] rounded-md p-3 shadow-2xl space-y-2 text-xs"
         >
           <div className="flex items-center justify-between border-b border-[#334155] pb-1.5">
             <span className="font-bold uppercase text-[#f8fafc]">Symbology Legend</span>
@@ -812,17 +815,30 @@ export default function TacticalMap({
           </div>
         </div>
       ) : (
-        <div className="flex-1 relative bg-[#090d16]">
+        <div
+          className={`flex-1 relative tactical-map-container ${
+            tileBadgeText === 'NO MAP TILES' ? 'tactical-radar-grid' : 'bg-[#090d16]'
+          }`}
+        >
           {tileBadgeText === 'NO MAP TILES' && (
             <div
               data-testid="no-tiles-warning"
               role="status"
-              className="absolute top-3 left-3 z-20 bg-[#450a0a] border border-[#dc2626] text-[#fecaca] text-xs px-3 py-2 rounded shadow flex items-center gap-2"
+              className="absolute top-3 left-3 z-[40] max-w-md bg-[#450a0a] border border-[#dc2626] text-[#fecaca] text-xs px-3 py-2 rounded shadow flex flex-wrap items-center justify-between gap-2"
             >
-              <AlertTriangle className="w-4 h-4 text-[#f87171] shrink-0" aria-hidden="true" />
-              <span>
-                NO MAP TILES: Offline mode active with no local tile server configured. Markers remain plotted on radar grid.
-              </span>
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-[#f87171] shrink-0" aria-hidden="true" />
+                <span>
+                  NO MAP TILES: Offline grid active. Markers remain plotted.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode('LIST')}
+                className="min-h-[44px] px-2.5 bg-[#7f1d1d] hover:bg-[#991b1b] text-[#ffffff] border border-[#fca5a5] rounded text-[11px] font-bold shrink-0"
+              >
+                View unmapped list
+              </button>
             </div>
           )}
           <MapContainer

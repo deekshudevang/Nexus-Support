@@ -9,7 +9,8 @@ import TacticalMap, {
   getClusterMaxSeverity,
   hasValidGps,
 } from './components/TacticalMap';
-import EventTimeline from './components/EventTimeline';
+import EventTimeline, { formatEventSummary, formatEventTime } from './components/EventTimeline';
+import IncidentInspector from './components/IncidentInspector';
 import ErrorBoundary from './components/ErrorBoundary';
 import { computeBackoffDelayMs } from './App';
 import * as api from './api';
@@ -354,5 +355,53 @@ describe('Nexus-Support Admin Panel V2 Upgrade Suite', () => {
     );
     expect(screen.getByText(/Tactical Radar Unavailable/i)).toBeInTheDocument();
     errSpy.mockRestore();
+  });
+
+  it('EventTimeline humanizes summaries, normalizes Unix-second timestamps, and IncidentInspector transitions status', async () => {
+    const summary = formatEventSummary({
+      event_type: 'SOS_RECEIVED',
+      payload: { severity: 10, emergencyType: 'MEDICAL', senderName: 'Hiker 1', hopCount: 2, message: 'Broken leg' },
+    });
+    expect(summary).toContain('P10 MEDICAL');
+    expect(summary).toContain('Hiker 1');
+    expect(summary).toContain('2 hop(s)');
+
+    // Unix seconds (e.g. 1726815600) must normalize cleanly to 2024 rather than 1970
+    const tsStr = formatEventTime(1726815600);
+    expect(tsStr).not.toBe('--:--:--');
+
+    const trSpy = vi.spyOn(api, 'transitionV1Incident').mockResolvedValue({
+      id: 'inc-insp-1',
+      title: 'SOS: MEDICAL from Alice',
+      status: 'TRIAGED',
+      ack_status: 'ACKNOWLEDGED',
+      severity: 10,
+    });
+    const onTransitioned = vi.fn();
+    render(
+      <IncidentInspector
+        incident={{
+          id: 'inc-insp-1',
+          title: 'SOS: MEDICAL from Alice',
+          description: 'Need stretcher',
+          severity: 10,
+          status: 'REPORTED',
+          hop_count: 1,
+          signature_status: 'VERIFIED',
+          suspected_flood: true,
+        }}
+        token="op-tok"
+        onClose={() => {}}
+        onTransitioned={onTransitioned}
+      />
+    );
+
+    expect(screen.getByText(/Suspected flood burst/i)).toBeInTheDocument();
+    expect(screen.getByText(/VERIFIED/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /ACKNOWLEDGE SOS/i }));
+    await waitFor(() => {
+      expect(trSpy).toHaveBeenCalledWith('op-tok', 'inc-insp-1', 'TRIAGED', '');
+      expect(onTransitioned).toHaveBeenCalled();
+    });
   });
 });

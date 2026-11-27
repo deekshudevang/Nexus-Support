@@ -52,7 +52,7 @@ export function playEmergencyAlert(severity = 8) {
     osc1.start(now);
     osc1.stop(now + (isCritical ? 0.6 : 0.35));
     return true;
-  } catch (err) {
+  } catch {
     return false;
   }
 }
@@ -75,7 +75,7 @@ export function sendBrowserNotification(title, body, severity) {
           tag: 'meshlink-alert',
           requireInteraction: severity >= 8,
         });
-      } catch (e) {
+      } catch {
         // Ignored if notifications fail
       }
     }

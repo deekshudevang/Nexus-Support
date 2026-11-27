@@ -179,7 +179,6 @@ export default function LoginTerminal({
                 id="operator-token-input"
                 data-testid="token-input"
                 type={showToken ? 'text' : 'password'}
-                autoFocus
                 autoComplete="off"
                 spellCheck={false}
                 value={tokenInput}

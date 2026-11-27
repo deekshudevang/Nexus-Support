@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import PaneSkeleton from './PaneSkeleton';
 
-const ROW_STRIDE = 132;
+const ROW_STRIDE = 148;
 const DEFAULT_VIEWPORT_HEIGHT = 660;
 const OVERSCAN_ROWS = 3;
 
@@ -145,19 +145,17 @@ export default function IncidentQueue({
     });
   }, [incidents, filterTab, searchQuery, sortBy]);
 
-  // Prune stale selections when incident list changes
-  useEffect(() => {
-    const validIds = new Set(incidents.map((inc, idx) => String(getStableId(inc, idx))));
-    setSelectedIds((prev) => {
-      let changed = false;
-      const next = new Set();
-      prev.forEach((id) => {
-        if (validIds.has(id)) next.add(id);
-        else changed = true;
-      });
-      return changed ? next : prev;
+  const validIdSet = useMemo(
+    () => new Set(incidents.map((inc, idx) => String(getStableId(inc, idx)))),
+    [incidents]
+  );
+  const prunedSelectedIds = useMemo(() => {
+    const next = new Set();
+    selectedIds.forEach((id) => {
+      if (validIdSet.has(id)) next.add(id);
     });
-  }, [incidents]);
+    return next;
+  }, [selectedIds, validIdSet]);
 
   // Assertive ARIA live announcement ONLY for new unacknowledged P10 critical SOS arrivals
   useEffect(() => {
@@ -246,23 +244,31 @@ export default function IncidentQueue({
     lastClickedIdxRef.current = null;
   };
 
-  const handleQueueKeyDown = (e) => {
-    const tag = e.target?.tagName?.toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
-      if (filteredIncidents.length > 0) {
-        e.preventDefault();
-        handleSelectAll();
+  const sectionRef = useRef(null);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return undefined;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        if (filteredIncidents.length > 0) {
+          e.preventDefault();
+          handleSelectAll();
+        }
       }
-    }
-  };
+    };
+    el.addEventListener('keydown', onKeyDown);
+    return () => el.removeEventListener('keydown', onKeyDown);
+  });
 
   const selectedIncidentObjects = useMemo(
     () =>
       incidents.filter((inc, idx) =>
-        selectedIds.has(String(getStableId(inc, idx)))
+        prunedSelectedIds.has(String(getStableId(inc, idx)))
       ),
-    [incidents, selectedIds]
+    [incidents, prunedSelectedIds]
   );
 
   const handleConfirmBulkAck = async () => {
@@ -284,8 +290,8 @@ export default function IncidentQueue({
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Incident Queue"
-      onKeyDown={handleQueueKeyDown}
       className="h-full flex flex-col bg-[#0f172a] border-r border-[#334155] select-none"
     >
       {/* ARIA Live Regions */}
@@ -392,14 +398,14 @@ export default function IncidentQueue({
       </div>
 
       {/* Bulk Selection Bar */}
-      {selectedIds.size > 0 && (
+      {prunedSelectedIds.size > 0 && (
         <div
           data-testid="bulk-action-bar"
           className="px-2.5 py-2 bg-[#082f49] border-b border-[#0284c7] flex items-center justify-between gap-2 shrink-0"
         >
           <div className="flex items-center gap-2 text-xs font-semibold text-[#e0f2fe]">
             <CheckSquare className="w-4 h-4 text-[#38bdf8]" aria-hidden="true" />
-            <span>{selectedIds.size} selected</span>
+            <span>{prunedSelectedIds.size} selected</span>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -424,7 +430,7 @@ export default function IncidentQueue({
                 className="min-h-[44px] px-3 py-1.5 text-[11px] font-bold bg-[#047857] hover:bg-[#059669] text-[#f8fafc] border border-[#34d399] rounded flex items-center gap-1"
               >
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>BULK ACK ({selectedIds.size})</span>
+                <span>BULK ACK ({prunedSelectedIds.size})</span>
               </button>
             )}
           </div>
@@ -468,7 +474,7 @@ export default function IncidentQueue({
                 selectedIncident &&
                 (selectedIncident.id === inc.id ||
                   (selectedIncident.uuid && selectedIncident.uuid === inc.uuid));
-              const isChecked = selectedIds.has(strId);
+              const isChecked = prunedSelectedIds.has(strId);
               const sev = getSeverity(inc);
               const sevMeta = getSeverityMeta(sev);
               const statusMeta = getStatusMeta(inc.status);
@@ -481,8 +487,11 @@ export default function IncidentQueue({
               const latVal = hasGps ? Number(inc.latitude ?? inc.lat).toFixed(4) : null;
               const lngVal = hasGps ? Number(inc.longitude ?? inc.lng).toFixed(4) : null;
               const hops = inc.hop_count ?? inc.hopCount;
-              const timeStr = inc.created_at || inc.timestamp
-                ? new Date(inc.created_at || inc.timestamp).toLocaleTimeString([], {
+              const rawTs = inc.created_at || inc.timestamp;
+              const numTs = Number(rawTs);
+              const normalizedTs = Number.isFinite(numTs) ? (numTs < 1e12 ? numTs * 1000 : numTs) : rawTs;
+              const timeStr = normalizedTs
+                ? new Date(normalizedTs).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',
                   })
@@ -557,7 +566,7 @@ export default function IncidentQueue({
                   <button
                     type="button"
                     onClick={() => onSelectIncident && onSelectIncident(inc)}
-                    className="w-full text-left flex items-center justify-between gap-2 min-w-0 py-0.5 focus:outline-none"
+                    className="w-full min-h-[44px] text-left flex items-center justify-between gap-2 min-w-0 py-1 focus:outline-none"
                   >
                     <span className="text-xs font-bold text-[#f8fafc] truncate">
                       {inc.title || inc.message || `SOS Beacon #${stableId}`}
@@ -582,6 +591,22 @@ export default function IncidentQueue({
                           className="px-1.5 py-0.5 bg-[#1e293b] border border-[#475569] rounded text-[10px] font-mono text-[#cbd5e1] shrink-0"
                         >
                           {Number(hops) === 0 ? 'DIRECT RF' : `HOP: ${hops}`}
+                        </span>
+                      )}
+                      {inc.suspected_flood && (
+                        <span
+                          data-testid="flood-badge"
+                          className="px-1.5 py-0.5 bg-[#451a03] border border-[#d97706] rounded text-[10px] font-mono font-bold text-[#fde68a] shrink-0"
+                        >
+                          FLOOD
+                        </span>
+                      )}
+                      {inc.signature_status === 'VERIFIED' && (
+                        <span
+                          title="Cryptographic ECDSA signature verified"
+                          className="px-1.5 py-0.5 bg-[#064e3b] border border-[#059669] rounded text-[10px] font-mono font-bold text-[#a7f3d0] shrink-0"
+                        >
+                          SIG OK
                         </span>
                       )}
                     </div>
@@ -612,7 +637,7 @@ export default function IncidentQueue({
           role="dialog"
           aria-modal="true"
           aria-labelledby="bulk-ack-dialog-title"
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1200] bg-black/75 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-md bg-[#111827] border border-[#475569] rounded-md p-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between">

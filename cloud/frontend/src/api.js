@@ -164,6 +164,28 @@ export async function bulkAcknowledgeV1Incidents(token, incidentIds, notes = '')
   return response.json();
 }
 
+export async function transitionV1Incident(token, incidentId, newStatus, notes = '') {
+  const baseUrl = getApiBaseUrl();
+  const response = await fetch(
+    `${baseUrl}/api/v1/incidents/${encodeURIComponent(incidentId)}/transition`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ new_status: newStatus, notes }),
+    }
+  );
+
+  if (!response.ok) {
+    throw await parseError(response, `Incident transition failed (${response.status})`);
+  }
+
+  return response.json();
+}
+
 export async function fetchV1Responders(token, params = {}) {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/v1/responders`);

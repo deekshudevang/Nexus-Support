@@ -62,6 +62,10 @@ export default function TopHUD({
 
         {/* Tactical Telemetry & Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <div className="flex lg:hidden items-center gap-1 text-[#34d399] font-mono text-[11px] font-semibold bg-[#1e293b] px-2 py-1.5 rounded border border-[#475569]">
+            <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>N: {activeNodesCount}/{totalNodesCount}</span>
+          </div>
           <div className="hidden lg:flex items-center gap-2 text-[#cbd5e1] font-sans text-xs bg-[#1e293b] px-2.5 py-1.5 rounded border border-[#475569]">
             <span className="flex items-center gap-1.5 text-[#34d399] font-semibold">
               <Activity className="w-3.5 h-3.5" aria-hidden="true" />
@@ -201,8 +205,8 @@ export default function TopHUD({
       )}
 
       {/* Honest CAP Alert Feed / Broadcast Ticker */}
-      <section className="bg-[#0f172a] border-b border-[#334155] px-3 py-1 flex items-center justify-between text-xs font-sans shrink-0">
-        <div className="flex items-center gap-2">
+      <section className="bg-[#0f172a] border-b border-[#334155] px-3 py-1 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs font-sans shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-1.5 px-2 py-0.5 bg-[#1e293b] text-[#f8fafc] rounded border border-[#475569]">
             <span className="w-2 h-2 rounded-full bg-[#34d399] inline-block" aria-hidden="true" />
             <span className="text-[10px] tracking-wider font-bold uppercase">
@@ -213,13 +217,20 @@ export default function TopHUD({
 
         <div
           data-testid="broadcast-ticker"
-          className="flex-1 mx-3 overflow-hidden bg-[#0b0f19] px-2.5 py-0.5 rounded border border-[#334155] flex items-center text-xs"
+          className="min-w-0 flex-1 overflow-hidden bg-[#0b0f19] px-2.5 py-0.5 rounded border border-[#334155] flex items-center text-xs"
         >
-          <div className="flex items-center gap-1 text-[#fbbf24] font-semibold whitespace-nowrap">
+          <div className="flex items-center gap-1 text-[#fbbf24] font-semibold whitespace-nowrap shrink-0">
             <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
             <span>CAP FEED:</span>
           </div>
-          <div className="overflow-hidden whitespace-nowrap w-full pl-2 text-[#cbd5e1] font-mono text-[11px]">
+          <div
+            className="min-w-0 flex-1 truncate pl-2 text-[#cbd5e1] font-mono text-[11px]"
+            title={
+              alertFeed?.alerts?.length > 0
+                ? alertFeed.alerts.map((a) => `[${a.severity}] ${a.headline}`).join(' // ')
+                : undefined
+            }
+          >
             {!alertFeed?.configured ? (
               <span>No alert feed configured</span>
             ) : alertFeed.alerts && alertFeed.alerts.length > 0 ? (

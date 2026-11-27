@@ -19,6 +19,39 @@ const DEFAULT_VIEWPORT_HEIGHT = 240;
 const OVERSCAN = 4;
 const STORAGE_KEY = 'meshlink_timeline_height';
 
+export function formatEventTime(raw) {
+  if (!raw) return '--:--:--';
+  const num = Number(raw);
+  const ms = Number.isFinite(num) ? (num < 1e12 ? num * 1000 : num) : raw;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? '--:--:--' : d.toLocaleTimeString();
+}
+
+export function formatEventSummary(ev) {
+  if (!ev) return 'Mesh event';
+  if (ev.summary) return ev.summary;
+  const p = ev.payload || ev.packet || ev.data || ev;
+  const evType = (ev.event_type || ev.type || '').toUpperCase();
+  if (evType.includes('CANCEL')) {
+    return `SOS Cancelled by sender (${p.senderName || p.senderId || ev.actor_id || 'sender'}) — #${p.uuid || ev.aggregate_id || ''}`;
+  }
+  if (evType.includes('SOS')) {
+    const sev = p.severity ? `P${p.severity} ` : '';
+    const kind = p.emergencyType || p.category || 'SOS';
+    const sender = p.senderName || p.senderId || 'Unknown';
+    const hops = p.hopCount ?? p.hop_count;
+    const hopTxt = hops !== undefined && hops !== null ? ` · ${hops} hop(s)` : '';
+    return `${sev}${kind} from ${sender}${hopTxt}: ${p.message || 'Distress signal'}`;
+  }
+  if (evType.includes('STATUS') || p.to_status) {
+    return `Incident #${p.id || ev.aggregate_id || ''} transitioned ${p.from_status ? `${p.from_status} -> ` : ''}${p.to_status || ''}`;
+  }
+  if (evType.includes('ASSIGN')) {
+    return `Unit ${p.responder_id || ''} -> Incident #${p.incident_id || ev.aggregate_id || ''} (${p.status || 'ASSIGNED'})`;
+  }
+  return ev.message || p.message || ev.reason || evType || 'Mesh system event';
+}
+
 function getInitialMode() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -40,6 +73,7 @@ export default function EventTimeline({
   const [filterType, setFilterType] = useState('ALL');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [pinnedIds, setPinnedIds] = useState(() => new Set());
+  const [expandedJsonId, setExpandedJsonId] = useState(null);
   const [sinceSeq, setSinceSeq] = useState(0);
   const [isReplaying, setIsReplaying] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
@@ -216,13 +250,13 @@ export default function EventTimeline({
                   min="0"
                   value={sinceSeq}
                   onChange={(e) => setSinceSeq(e.target.value)}
-                  className="w-14 bg-[#0f172a] border border-[#475569] rounded px-1.5 py-1 text-xs font-mono text-[#f8fafc]"
+                  className="w-16 min-h-[44px] bg-[#0f172a] border border-[#475569] rounded px-1.5 py-1 text-xs font-mono text-[#f8fafc]"
                 />
                 <button
                   type="button"
                   disabled={isReplaying}
                   onClick={handleReplay}
-                  className="min-h-[36px] px-2 bg-[#0369a1] text-[#f8fafc] rounded text-[10px] font-bold flex items-center gap-1"
+                  className="min-h-[44px] px-2.5 bg-[#0369a1] text-[#f8fafc] rounded text-[10px] font-bold flex items-center gap-1"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>TRIGGER REPLAY</span>
@@ -314,9 +348,9 @@ export default function EventTimeline({
                 const evType = (ev.event_type || ev.type || 'EVENT').toUpperCase();
                 const isCrit = evType.includes('SOS') || evType.includes('ALERT');
                 const isDisp = evType.includes('DISPATCH') || evType.includes('ASSIGN');
-                const timeStr = ev.timestamp || ev.created_at
-                  ? new Date(ev.timestamp || ev.created_at).toLocaleTimeString()
-                  : '--:--:--';
+                const timeStr = formatEventTime(ev.timestamp || ev.occurred_at || ev.created_at);
+                const summaryText = formatEventSummary(ev);
+                const isRawOpen = expandedJsonId === evId;
 
                 return (
                   <div
@@ -327,40 +361,59 @@ export default function EventTimeline({
                       top: `${idx * ROW_STRIDE}px`,
                       left: 0,
                       right: 0,
-                      height: `${ROW_STRIDE - 4}px`,
+                      minHeight: `${ROW_STRIDE - 4}px`,
+                      zIndex: isRawOpen ? 20 : 1,
                     }}
-                    className="px-2.5 bg-[#111827] border border-[#334155] rounded flex items-center justify-between gap-2 text-xs"
+                    className="px-2.5 py-1 bg-[#111827] border border-[#334155] rounded flex flex-col justify-center gap-1 text-xs"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {isCrit ? (
-                        <AlertTriangle className="w-3.5 h-3.5 text-[#f87171] shrink-0" aria-hidden="true" />
-                      ) : isDisp ? (
-                        <Send className="w-3.5 h-3.5 text-[#34d399] shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Radio className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" aria-hidden="true" />
-                      )}
-                      <span className="font-mono text-[11px] text-[#94a3b8] shrink-0">
-                        {timeStr}
-                      </span>
-                      <span className="px-1.5 py-0.5 bg-[#1e293b] border border-[#475569] rounded font-mono text-[10px] font-bold text-[#e2e8f0] shrink-0">
-                        {evType}
-                      </span>
-                      <span className="text-[#f8fafc] truncate">
-                        {ev.summary || ev.message || JSON.stringify(ev.payload || {})}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isCrit ? (
+                          <AlertTriangle className="w-3.5 h-3.5 text-[#f87171] shrink-0" aria-hidden="true" />
+                        ) : isDisp ? (
+                          <Send className="w-3.5 h-3.5 text-[#34d399] shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Radio className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="font-mono text-[11px] text-[#94a3b8] shrink-0">
+                          {timeStr}
+                        </span>
+                        <span className="px-1.5 py-0.5 bg-[#1e293b] border border-[#475569] rounded font-mono text-[10px] font-bold text-[#e2e8f0] shrink-0">
+                          {evType}
+                        </span>
+                        <span className="text-[#f8fafc] truncate" title={summaryText}>
+                          {summaryText}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedJsonId(isRawOpen ? null : evId)}
+                          className="min-h-[44px] px-2 text-[10px] font-mono text-[#cbd5e1] hover:text-[#38bdf8] rounded"
+                          aria-expanded={isRawOpen}
+                          aria-label={isRawOpen ? 'Hide raw JSON' : 'Show raw JSON'}
+                        >
+                          {isRawOpen ? 'HIDE' : 'JSON'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={isPinned ? 'Unpin event' : 'Pin event'}
+                          onClick={() => togglePin(evId)}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] shrink-0"
+                        >
+                          {isPinned ? (
+                            <PinOff className="w-3.5 h-3.5 text-[#fbbf24]" aria-hidden="true" />
+                          ) : (
+                            <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={isPinned ? 'Unpin event' : 'Pin event'}
-                      onClick={() => togglePin(evId)}
-                      className="min-w-[44px] min-h-[38px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] shrink-0"
-                    >
-                      {isPinned ? (
-                        <PinOff className="w-3.5 h-3.5 text-[#fbbf24]" aria-hidden="true" />
-                      ) : (
-                        <Pin className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                    </button>
+                    {isRawOpen && (
+                      <pre className="p-2 bg-[#090d16] border border-[#334155] rounded text-[10px] font-mono text-[#cbd5e1] overflow-x-auto max-h-32">
+                        {JSON.stringify(ev, null, 2)}
+                      </pre>
+                    )}
                   </div>
                 );
               })}

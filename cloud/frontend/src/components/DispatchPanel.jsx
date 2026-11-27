@@ -95,12 +95,6 @@ export default function DispatchPanel({
     };
   }, []);
 
-  useEffect(() => {
-    if (isOpen) {
-      setErrorMsg('');
-    }
-  }, [isOpen, incident?.id]);
-
   const availableRoles = useMemo(() => {
     const merged = [...DEFAULT_ROLES];
     const seen = new Set(merged.map((r) => r.code));
@@ -273,7 +267,7 @@ export default function DispatchPanel({
           role="dialog"
           aria-modal="true"
           aria-labelledby="dispatch-modal-title"
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1200] bg-black/75 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#111827] border border-[#475569] rounded-md shadow-2xl overflow-hidden">
             {/* Header */}
@@ -602,9 +596,13 @@ export default function DispatchPanel({
             </div>
 
             {/* Footer */}
-            <div className="px-4 py-3 bg-[#0f172a] border-t border-[#334155] flex items-center justify-between gap-2">
-              <span className="text-[11px] text-[#94a3b8]">
-                Delayed commit: 5-second undo window before mesh transmission.
+            <div className="px-4 py-3 bg-[#0f172a] border-t border-[#334155] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[#cbd5e1]">
+                {responders.length === 0 && !selectedTeamId
+                  ? 'No responders online — register a field unit or select a team to enable dispatch.'
+                  : !selectedResponderId && !selectedTeamId
+                  ? 'Select a responder or team above to enable dispatch (5s undo window).'
+                  : 'Delayed commit: 5-second undo window before mesh transmission.'}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -636,7 +634,7 @@ export default function DispatchPanel({
           role="status"
           aria-live="polite"
           data-testid="undo-dispatch-toast"
-          className="fixed bottom-4 right-4 z-[60] max-w-md bg-[#111827] border-2 border-[#f59e0b] rounded-md p-3 shadow-2xl flex items-center justify-between gap-3"
+          className="fixed bottom-4 right-4 z-[1300] max-w-md bg-[#111827] border-2 border-[#f59e0b] rounded-md p-3 shadow-2xl flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Clock className="w-5 h-5 text-[#fbbf24] shrink-0" aria-hidden="true" />
@@ -677,7 +675,7 @@ export default function DispatchPanel({
         <div
           role={dispatchOutcome.type === 'error' ? 'alert' : 'status'}
           data-testid="dispatch-outcome-toast"
-          className={`fixed bottom-4 right-4 z-[60] max-w-md rounded-md p-3 shadow-2xl border flex items-center gap-2.5 text-xs font-semibold ${
+          className={`fixed bottom-4 right-4 z-[1300] max-w-md rounded-md p-3 shadow-2xl border flex items-center gap-2.5 text-xs font-semibold ${
             dispatchOutcome.type === 'success'
               ? 'bg-[#064e3b] border-[#34d399] text-[#ecfdf5]'
               : dispatchOutcome.type === 'error'

@@ -16,7 +16,7 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
           if (this.onopen) this.onopen();
         }, 10);
       }
-      send(data) {}
+      send(_data) {}
       close() {
         if (this.onclose) this.onclose();
       }
@@ -60,8 +60,8 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
     // Verify explicit honest location badge appears in the card
     expect(screen.getByText(/LOCATION UNAVAILABLE/i)).toBeInTheDocument();
 
-    // Verify unmapped incidents tray button appears on the tactical map
-    expect(screen.getByText(/AWAITING GPS FIX/i)).toBeInTheDocument();
+    // Verify unmapped incidents tray button appears on the lazy-loaded tactical map
+    expect(await screen.findByText(/AWAITING GPS FIX/i)).toBeInTheDocument();
   });
 
   it('opens dispatch modal and displays HTTP 409 concurrency conflict when responder is already assigned', async () => {

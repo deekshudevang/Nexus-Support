@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,10 +9,13 @@ import {
 import LoginTerminal from './components/LoginTerminal';
 import TopHUD from './components/TopHUD';
 import IncidentQueue from './components/IncidentQueue';
-import TacticalMap from './components/TacticalMap';
+import IncidentInspector from './components/IncidentInspector';
 import DispatchPanel from './components/DispatchPanel';
 import EventTimeline from './components/EventTimeline';
 import ErrorBoundary from './components/ErrorBoundary';
+import PaneSkeleton from './components/PaneSkeleton';
+
+const TacticalMap = lazy(() => import('./components/TacticalMap'));
 import {
   bulkAcknowledgeV1Incidents,
   fetchNodes,
@@ -257,7 +260,9 @@ export default function App() {
     if (!token) return undefined;
     let cancelled = false;
 
-    refreshAll();
+    Promise.resolve().then(() => {
+      if (!cancelled) refreshAll();
+    });
 
     const connectWebSocket = async () => {
       if (cancelled) return;
@@ -290,7 +295,7 @@ export default function App() {
             setStreamEvents((prev) => [msg, ...prev].slice(0, 1000));
             const type = (msg.event_type || msg.type || '').toUpperCase();
             if (type.includes('SOS') || type === 'INCIDENT_CREATED') {
-              const inc = msg.payload || msg.data || msg;
+              const inc = msg.packet || msg.payload || msg.data || msg;
               setIncidents((prev) => {
                 const key = String(inc.id ?? inc.uuid ?? Date.now());
                 const filtered = prev.filter(
@@ -571,46 +576,66 @@ export default function App() {
             </div>
           ) : (
             <div
-              className="w-full lg:w-[var(--left-pane-w)] h-full relative"
+              className="w-full lg:w-[var(--left-pane-w)] h-full flex flex-col relative"
               style={{ '--left-pane-w': `${leftWidth}px` }}
             >
-              <ErrorBoundary paneTitle="Incident Queue">
-                <IncidentQueue
-                  incidents={incidents}
-                  selectedIncident={selectedIncident}
-                  onSelectIncident={(inc) => {
-                    setSelectedIncident(inc);
-                    if (window.innerWidth < 1024) setMobileTab('RADAR');
-                  }}
-                  onOpenDispatch={(inc) => setDispatchIncident(inc)}
-                  onBulkAcknowledge={handleBulkAcknowledge}
-                  isLoading={isLoading}
-                />
-              </ErrorBoundary>
-
-              {/* Desktop Collapse Button */}
-              <button
-                type="button"
-                aria-label="Collapse incident queue"
-                onClick={toggleLeftCollapsed}
-                className="hidden lg:flex absolute top-2 right-[-16px] z-30 w-8 min-h-[44px] items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-[#cbd5e1] border border-[#475569] rounded-r"
-              >
-                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="hidden lg:flex items-center justify-between px-3 py-1 bg-[#111827] border-b border-r border-[#334155] shrink-0">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#94a3b8]">
+                  QUEUE WORKSPACE ({leftWidth}px)
+                </span>
+                <button
+                  type="button"
+                  aria-label="Collapse incident queue"
+                  onClick={toggleLeftCollapsed}
+                  className="min-w-[44px] min-h-[44px] px-2 flex items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] border border-[#475569] rounded text-[11px] font-bold gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>HIDE</span>
+                </button>
+              </div>
+              <div className="flex-1 min-h-0">
+                <ErrorBoundary paneTitle="Incident Queue">
+                  <IncidentQueue
+                    incidents={incidents}
+                    selectedIncident={selectedIncident}
+                    onSelectIncident={(inc) => {
+                      setSelectedIncident(inc);
+                      if (window.innerWidth < 1024) setMobileTab('RADAR');
+                    }}
+                    onOpenDispatch={(inc) => setDispatchIncident(inc)}
+                    onBulkAcknowledge={handleBulkAcknowledge}
+                    isLoading={isLoading}
+                  />
+                </ErrorBoundary>
+              </div>
             </div>
           )}
         </div>
 
-        {/* Desktop Drag Resizer */}
+        {/* Desktop Drag & Keyboard Resizer */}
         {!leftCollapsed && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize incident queue width"
+          <button
+            type="button"
+            aria-label={`Resize incident queue width (${leftWidth}px, use Left/Right arrows)`}
             onMouseDown={() => {
               isResizingRef.current = true;
             }}
-            className="hidden lg:block w-1.5 bg-[#1e293b] hover:bg-[#38bdf8] cursor-col-resize shrink-0 transition-colors"
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                const delta = e.key === 'ArrowLeft' ? -24 : 24;
+                setLeftWidth((w) => {
+                  const next = Math.min(560, Math.max(280, w + delta));
+                  try {
+                    localStorage.setItem(LEFT_WIDTH_KEY, String(next));
+                  } catch {
+                    // Ignore
+                  }
+                  return next;
+                });
+              }
+            }}
+            className="hidden lg:block w-1.5 h-full p-0 border-0 bg-[#1e293b] hover:bg-[#38bdf8] focus:bg-[#38bdf8] cursor-col-resize shrink-0 transition-colors"
           />
         )}
 
@@ -621,17 +646,19 @@ export default function App() {
           } lg:flex flex-1 min-w-0 h-full`}
         >
           <ErrorBoundary paneTitle="Tactical Radar">
-            <TacticalMap
-              incidents={incidents}
-              nodes={nodes}
-              responders={responders}
-              sectors={sectors}
-              token={token}
-              selectedIncident={selectedIncident}
-              onSelectIncident={setSelectedIncident}
-              onOpenDispatch={(inc) => setDispatchIncident(inc)}
-              onSectorsChanged={handleRefreshSectors}
-            />
+            <Suspense fallback={<PaneSkeleton rows={6} label="Initializing tactical radar..." />}>
+              <TacticalMap
+                incidents={incidents}
+                nodes={nodes}
+                responders={responders}
+                sectors={sectors}
+                token={token}
+                selectedIncident={selectedIncident}
+                onSelectIncident={setSelectedIncident}
+                onOpenDispatch={(inc) => setDispatchIncident(inc)}
+                onSectorsChanged={handleRefreshSectors}
+              />
+            </Suspense>
           </ErrorBoundary>
         </div>
 
@@ -663,6 +690,18 @@ export default function App() {
           />
         </ErrorBoundary>
       </div>
+
+      {/* Incident Detail Inspector Drawer */}
+      <IncidentInspector
+        incident={selectedIncident}
+        token={token}
+        onClose={() => setSelectedIncident(null)}
+        onOpenDispatch={(inc) => setDispatchIncident(inc)}
+        onTransitioned={(updated) => {
+          setSelectedIncident(updated);
+          refreshAll();
+        }}
+      />
 
       {/* Always-Mounted Dispatch Modal & Delayed-Commit Undo Toast */}
       <DispatchPanel

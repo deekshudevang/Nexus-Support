@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import App from './App';
 import * as api from './api';
 
@@ -16,7 +16,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
           if (this.onopen) this.onopen();
         }, 10);
       }
-      send(data) {}
+      send(_data) {}
       close() {
         if (this.onclose) this.onclose();
       }
