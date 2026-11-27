@@ -13,10 +13,12 @@ import android.content.pm.ServiceInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.meshlink.app.MainActivity
 import com.meshlink.app.R
+import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.domain.repository.NearbyRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -42,8 +44,11 @@ import javax.inject.Inject
 class NearbyService : Service() {
 
     @Inject lateinit var nearbyRepository: NearbyRepository
+    @Inject lateinit var sosPacketDao: SosPacketDao
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private var sosWakeLock: PowerManager.WakeLock? = null
+    @Volatile private var hasActiveSos = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -56,13 +61,13 @@ class NearbyService : Service() {
                     val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                                      status == BatteryManager.BATTERY_STATUS_FULL
 
-                    if (percent < BATTERY_PAUSE_THRESHOLD && !isCharging) {
+                    if (percent < BATTERY_PAUSE_THRESHOLD && !isCharging && !(hasActiveSos && percent > 5)) {
                         Timber.w("Battery low ($percent%) — pausing scanning")
                         updateNotification("Battery low — discovery paused")
-                    } else if (isCharging) {
-                        Timber.i("Charging — resuming scanning")
+                    } else if (isCharging || (hasActiveSos && percent > 5)) {
+                        if (isCharging) Timber.i("Charging — resuming scanning")
                         nearbyRepository.onUserActive()
-                        updateNotification("Looking for people nearby…")
+                        updateNotification(if (hasActiveSos) "SOS Emergency Beacon Active" else "Looking for people nearby…")
                     }
                 }
             }
@@ -107,8 +112,35 @@ class NearbyService : Service() {
         registerReceivers()
 
         serviceScope.launch {
+            sosPacketDao.getAll().collect { allPackets ->
+                val hasUnsynced = allPackets.any {
+                    it.status in setOf("PENDING", "QUEUED_OFFLINE", "SENT", "RELAYED", "CANCELLED")
+                }
+                if (hasUnsynced) {
+                    runCatching {
+                        androidx.work.WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                            "gateway_sos_sync_immediate",
+                            androidx.work.ExistingWorkPolicy.KEEP,
+                            com.meshlink.app.sync.GatewaySyncWorker.buildWorkRequest()
+                        )
+                    }
+                }
+                val sosActiveNow = allPackets.any {
+                    it.status in setOf("PENDING", "QUEUED_OFFLINE", "SENT", "RELAYED", "ACTIVE")
+                }
+                hasActiveSos = sosActiveNow
+                updateSosWakeLock(sosActiveNow)
+                if (sosActiveNow) {
+                    updateNotification("SOS Emergency Beacon Active")
+                }
+            }
+        }
+
+        serviceScope.launch {
             nearbyRepository.scanStrategy.collect { strategy ->
-                if (strategy == com.meshlink.app.domain.model.ScanStrategy.PAUSED) {
+                if (hasActiveSos) {
+                    updateNotification("SOS Emergency Beacon Active")
+                } else if (strategy == com.meshlink.app.domain.model.ScanStrategy.PAUSED) {
                     updateNotification("Mesh network paused")
                 } else {
                     updateNotification("Looking for people nearby…")
@@ -117,9 +149,32 @@ class NearbyService : Service() {
         }
     }
 
+    private fun updateSosWakeLock(acquire: Boolean) {
+        try {
+            if (acquire) {
+                val pm = getSystemService(PowerManager::class.java)
+                if (sosWakeLock == null && pm != null) {
+                    sosWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeshLink::SosWakeLock").apply {
+                        setReferenceCounted(false)
+                    }
+                }
+                if (sosWakeLock?.isHeld == false) {
+                    sosWakeLock?.acquire(30 * 60 * 1000L) // 30-min bounded safety timeout
+                    Timber.i("NearbyService: Acquired PARTIAL_WAKE_LOCK for active SOS")
+                }
+            } else if (sosWakeLock?.isHeld == true) {
+                sosWakeLock?.release()
+                Timber.i("NearbyService: Released PARTIAL_WAKE_LOCK")
+            }
+        } catch (t: Throwable) {
+            Timber.w(t, "NearbyService: Unable to toggle SOS wake lock")
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        updateSosWakeLock(false)
         serviceScope.cancel()
         safeUnregisterReceiver(batteryReceiver)
         safeUnregisterReceiver(screenReceiver)

@@ -719,14 +719,15 @@ class NearbyRepositoryImpl @Inject constructor(
                         }
                     }
                     if (json.has("severity")) {
-                        val parsedSev = json.optInt("severity", 5)
-                        if (parsedSev in 1..5) severity = parsedSev
+                        val parsedSev = json.optInt("severity", 10)
+                        if (parsedSev in 1..10) severity = parsedSev
                     }
                 } catch (e: Exception) {
                     Timber.w(e, "NearbyRepositoryImpl: failed to parse JSON for SOS beacon advertising")
                 }
             }
 
+            adaptiveScanController.setSosActive(true)
             val peers  = getConnectedPeers()
             val result = meshRouter.buildSos(finalContent, peers)
             if (result is RoutingResult.Processed) {
@@ -739,7 +740,7 @@ class NearbyRepositoryImpl @Inject constructor(
                 latitude = beaconLat,
                 longitude = beaconLon,
                 emergencyType = emergencyType,
-                severity = severity,
+                severity = severity.coerceIn(1, 5),
                 nowMs = nowMs,
                 nonce = nonce
             )
@@ -748,8 +749,19 @@ class NearbyRepositoryImpl @Inject constructor(
     }
 
     override fun cancelSos() {
+        adaptiveScanController.setSosActive(false)
         sosBeaconAdvertiser.stopAdvertising()
-        // Could also send a cancellation packet here if needed
+    }
+
+    override fun cancelSosWithPacket(cancelJson: String) {
+        cancelSos()
+        scope.launch(Dispatchers.IO) {
+            val peers = getConnectedPeers()
+            val result = meshRouter.buildSos(cancelJson, peers)
+            if (result is RoutingResult.Processed) {
+                result.forwardTargets.forEach { dispatchTarget(it) }
+            }
+        }
     }
 
 

@@ -33,7 +33,8 @@ class SosViewModel @Inject constructor(
     private val sosRepository: SosRepository,
     private val sosBeaconAdvertiser: SosBeaconAdvertiser,
     private val sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator,
-    private val aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator
+    private val aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator,
+    private val keyProvider: com.meshlink.app.crypto.identity.KeyProvider? = null
 ) : ViewModel() {
 
     private val _isBroadcasting = MutableStateFlow(false)
@@ -64,6 +65,8 @@ class SosViewModel @Inject constructor(
         TRANSMITTING,
         DELIVERED,
         PEER_ACKNOWLEDGED,
+        RECEIVED_BY_COMMAND,
+        DISPATCHER_ACKNOWLEDGED,
         FAILED,
         EXPIRED
     }
@@ -71,7 +74,14 @@ class SosViewModel @Inject constructor(
     private val _deliveryStatus = MutableStateFlow(SosDeliveryState.IDLE)
     val deliveryStatus: StateFlow<SosDeliveryState> = _deliveryStatus
 
+    private val _activeSosStartedAtMs = MutableStateFlow<Long?>(null)
+    val activeSosStartedAtMs: StateFlow<Long?> = _activeSosStartedAtMs
+
+    private val _retryAttempt = MutableStateFlow(0)
+    val retryAttempt: StateFlow<Int> = _retryAttempt
+
     @Volatile private var activeSosMessageId: String? = null
+    @Volatile private var lastActivePacketData: SosPacketData? = null
     private var broadcastJob: Job? = null
     private var retryJob: Job? = null
     @Volatile private var lastToggleTimestampMs: Long = 0L
@@ -109,26 +119,52 @@ class SosViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val active = sosRepository.getActiveLocalSos()
-                if (active != null && (active.status == SosPacketData.SosStatus.PENDING || active.status == SosPacketData.SosStatus.SENT || active.status == SosPacketData.SosStatus.QUEUED_OFFLINE)) {
+                if (active != null && (active.status == SosPacketData.SosStatus.PENDING || active.status == SosPacketData.SosStatus.SENT || active.status == SosPacketData.SosStatus.QUEUED_OFFLINE || active.status == SosPacketData.SosStatus.RECEIVED_BY_COMMAND)) {
                     Timber.i("SosViewModel: Recovered active unacknowledged SOS from durable storage: uuid=${active.uuid}")
                     activeSosMessageId = active.uuid
+                    lastActivePacketData = active
+                    _activeSosStartedAtMs.value = active.timestamp
                     _isBroadcasting.value = true
                     _deliveryStatus.value = when (active.status) {
                         SosPacketData.SosStatus.SENT -> SosDeliveryState.TRANSMITTING
                         SosPacketData.SosStatus.QUEUED_OFFLINE -> SosDeliveryState.QUEUED_OFFLINE
+                        SosPacketData.SosStatus.RECEIVED_BY_COMMAND -> SosDeliveryState.RECEIVED_BY_COMMAND
                         else -> SosDeliveryState.PENDING
                     }
-                    startRetryLoop(active)
+                    if (active.status != SosPacketData.SosStatus.RECEIVED_BY_COMMAND) {
+                        startRetryLoop(active)
+                    }
                 }
             } catch (t: Throwable) {
                 Timber.w(t, "SosViewModel: failed to query durable storage for process recovery")
             }
         }
 
+        // Observe Room updates from GatewaySyncWorker (RECEIVED_BY_COMMAND / ACKNOWLEDGED)
+        viewModelScope.launch {
+            sosRepository.getActiveLocalSosFlow().collect { active ->
+                val activeId = activeSosMessageId
+                if (active != null && activeId != null && active.uuid == activeId) {
+                    lastActivePacketData = active
+                    when (active.status) {
+                        SosPacketData.SosStatus.RECEIVED_BY_COMMAND -> {
+                            _deliveryStatus.value = SosDeliveryState.RECEIVED_BY_COMMAND
+                            retryJob?.cancel()
+                        }
+                        SosPacketData.SosStatus.ACKNOWLEDGED -> {
+                            _deliveryStatus.value = SosDeliveryState.DISPATCHER_ACKNOWLEDGED
+                            retryJob?.cancel()
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+
         // Automatic retry on peer reconnection when in QUEUED_OFFLINE or FAILED state
         viewModelScope.launch {
             nearbyRepository.connectionStates.collect { states ->
-                val hasConnected = states.values.any { it == ConnectionState.CONNECTED }
+                val hasConnected = states.values.any { it == ConnectionState.CONNECTED || it == ConnectionState.AUTHENTICATED }
                 val currentStatus = _deliveryStatus.value
                 if (hasConnected && _isBroadcasting.value && (currentStatus == SosDeliveryState.QUEUED_OFFLINE || currentStatus == SosDeliveryState.FAILED)) {
                     val activeId = activeSosMessageId
@@ -178,20 +214,36 @@ class SosViewModel @Inject constructor(
 
     private fun cancelSos() {
         val currentId = activeSosMessageId
+        val previousPacket = lastActivePacketData
         _isBroadcasting.value = false
         _deliveryStatus.value = SosDeliveryState.IDLE
+        _activeSosStartedAtMs.value = null
+        _retryAttempt.value = 0
         activeSosMessageId = null
+        lastActivePacketData = null
         broadcastJob?.cancel()
         broadcastJob = null
         retryJob?.cancel()
         retryJob = null
 
-        nearbyRepository.cancelSos()
-        sosBeaconAdvertiser.stopAdvertising()
         if (currentId != null) {
+            val cancelPacket = (previousPacket ?: SosPacketData(
+                uuid = currentId,
+                senderId = myDeviceId,
+                severity = 10,
+                message = "CANCELLED by sender"
+            )).copy(
+                uuid = currentId,
+                status = SosPacketData.SosStatus.CANCELLED,
+                timestamp = System.currentTimeMillis()
+            )
+            nearbyRepository.cancelSosWithPacket(cancelPacket.toJson())
             viewModelScope.launch {
                 sosRepository.cancelSos(currentId)
+                triggerImmediateGatewaySync()
             }
+        } else {
+            nearbyRepository.cancelSos()
         }
 
         try {
@@ -204,6 +256,8 @@ class SosViewModel @Inject constructor(
     private fun activateSos() {
         _isBroadcasting.value = true
         _deliveryStatus.value = SosDeliveryState.PENDING
+        _activeSosStartedAtMs.value = System.currentTimeMillis()
+        _retryAttempt.value = 0
         try {
             aiCoordinator.onSosActivated()
         } catch (t: Throwable) {
@@ -271,17 +325,29 @@ class SosViewModel @Inject constructor(
                 return@launch
             }
 
+            val pktUuid = java.util.UUID.randomUUID().toString()
+            val pktTs = System.currentTimeMillis()
+            val pktSev = 10
+            val canonical = "$pktUuid|$myDeviceId|$pktTs|${eType.name}|$pktSev"
+            val sig = keyProvider?.let { runCatching { it.sign(canonical.toByteArray(Charsets.UTF_8)) }.getOrNull() }
+            val pubKeyB64 = keyProvider?.let { runCatching { java.util.Base64.getEncoder().encodeToString(it.publicKeyBytes) }.getOrNull() }
+
             val packetData = SosPacketData(
+                uuid = pktUuid,
                 senderId = myDeviceId,
                 emergencyType = eType,
-                severity = 5,
+                severity = pktSev,
                 latitude = lat,
                 longitude = lon,
                 message = message.trim(),
-                status = SosPacketData.SosStatus.PENDING
+                timestamp = pktTs,
+                status = SosPacketData.SosStatus.PENDING,
+                signature = sig,
+                publicKey = pubKeyB64
             )
 
             activeSosMessageId = packetData.uuid
+            lastActivePacketData = packetData
 
             // Persist to durable queue with duplicate suppression
             val enqueued = sosRepository.enqueueSos(packetData)
@@ -289,6 +355,7 @@ class SosViewModel @Inject constructor(
                 Timber.w("SosViewModel: SOS with uuid ${packetData.uuid} already enqueued; skipping duplicate")
                 return@launch
             }
+            triggerImmediateGatewaySync()
 
             if (!_isBroadcasting.value) {
                 Timber.w("SosViewModel: SOS broadcasting was cancelled while enqueuing; aborting retry loop")
@@ -307,6 +374,7 @@ class SosViewModel @Inject constructor(
 
             while (_isBroadcasting.value && attempt < MAX_RETRY_ATTEMPTS) {
                 attempt++
+                _retryAttempt.value = attempt
                 val connectedPeers = nearbyRepository.getConnectedPeers()
                 val hasPeers = connectedPeers.isNotEmpty()
                 try {
@@ -344,6 +412,16 @@ class SosViewModel @Inject constructor(
                 _deliveryStatus.value = SosDeliveryState.FAILED
                 sosRepository.updateSosStatus(packetData.uuid, SosPacketData.SosStatus.FAILED)
             }
+        }
+    }
+
+    private fun triggerImmediateGatewaySync() {
+        runCatching {
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+                "gateway_sos_sync_immediate",
+                androidx.work.ExistingWorkPolicy.REPLACE,
+                com.meshlink.app.sync.GatewaySyncWorker.buildWorkRequest()
+            )
         }
     }
 

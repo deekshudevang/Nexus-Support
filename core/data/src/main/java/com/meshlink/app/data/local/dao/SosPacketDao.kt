@@ -35,10 +35,10 @@ interface SosPacketDao {
     @Query("SELECT * FROM sos_packets WHERE uuid = :uuid LIMIT 1")
     suspend fun getByUuid(uuid: String): SosPacketEntity?
 
-    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT') ORDER BY timestamp DESC LIMIT 1")
+    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND status IN ('PENDING', 'QUEUED_OFFLINE', 'SENT', 'RECEIVED_BY_COMMAND') ORDER BY timestamp DESC LIMIT 1")
     suspend fun getActiveLocal(senderId: String): SosPacketEntity?
 
-    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT') ORDER BY timestamp DESC LIMIT 1")
+    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND status IN ('PENDING', 'QUEUED_OFFLINE', 'SENT', 'RECEIVED_BY_COMMAND') ORDER BY timestamp DESC LIMIT 1")
     fun getActiveLocalFlow(senderId: String): Flow<SosPacketEntity?>
 
     @Query("DELETE FROM sos_packets WHERE uuid = :uuid")
@@ -50,6 +50,9 @@ interface SosPacketDao {
     @Query("DELETE FROM sos_packets WHERE uuid IN (SELECT uuid FROM sos_packets ORDER BY timestamp ASC LIMIT :count)")
     suspend fun deleteOldest(count: Int)
 
-    @Query("SELECT COUNT(*) FROM sos_packets WHERE status = 'PENDING' OR status = 'RELAYED'")
+    @Query("SELECT COUNT(*) FROM sos_packets WHERE status IN ('PENDING', 'QUEUED_OFFLINE', 'SENT', 'RELAYED', 'ACTIVE')")
     fun getActiveCount(): Flow<Int>
+
+    @Query("SELECT * FROM sos_packets WHERE status IN ('PENDING', 'QUEUED_OFFLINE', 'SENT', 'RELAYED', 'ACTIVE', 'RECEIVED_BY_COMMAND') ORDER BY timestamp DESC")
+    fun getActiveSosAlerts(): Flow<List<SosPacketEntity>>
 }

@@ -499,4 +499,27 @@ class SosViewModelTest {
             sosRepository.updateSosStatus(any(), SosPacketData.SosStatus.SENT)
         }
     }
+
+    @Test
+    fun `sos defaults to P10 severity and resumes on AUTHENTICATED peer`() = testScope.runTest {
+        every { nearbyRepository.getConnectedPeers() } returns emptyMap()
+        var saved: SosPacketData? = null
+        coEvery { sosRepository.enqueueSos(any()) } answers {
+            saved = firstArg()
+            true
+        }
+        coEvery { sosRepository.getActiveLocalSos() } answers { saved }
+
+        viewModel.toggleSos()
+        testScheduler.runCurrent()
+
+        assertEquals(10, saved?.severity)
+        assertEquals(SosViewModel.SosDeliveryState.QUEUED_OFFLINE, viewModel.deliveryStatus.value)
+
+        every { nearbyRepository.getConnectedPeers() } returns mapOf("ep_auth" to "peer-auth-1")
+        connectionStatesFlow.value = mapOf("ep_auth" to ConnectionState.AUTHENTICATED)
+        testScheduler.runCurrent()
+
+        assertEquals(SosViewModel.SosDeliveryState.TRANSMITTING, viewModel.deliveryStatus.value)
+    }
 }

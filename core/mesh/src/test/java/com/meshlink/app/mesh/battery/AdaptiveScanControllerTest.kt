@@ -69,4 +69,16 @@ class AdaptiveScanControllerTest {
         assertEquals(ScanStrategy.CONTINUOUS, controller.scanStrategy.value)
         assertEquals(1500L, controller.nextRestartDelayMs)
     }
+
+    @Test
+    fun `active SOS overrides low battery pause until 5 percent reserve`() {
+        controller.updateSettings(batteryLevel = 10, optimizationEnabled = true)
+        assertEquals(ScanStrategy.PAUSED, controller.scanStrategy.value)
+
+        controller.setSosActive(true)
+        assertEquals(ScanStrategy.CONTINUOUS, controller.scanStrategy.value)
+
+        controller.updateSettings(batteryLevel = 4, optimizationEnabled = true)
+        assertEquals(ScanStrategy.PAUSED, controller.scanStrategy.value)
+    }
 }

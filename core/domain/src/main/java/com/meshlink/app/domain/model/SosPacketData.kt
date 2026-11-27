@@ -13,14 +13,16 @@ data class SosPacketData(
     val senderId: String,
     val senderName: String = "",
     val emergencyType: EmergencyType = EmergencyType.OTHER,
-    val severity: Int = 3, // 1-5 scale
+    val severity: Int = 10, // 1-10 scale (P10 = life-safety SOS)
     val latitude: Double? = null,
     val longitude: Double? = null,
     val message: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val hopCount: Int = 0,
     val status: SosStatus = SosStatus.PENDING,
-    val beaconKey: String? = null
+    val beaconKey: String? = null,
+    val signature: String? = null,
+    val publicKey: String? = null
 ) {
     enum class EmergencyType {
         MEDICAL, FIRE, FLOOD, EARTHQUAKE, SECURITY, TRAPPED, LOST, OTHER
@@ -31,6 +33,7 @@ data class SosPacketData(
         QUEUED_OFFLINE,
         SENT,
         DELIVERED,
+        RECEIVED_BY_COMMAND,
         ACKNOWLEDGED,
         FAILED,
         EXPIRED,
@@ -46,6 +49,7 @@ data class SosPacketData(
                     "QUEUED", "QUEUED_OFFLINE" -> QUEUED_OFFLINE
                     "SENT", "TRANSMITTING" -> SENT
                     "DELIVERED" -> DELIVERED
+                    "RECEIVED_BY_COMMAND" -> RECEIVED_BY_COMMAND
                     "ACKNOWLEDGED", "RESPONDED", "PEER_ACKNOWLEDGED" -> ACKNOWLEDGED
                     "FAILED" -> FAILED
                     "EXPIRED" -> EXPIRED
@@ -88,6 +92,12 @@ data class SosPacketData(
             addProperty("status", status.name)
             if (!beaconKey.isNullOrBlank()) {
                 addProperty("beaconKey", beaconKey)
+            }
+            if (!signature.isNullOrBlank()) {
+                addProperty("signature", signature)
+            }
+            if (!publicKey.isNullOrBlank()) {
+                addProperty("publicKey", publicKey)
             }
         }
 
@@ -178,20 +188,28 @@ data class SosPacketData(
                 val beaconKey = if (obj.has("beaconKey") && !obj.get("beaconKey").isJsonNull) {
                     obj.get("beaconKey").asString
                 } else null
+                val signature = if (obj.has("signature") && !obj.get("signature").isJsonNull) {
+                    obj.get("signature").asString
+                } else null
+                val publicKey = if (obj.has("publicKey") && !obj.get("publicKey").isJsonNull) {
+                    obj.get("publicKey").asString
+                } else null
 
                 SosPacketData(
                     uuid = obj.get("uuid")?.asString ?: UUID.randomUUID().toString(),
                     senderId = obj.get("senderId")?.asString ?: "",
                     senderName = obj.get("senderName")?.asString ?: "",
                     emergencyType = eType,
-                    severity = obj.get("severity")?.asInt ?: 3,
+                    severity = obj.get("severity")?.asInt ?: 10,
                     latitude = validLat,
                     longitude = validLon,
                     message = obj.get("message")?.asString ?: "",
                     timestamp = obj.get("timestamp")?.asLong ?: System.currentTimeMillis(),
                     hopCount = obj.get("hopCount")?.asInt ?: 0,
                     status = status,
-                    beaconKey = beaconKey
+                    beaconKey = beaconKey,
+                    signature = signature,
+                    publicKey = publicKey
                 )
             } catch (e: Exception) {
                 null

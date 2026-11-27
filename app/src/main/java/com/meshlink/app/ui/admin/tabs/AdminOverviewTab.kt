@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.meshlink.app.R
 import com.meshlink.app.ui.admin.AdminAuditEntry
 import com.meshlink.app.ui.admin.AdminOverviewStats
+import com.meshlink.app.ui.admin.AdminSosAlertUi
 import com.meshlink.app.ui.admin.components.AdminEmptyState
 import com.meshlink.app.ui.admin.components.AdminPalette
 import com.meshlink.app.ui.admin.components.AdminStatChip
@@ -78,7 +79,9 @@ fun AdminOverviewTab(
     onJumpToAssignments: (String) -> Unit,
     gloveFriendly: Boolean = false,
     palette: AdminPalette = DarkAdminPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeSosAlerts: List<AdminSosAlertUi> = emptyList(),
+    onAcknowledgeSos: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -218,6 +221,61 @@ fun AdminOverviewTab(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+        }
+
+        if (activeSosAlerts.isNotEmpty()) {
+            items(activeSosAlerts.take(5), key = { it.uuid }) { alert ->
+                val locText = if (alert.latitude != null && alert.longitude != null) {
+                    String.format(Locale.US, "%.4f, %.4f", alert.latitude, alert.longitude)
+                } else {
+                    "Location pending"
+                }
+                val tsText = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(alert.timestamp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.panel)
+                        .border(1.dp, palette.criticalBorder, RoundedCornerShape(6.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "P${alert.severity} ${alert.emergencyType} · ${alert.senderName}",
+                            color = palette.criticalFg,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$tsText · ${alert.hopCount} hop(s) · $locText · ${alert.status}",
+                            color = palette.textMuted,
+                            fontSize = 11.sp
+                        )
+                        if (alert.message.isNotBlank()) {
+                            Text(
+                                text = alert.message.lines().firstOrNull().orEmpty(),
+                                color = palette.textPrimary,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onAcknowledgeSos(alert.uuid) },
+                        shape = RoundedCornerShape(4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primaryButtonBg,
+                            contentColor = palette.primaryButtonFg
+                        ),
+                        modifier = Modifier.heightIn(min = minTargetHeight)
+                    ) {
+                        Text("ACK", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

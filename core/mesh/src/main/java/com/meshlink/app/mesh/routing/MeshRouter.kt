@@ -64,7 +64,8 @@ class MeshRouter(
     private val userProfileManager: UserProfileManager,
     private val seenBeaconCache: SeenMessageCache = SeenMessageCache(),
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null
+    private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null,
+    private val sosRepository: com.meshlink.app.domain.repository.SosRepository? = null
 ) {
     @Inject
     constructor(
@@ -79,7 +80,8 @@ class MeshRouter(
         deviceRepository: DeviceRepository,
         pendingMessageRepository: PendingMessageRepository,
         userProfileManager: UserProfileManager,
-        settingsRepository: com.meshlink.app.domain.repository.SettingsRepository
+        settingsRepository: com.meshlink.app.domain.repository.SettingsRepository,
+        sosRepository: com.meshlink.app.domain.repository.SosRepository
     ) : this(
         context = context,
         myDeviceId = myDeviceId,
@@ -94,7 +96,8 @@ class MeshRouter(
         userProfileManager = userProfileManager,
         seenBeaconCache = SeenMessageCache(),
         clock = { System.currentTimeMillis() },
-        settingsRepository = settingsRepository
+        settingsRepository = settingsRepository,
+        sosRepository = sosRepository
     )
 
     private val notificationManager: NotificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -896,6 +899,30 @@ class MeshRouter(
         }
 
         if (msg.isSos) {
+            if (sosRepository != null && packet.originId != myDeviceId) {
+                val parsedSos = com.meshlink.app.domain.model.SosPacketData.fromJson(contentStr)
+                if (parsedSos != null && parsedSos.status == com.meshlink.app.domain.model.SosPacketData.SosStatus.CANCELLED) {
+                    sosRepository.cancelSos(parsedSos.uuid)
+                } else {
+                    val relayedSos = (parsedSos ?: com.meshlink.app.domain.model.SosPacketData(
+                        uuid = packet.messageId,
+                        senderId = packet.originId,
+                        senderName = packet.senderName,
+                        severity = 10,
+                        latitude = extractedLat,
+                        longitude = extractedLon,
+                        message = contentStr,
+                        timestamp = packet.timestamp,
+                        hopCount = packet.hopCount,
+                        status = com.meshlink.app.domain.model.SosPacketData.SosStatus.RELAYED
+                    )).copy(
+                        status = com.meshlink.app.domain.model.SosPacketData.SosStatus.RELAYED,
+                        hopCount = packet.hopCount
+                    )
+                    sosRepository.enqueueSos(relayedSos)
+                }
+            }
+
             val sender = packet.senderName.ifEmpty { "Unknown Peer" }
             val text = String(plaintext, Charsets.UTF_8)
             try {

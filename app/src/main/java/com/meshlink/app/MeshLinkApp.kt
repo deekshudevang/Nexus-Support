@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.worker.CloudSyncWorker
 import com.meshlink.app.worker.MeshCleanupWorker
 import dagger.hilt.android.HiltAndroidApp
@@ -57,6 +58,7 @@ class MeshLinkApp : Application(), Configuration.Provider {
         crashReporter.initialize()
         scheduleCleanupWork()
         scheduleCloudSyncWork()
+        scheduleGatewaySosSyncWork()
     }
 
     /**
@@ -96,5 +98,23 @@ class MeshLinkApp : Application(), Configuration.Provider {
             request
         )
         Timber.d("CloudSyncWorker scheduled (every 15m when connected)")
+    }
+
+    /**
+     * Schedules periodic [GatewaySyncWorker] (every 15m when connected) AND immediately enqueues
+     * an expedited WorkManager upload whenever any local or peer-relayed SOS needs cloud delivery.
+     */
+    private fun scheduleGatewaySosSyncWork() {
+        val periodicReq = PeriodicWorkRequestBuilder<GatewaySyncWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            )
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "gateway_sos_sync_periodic",
+            ExistingPeriodicWorkPolicy.KEEP,
+            periodicReq
+        )
+        Timber.d("GatewaySyncWorker scheduled (every 15m when connected)")
     }
 }

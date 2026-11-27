@@ -117,6 +117,11 @@ interface NearbyRepository {
      */
     fun cancelSos()
 
+    /** Stop broadcasting SOS and flood an authenticated cancellation JSON payload to peers. */
+    fun cancelSosWithPacket(cancelJson: String) {
+        cancelSos()
+    }
+
     /**
      * Checks all currently connected or authenticated peers for activity.
      * Peers inactive for longer than [timeoutMs] are disconnected and their routes invalidated.

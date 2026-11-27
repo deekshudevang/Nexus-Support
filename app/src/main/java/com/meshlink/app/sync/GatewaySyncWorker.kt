@@ -110,7 +110,7 @@ class GatewaySyncWorker @AssistedInject constructor(
                 }
             }
 
-            // 2. Retrieve all SOS packets from the local Room database that need sync
+            // 2. Retrieve all SOS packets needing initial upload or ACK polling
             val allPackets = sosDao.getAllPacketsBlocking()
             val packetsToSync = allPackets.filter {
                 it.status != "DELIVERED" && it.status != "ACKNOWLEDGED"
@@ -160,6 +160,9 @@ class GatewaySyncWorker @AssistedInject constructor(
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("X-Gateway-Key", gatewayKey)
             connection.setRequestProperty("Authorization", "Bearer $gatewayKey")
+            packetsToSync.firstOrNull()?.senderId?.takeIf { it.isNotBlank() }?.let { sender ->
+                connection.setRequestProperty("X-Device-Id", sender)
+            }
             if (ackAssignmentIds.isNotEmpty()) {
                 connection.setRequestProperty("X-Ack-Assignment-Ids", ackAssignmentIds.joinToString(","))
             }
@@ -177,8 +180,9 @@ class GatewaySyncWorker @AssistedInject constructor(
                 val responseBody = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
                 Timber.i("GatewaySyncWorker: Gateway returned $responseCode: $responseBody")
 
-                // Per-event receipt reconciliation & downlink assignment processing
-                val acknowledgedUuids = mutableSetOf<String>()
+                // Per-event receipt reconciliation, dispatcher SOS ACK back-channel, & downlink assignment processing
+                val statusUpdates = mutableMapOf<String, String>()
+                val localById = packetsToSync.associateBy { it.uuid }
                 val receivedDownlinks = mutableListOf<JSONObject>()
                 try {
                     val respObj = JSONObject(responseBody)
@@ -188,7 +192,32 @@ class GatewaySyncWorker @AssistedInject constructor(
                             val r = receipts.getJSONObject(i)
                             val uuid = r.optString("uuid")
                             if (uuid.isNotEmpty()) {
-                                acknowledgedUuids.add(uuid)
+                                val ackStatus = r.optString("ack_status", "")
+                                val localStatus = localById[uuid]?.status
+                                when {
+                                    ackStatus in listOf("ACKNOWLEDGED", "TRIAGED", "DISPATCHED", "ON_SCENE", "RESOLVED", "CLOSED") ->
+                                        statusUpdates[uuid] = "ACKNOWLEDGED"
+                                    localStatus == "CANCELLED" ->
+                                        statusUpdates[uuid] = "DELIVERED"
+                                    else ->
+                                        statusUpdates[uuid] = "RECEIVED_BY_COMMAND"
+                                }
+                            }
+                        }
+                    }
+
+                    if (respObj.has("sos_acks")) {
+                        val sosAcks = respObj.getJSONArray("sos_acks")
+                        for (i in 0 until sosAcks.length()) {
+                            val ack = sosAcks.getJSONObject(i)
+                            val uuid = ack.optString("uuid")
+                            val ackStatus = ack.optString("ack_status")
+                            if (uuid.isNotEmpty() && ackStatus.isNotBlank()) {
+                                statusUpdates[uuid] = if (ackStatus in listOf("ACKNOWLEDGED", "TRIAGED", "DISPATCHED", "ON_SCENE", "RESOLVED", "CLOSED")) {
+                                    "ACKNOWLEDGED"
+                                } else {
+                                    ackStatus
+                                }
                             }
                         }
                     }
@@ -249,18 +278,18 @@ class GatewaySyncWorker @AssistedInject constructor(
                     Timber.w(e, "Failed to parse receipt or downlink array, falling back to batch acknowledgement")
                 }
 
-                // If no specific receipts parsed, acknowledge all sent in batch
-                if (acknowledgedUuids.isEmpty()) {
+                // If no specific receipts parsed, mark batch received by command
+                if (statusUpdates.isEmpty()) {
                     for (p in packetsToSync) {
-                        acknowledgedUuids.add(p.uuid)
+                        statusUpdates[p.uuid] = if (p.status == "CANCELLED") "DELIVERED" else "RECEIVED_BY_COMMAND"
                     }
                 }
 
-                for (uuid in acknowledgedUuids) {
-                    sosDao.updateStatus(uuid, "ACKNOWLEDGED")
+                for ((uuid, nextStatus) in statusUpdates) {
+                    sosDao.updateStatus(uuid, nextStatus)
                 }
 
-                Timber.i("GatewaySyncWorker: Successfully reconciled ${acknowledgedUuids.size} SOS packets and ${receivedDownlinks.size} downlinks")
+                Timber.i("GatewaySyncWorker: Successfully reconciled ${statusUpdates.size} SOS packets and ${receivedDownlinks.size} downlinks")
                 Result.success()
             } else if (responseCode == 401 || responseCode == 403) {
                 Timber.e("GatewaySyncWorker: Authentication failure with gateway (HTTP $responseCode). Check X-Gateway-Key.")

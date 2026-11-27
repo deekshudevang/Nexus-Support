@@ -65,6 +65,7 @@ fun AdminDashboardScreen(
     viewModel: AdminDashboardViewModel = hiltViewModel()
 ) {
     val stats by viewModel.overviewStats.collectAsState()
+    val activeSosAlerts by viewModel.activeSosAlerts.collectAsState()
     val nodes by viewModel.nodes.collectAsState()
     val assignments by viewModel.assignments.collectAsState()
     val config by viewModel.config.collectAsState()
@@ -86,6 +87,7 @@ fun AdminDashboardScreen(
 
     AdminDashboardContent(
         stats = stats,
+        activeSosAlerts = activeSosAlerts,
         nodes = nodes,
         assignments = assignments,
         config = config,
@@ -107,7 +109,8 @@ fun AdminDashboardScreen(
         onUpdateAssignmentStatus = viewModel::updateAssignmentStatus,
         onSetUseNearby = viewModel::setUseNearby,
         onSetUseMeshtastic = viewModel::setUseMeshtastic,
-        onSetBatteryOptimization = viewModel::setBatteryOptimization
+        onSetBatteryOptimization = viewModel::setBatteryOptimization,
+        onAcknowledgeSos = viewModel::acknowledgeSosAlert
     )
 }
 
@@ -136,7 +139,9 @@ fun AdminDashboardContent(
     onUpdateAssignmentStatus: (String, String) -> Unit,
     onSetUseNearby: (Boolean) -> Unit,
     onSetUseMeshtastic: (Boolean) -> Unit,
-    onSetBatteryOptimization: (Boolean) -> Unit
+    onSetBatteryOptimization: (Boolean) -> Unit,
+    activeSosAlerts: List<AdminSosAlertUi> = emptyList(),
+    onAcknowledgeSos: (String) -> Unit = {}
 ) {
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var nodesFilter by remember { mutableStateOf("ALL") }
@@ -372,7 +377,9 @@ fun AdminDashboardContent(
                             selectedTabIndex = 2
                         },
                         gloveFriendly = gloveFriendly,
-                        palette = palette
+                        palette = palette,
+                        activeSosAlerts = activeSosAlerts,
+                        onAcknowledgeSos = onAcknowledgeSos
                     )
                     1 -> AdminNodesTab(
                         nodes = nodes,

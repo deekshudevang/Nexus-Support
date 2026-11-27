@@ -29,7 +29,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,11 +48,26 @@ fun SosScreen(
 ) {
     val isBroadcasting by viewModel.isBroadcasting.collectAsState()
     val deliveryStatus by viewModel.deliveryStatus.collectAsState()
+    val activeSosStartedAtMs by viewModel.activeSosStartedAtMs.collectAsState()
+    val retryAttempt by viewModel.retryAttempt.collectAsState()
     val gpsFixAvailable by viewModel.gpsFixAvailable.collectAsState()
     val activeUplink by viewModel.activeUplink.collectAsState()
     val incidentType by viewModel.incidentType.collectAsState()
     val includeGps by viewModel.includeGps.collectAsState()
     val includeMedical by viewModel.includeMedical.collectAsState()
+
+    var showCancelConfirmDialog by remember { mutableStateOf(false) }
+    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isBroadcasting, activeSosStartedAtMs) {
+        if (isBroadcasting && activeSosStartedAtMs != null) {
+            while (true) {
+                elapsedSeconds = ((System.currentTimeMillis() - (activeSosStartedAtMs ?: System.currentTimeMillis())) / 1000L).coerceAtLeast(0L)
+                delay(1000L)
+            }
+        } else {
+            elapsedSeconds = 0L
+        }
+    }
 
     val bg = MaterialTheme.colorScheme.background
     val primary = MaterialTheme.colorScheme.primary
@@ -103,28 +122,51 @@ fun SosScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
+                    val stageNumber = when (deliveryStatus) {
+                        SosViewModel.SosDeliveryState.PENDING -> 1
+                        SosViewModel.SosDeliveryState.QUEUED_OFFLINE,
+                        SosViewModel.SosDeliveryState.TRANSMITTING,
+                        SosViewModel.SosDeliveryState.DELIVERED -> 2
+                        SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> 3
+                        SosViewModel.SosDeliveryState.RECEIVED_BY_COMMAND -> 4
+                        SosViewModel.SosDeliveryState.DISPATCHER_ACKNOWLEDGED -> 5
+                        else -> 1
+                    }
                     Text(
                         text = when (deliveryStatus) {
-                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "DELIVERY CONFIRMED: PEER ACK RECEIVED"
-                            SosViewModel.SosDeliveryState.DELIVERED -> "RELAYED TO MESH PEER"
-                            SosViewModel.SosDeliveryState.TRANSMITTING -> "BROADCASTING BEACON (AWAITING PEER ACK)"
-                            SosViewModel.SosDeliveryState.QUEUED_OFFLINE -> "STORED IN OUTBOX (NO DIRECT PEERS — ADVERTISING)"
-                            SosViewModel.SosDeliveryState.PENDING -> "ENQUEUED: PENDING DISPATCH"
-                            SosViewModel.SosDeliveryState.FAILED -> "TRANSMISSION FAILED (ALL RETRIES EXHAUSTED)"
+                            SosViewModel.SosDeliveryState.DISPATCHER_ACKNOWLEDGED -> "STAGE 5/5: DISPATCHER ACKNOWLEDGED"
+                            SosViewModel.SosDeliveryState.RECEIVED_BY_COMMAND -> "STAGE 4/5: RECEIVED BY COMMAND SERVER"
+                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "STAGE 3/5: RELAY PEER CONFIRMED RECEIPT"
+                            SosViewModel.SosDeliveryState.DELIVERED -> "STAGE 2/5: RELAYED TO MESH PEER"
+                            SosViewModel.SosDeliveryState.TRANSMITTING -> "STAGE 2/5: TRANSMITTING TO CONNECTED PEERS"
+                            SosViewModel.SosDeliveryState.QUEUED_OFFLINE -> "STAGE 2/5: SAVED OFFLINE — SCANNING & ADVERTISING"
+                            SosViewModel.SosDeliveryState.PENDING -> "STAGE 1/5: SAVED LOCALLY — PREPARING SIGNAL"
+                            SosViewModel.SosDeliveryState.FAILED -> "RETRY EXHAUSTED — STILL QUEUED FOR RECONNECT"
                             SosViewModel.SosDeliveryState.EXPIRED -> "SIGNAL EXPIRED"
                             SosViewModel.SosDeliveryState.IDLE -> ""
                         },
                         color = when (deliveryStatus) {
+                            SosViewModel.SosDeliveryState.DISPATCHER_ACKNOWLEDGED,
+                            SosViewModel.SosDeliveryState.RECEIVED_BY_COMMAND,
                             SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED,
-                            SosViewModel.SosDeliveryState.DELIVERED -> Color(0xFF4CAF50)
+                            SosViewModel.SosDeliveryState.DELIVERED -> Color(0xFF10B981)
                             SosViewModel.SosDeliveryState.QUEUED_OFFLINE -> Color(0xFFF59E0B)
                             SosViewModel.SosDeliveryState.FAILED,
                             SosViewModel.SosDeliveryState.EXPIRED -> errorColor
-                            else -> errorColor.copy(alpha = 0.85f)
+                            else -> errorColor.copy(alpha = 0.9f)
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.5.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val mm = elapsedSeconds / 60L
+                    val ss = elapsedSeconds % 60L
+                    Text(
+                        text = String.format(java.util.Locale.US, "Elapsed: %02d:%02d  |  Mesh Attempt: %d/5  |  Stage %d/5", mm, ss, retryAttempt.coerceAtLeast(1), stageNumber),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -140,24 +182,97 @@ fun SosScreen(
             Icon(Icons.Default.GpsFixed, contentDescription = "GPS Status", tint = primary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = if (gpsFixAvailable) "GPS Fix: Acquired" else "GPS Signal: Searching...",
+                text = if (gpsFixAvailable) "GPS Fix: Acquired" else "GPS Location: Pending (SOS sends immediately)",
                 color = primary,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold
             )
         }
         
-        Spacer(modifier = Modifier.height(48.dp))
+        Spacer(modifier = Modifier.height(32.dp))
 
         SosInteractiveButton(
             isBroadcasting = isBroadcasting,
-            onToggle = { 
+            onToggle = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.toggleSos() 
+                if (isBroadcasting) {
+                    showCancelConfirmDialog = true
+                } else {
+                    viewModel.toggleSos()
+                }
             }
         )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (!isBroadcasting) {
+            OutlinedButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.toggleSos()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.5.dp, Color(0xFFDC2626))
+            ) {
+                Text(
+                    text = "TAP TO SEND SOS IMMEDIATELY",
+                    color = Color(0xFFDC2626),
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+            }
+        } else {
+            Button(
+                onClick = { showCancelConfirmDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
+                Text(
+                    text = "CANCEL ACTIVE SOS",
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+            }
+        }
+
+        if (showCancelConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showCancelConfirmDialog = false },
+                title = { Text("Cancel Active SOS?", fontWeight = FontWeight.Bold) },
+                text = { Text("This stops broadcasting your distress signal and notifies responders that you are safe.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showCancelConfirmDialog = false
+                            viewModel.toggleSos()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("CONFIRM CANCEL", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { showCancelConfirmDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("KEEP SENDING")
+                    }
+                }
+            )
+        }
         
-        Spacer(modifier = Modifier.height(56.dp))
+        Spacer(modifier = Modifier.height(36.dp))
 
         Text(
             text = "CONNECTION METHOD",
@@ -361,17 +476,27 @@ private fun SosInteractiveButton(
         label = "pulseAlpha"
     )
 
-    val errorColor = MaterialTheme.colorScheme.error
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val mainColor = if (isBroadcasting) errorColor else primaryColor
+    val errorColor = Color(0xFFDC2626)
+    val mainColor = if (isBroadcasting) errorColor else Color(0xFFB91C1C)
 
     Box(
         modifier = Modifier
             .size(240.dp)
-            .semantics { contentDescription = if (isBroadcasting) "Cancel SOS" else "Hold to send SOS" },
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = if (isBroadcasting) "Cancel active SOS emergency signal" else "Emergency SOS button. Hold 1.5 seconds or double-tap to send SOS."
+                customActions = listOf(
+                    CustomAccessibilityAction(
+                        label = if (isBroadcasting) "Cancel SOS" else "Send SOS"
+                    ) {
+                        onToggle()
+                        true
+                    }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
-        // Pulsing rings when broadcasting
+        // Pulsing beacon ring only while live critical distress broadcast is active
         if (isBroadcasting) {
             Box(
                 modifier = Modifier
@@ -386,15 +511,10 @@ private fun SosInteractiveButton(
             modifier = Modifier
                 .size(200.dp)
                 .scale(scale)
-                .shadow(
-                    elevation = if (isBroadcasting) 24.dp else 12.dp,
-                    shape = CircleShape,
-                    spotColor = mainColor
-                )
                 .clip(CircleShape)
                 .background(mainColor)
-                .border(4.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                .pointerInput(Unit) {
+                .border(3.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                .pointerInput(isBroadcasting) {
                     detectTapGestures(
                         onPress = {
                             isPressed = true
@@ -403,10 +523,8 @@ private fun SosInteractiveButton(
                             try {
                                 awaitRelease()
                                 val duration = System.currentTimeMillis() - pressStartTime
-                                if (duration > 500) { // Hold for 500ms to activate/cancel
+                                if (duration >= 1500) {
                                     onToggle()
-                                } else {
-                                    // Hint to hold longer
                                 }
                             } finally {
                                 isPressed = false
@@ -422,16 +540,16 @@ private fun SosInteractiveButton(
             ) {
                 if (isBroadcasting) {
                     Text(
-                        text = "✕",
+                        text = "ACTIVE",
                         color = Color.White,
-                        fontSize = 40.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Black,
-                        lineHeight = 40.sp
+                        lineHeight = 32.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "HOLD TO CANCEL",
-                        color = Color.White.copy(alpha = 0.9f),
+                        text = "HOLD 1.5s TO CANCEL",
+                        color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
@@ -447,8 +565,8 @@ private fun SosInteractiveButton(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "HOLD TO SEND",
-                        color = Color.White.copy(alpha = 0.9f),
+                        text = "HOLD 1.5s TO SEND",
+                        color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
@@ -457,11 +575,11 @@ private fun SosInteractiveButton(
             }
         }
         
-        // Progress ring during press
+        // Circular hold progress ring during 1.5s press
         if (isPressed) {
             val progress by animateFloatAsState(
                 targetValue = 1f,
-                animationSpec = tween(500, easing = LinearEasing),
+                animationSpec = tween(1500, easing = LinearEasing),
                 label = "holdProgress"
             )
             CircularProgressIndicator(
@@ -469,7 +587,7 @@ private fun SosInteractiveButton(
                 modifier = Modifier.size(220.dp),
                 color = Color.White,
                 strokeWidth = 6.dp,
-                trackColor = Color.Transparent
+                trackColor = Color.White.copy(alpha = 0.25f)
             )
         }
     }

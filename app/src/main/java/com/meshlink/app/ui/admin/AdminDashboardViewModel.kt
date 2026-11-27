@@ -59,6 +59,20 @@ data class AdminAssignmentUi(
     val offeredAt: Long
 )
 
+data class AdminSosAlertUi(
+    val uuid: String,
+    val senderId: String,
+    val senderName: String,
+    val emergencyType: String,
+    val severity: Int,
+    val hopCount: Int,
+    val timestamp: Long,
+    val latitude: Double?,
+    val longitude: Double?,
+    val status: String,
+    val message: String
+)
+
 data class AdminOverviewStats(
     val totalNodes: Int = 0,
     val connectedNodes: Int = 0,
@@ -352,6 +366,26 @@ class AdminDashboardViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val activeSosAlerts: StateFlow<List<AdminSosAlertUi>> = sosPacketDao.getActiveSosAlerts()
+        .combine(MutableStateFlow(Unit)) { list, _ ->
+            list.map { e ->
+                val hasCoords = (e.latitude != 0.0 || e.longitude != 0.0)
+                AdminSosAlertUi(
+                    uuid = e.uuid,
+                    senderId = e.senderId,
+                    senderName = e.senderName.ifBlank { "Node ${e.senderId.take(6)}" },
+                    emergencyType = e.emergencyType,
+                    severity = e.severity,
+                    hopCount = e.hopCount,
+                    timestamp = e.timestamp,
+                    latitude = if (hasCoords) e.latitude else null,
+                    longitude = if (hasCoords) e.longitude else null,
+                    status = e.status,
+                    message = e.message
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val overviewStats: StateFlow<AdminOverviewStats> = combine(
         nodes,
         sosPacketDao.getAll(),
@@ -359,7 +393,9 @@ class AdminDashboardViewModel @Inject constructor(
         systemUptime
     ) { currentNodes, sosList, currentAssignments, uptime ->
         val connected = currentNodes.count { it.connectionState == "CONNECTED" }
-        val activeSos = sosList.count { it.status == "PENDING" || it.status == "SENT" || it.status == "RELAYED" }
+        val activeSos = sosList.count {
+            it.status in setOf("PENDING", "QUEUED_OFFLINE", "SENT", "RELAYED", "ACTIVE", "RECEIVED_BY_COMMAND")
+        }
         val pendingAssignments = currentAssignments.count { it.status == "OFFERED" || it.status == "DISPATCHED" }
 
         AdminOverviewStats(
@@ -372,6 +408,14 @@ class AdminDashboardViewModel @Inject constructor(
             meshSyncState = if (connected > 0) "ACTIVE_MESH" else "LOCAL_ONLY"
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AdminOverviewStats())
+
+    fun acknowledgeSosAlert(uuid: String) {
+        if (!checkAuthorized("acknowledge SOS $uuid")) return
+        viewModelScope.launch {
+            sosPacketDao.updateStatus(uuid, "ACKNOWLEDGED")
+            recordAuditAction("SOS_ACKNOWLEDGED", "Admin locally acknowledged SOS $uuid")
+        }
+    }
 
     val config: StateFlow<AdminConfigUi> = combine(
         settingsRepository.useNearby,

@@ -35,9 +35,21 @@ class AdaptiveScanController @Inject constructor() {
     private var currentBatteryLevel = 100
     private var isOptimizationEnabled = true
     private var isManualPause = false
+    @Volatile private var isSosActive = false
 
     /** Returns the delay to wait before restarting advertising + discovery. */
-    val nextRestartDelayMs: Long get() = currentDelayMs
+    val nextRestartDelayMs: Long get() = if (isSosActive) FAST_DELAY_MS else currentDelayMs
+
+    fun setSosActive(active: Boolean) {
+        if (isSosActive != active) {
+            isSosActive = active
+            if (active) {
+                mode = ScanMode.FAST
+                currentDelayMs = FAST_DELAY_MS
+            }
+            updateStrategy()
+        }
+    }
 
     fun setManualPause(isPaused: Boolean) {
         isManualPause = isPaused
@@ -57,6 +69,7 @@ class AdaptiveScanController @Inject constructor() {
 
     private fun updateStrategy() {
         val newStrategy = when {
+            isSosActive && currentBatteryLevel > 5 -> ScanStrategy.CONTINUOUS
             isManualPause -> ScanStrategy.PAUSED
             isOptimizationEnabled && currentBatteryLevel <= CRITICAL_BATTERY_PCT -> ScanStrategy.PAUSED
             mode == ScanMode.SLOW -> ScanStrategy.INTERMITTENT

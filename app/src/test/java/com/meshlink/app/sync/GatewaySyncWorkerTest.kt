@@ -214,4 +214,52 @@ class GatewaySyncWorkerTest {
         // Verifies failed assignment was NOT marked as synced
         coVerify(exactly = 0) { assignmentDao.markSynced("asgn-fail-1") }
     }
+
+    @Test
+    fun `doWork reconciles RECEIVED_BY_COMMAND receipt and sos_acks back-channel`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        mockWebServer = server
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """{
+                        "status":"success",
+                        "synced_count":1,
+                        "receipts":[{"uuid":"sos-cmd-1","status":"RECEIVED_BY_COMMAND","synced":true}],
+                        "downlinks":[],
+                        "sos_acks":[{"uuid":"sos-acked-1","sender_id":"sender-1","ack_status":"ACKNOWLEDGED"}]
+                    }"""
+                )
+        )
+
+        coEvery { sosDao.getAllPacketsBlocking() } returns listOf(
+            SosPacketEntity(
+                uuid = "sos-cmd-1",
+                senderId = "sender-1",
+                senderName = "Sender 1",
+                emergencyType = "MEDICAL",
+                severity = 10,
+                latitude = 12.9,
+                longitude = 77.6,
+                message = "Need medic",
+                timestamp = 1700000200L,
+                status = "PENDING"
+            )
+        )
+
+        val input = Data.Builder()
+            .putString(GatewaySyncWorker.KEY_GATEWAY_URL, server.url("/api/v1/sync/sos").toString())
+            .build()
+        every { workerParams.inputData } returns input
+
+        val worker = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao)
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { sosDao.updateStatus("sos-cmd-1", "RECEIVED_BY_COMMAND") }
+        coVerify(exactly = 1) { sosDao.updateStatus("sos-acked-1", "ACKNOWLEDGED") }
+    }
 }
