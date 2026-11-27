@@ -585,7 +585,7 @@ export default function App() {
                 </span>
                 <button
                   type="button"
-                  aria-label="Collapse incident queue"
+                  aria-label="Hide incident queue"
                   onClick={toggleLeftCollapsed}
                   className="min-w-[44px] min-h-[44px] px-2 flex items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] border border-[#475569] rounded text-[11px] font-bold gap-1"
                 >

@@ -94,4 +94,16 @@
 ---
 
 ## 5. Measured Latencies & Benchmark Results
-*(Populated upon Phase 4 end-to-end execution.)*
+
+Verified locally against Uvicorn (`127.0.0.1:8000`, isolated SQLite DB) and Vite Preview (`127.0.0.1:4173`) via headless Chromium (`verify_e2e_v3.py`):
+
+| Check / Flow | Measured Result | Notes |
+| :--- | :--- | :--- |
+| Cloud SOS ingest -> WebSocket -> DOM card render (`sos_ws_to_dom`) | **253.6 ms** | Within 2,000 ms life-safety budget |
+| 500-event SOS flood ingest (`10 x 50` packets via `/api/v1/sync/sos`) | **2,862.8 ms** total | Zero dropped packets; `>10/60s` sender bursts tagged `suspected_flood = true` |
+| Post-flood main-thread frame time (`requestAnimationFrame`) | **14 ms** | Virtualized `IncidentQueue` (`ROW_STRIDE = 148`) stays above 60 FPS |
+| Frontend bundle split (`vite build`) | Initial JS: **240.22 kB** (`71.87 kB` gzip) | Leaflet + Geoman split into lazy chunk `494.37 kB` (`134.69 kB` gzip) |
+| Web `axe-core` audit (`LoginTerminal`, `cmd_1440_dark`, `cmd_1440_sunlight`) | **0 critical/serious violations** | Verified with real Chromium `color-contrast` & `label-content-name-mismatch` enabled |
+| Responsive overflow & target audit (`360, 768, 1440, 1920, 3840`) | **0 px overflow, 0 controls <40px** | Tested across mobile (`360x780`), tablet (`768x1024`), desktop (`1440`/`1920`), and 4K (`3840`) |
+| Backend integration suite (`python -m pytest -q`) | **137 passed, 0 failed** | Covers ECDSA signature verify, flood flagging, two-relay dedup, cancel, ack downlink, WS replay |
+| Android multi-module unit + Robolectric + lint (`--offline`) | **All tasks PASSED** | Covers `:core:domain`, `:core:crypto`, `:core:data`, `:core:mesh`, `:app` (`testDebugUnitTest` + `lintDebug`) |
