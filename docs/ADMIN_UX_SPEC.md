@@ -116,3 +116,32 @@ Every irreversible or field-impacting action requires explicit confirmation nami
 3. **Bulk Acknowledge Incidents (Web):** Confirmation modal lists exact **count** and **incident IDs/titles** being acknowledged; each generates an audit entry.
 4. **Unit Dispatch (Web):** Displays responder, role, Haversine distance, and enters a **true 5-second delayed commit queue** with live `"CANCEL DISPATCH (Xs)"` button — clicking cancel aborts the HTTP/mesh send before transmission.
 5. **Archive Custom Role (Web):** *"Archive Role [NAME]? — Existing assignments keep their historical label; new dispatches cannot select this role."*
+
+---
+
+## 6. v3 Web Layering Scale, Pill Tokens & SOS UX Contracts
+
+### 6.1 Z-Index Stacking Scale (`App.css`)
+Leaflet panes internally assign `z-index: 400..1000`. Isolating `.leaflet-container` guarantees modals and alerts never render beneath map tiles or controls:
+- `--z-map: 0` (`.leaflet-container` uses `isolation: isolate; z-index: 0;`)
+- `--z-overlay: 40` (Map Legend, offline map warning, radar badges)
+- `--z-sticky: 100` (TopHUD header & CAP ticker, mobile tab bar)
+- `--z-modal: 1200` (DispatchPanel, Bulk-Ack confirmation dialog, Incident Detail sheet, Role Manager)
+- `--z-toast: 1300` (5-second Delayed-Commit Undo toast, outcome notifications)
+
+### 6.2 Semantic Pill & Filled-CTA Contrast Tokens (Dark vs. Sunlight)
+Primary filled CTAs keep `bg-[#0369a1]` + `#FFFFFF` text (`5.93:1` AA) in **both** themes (never overridden to dark text under `.theme-sunlight`). Status pills switch cleanly via semantic CSS variables:
+
+| Pill Tier | Dark (`bg` / `text` / `border`) | Sunlight (`bg` / `text` / `border`) |
+|---|---|---|
+| **Critical / Reported** | `#7F1D1D` / `#FECACA` / `#DC2626` (`6.93:1`) | `#FEE2E2` / `#991B1B` / `#DC2626` (`6.47:1`) |
+| **Caution / Offered / Triaged** | `#451A03` / `#FDE68A` / `#D97706` (`12.03:1`) | `#FEF3C7` / `#92400E` / `#D97706` (`5.92:1`) |
+| **Operational / Online / Resolved** | `#064E3B` / `#A7F3D0` / `#059669` (`7.58:1`) | `#DCFCE7` / `#166534` / `#16A34A` (`5.79:1`) |
+| **Selected / Info / Acked** | `#082F49` / `#BAE6FD` / `#0284C7` (`9.24:1`) | `#E0F2FE` / `#075985` / `#0284C7` (`5.85:1`) |
+
+### 6.3 v3 Layout, Virtualization & Inspector Contracts
+- **Virtualization (`IncidentQueue`):** `ROW_STRIDE = 144px` (`h-[136px]` card + `8px` spacing) so every interactive title button, checkbox, and `DISPATCH` button meets `>= 44x44px` while rendering `<= 25` DOM cards at 2,000+ incidents.
+- **Incident Detail Inspector:** Collapsible right drawer on `>= 1280px` (`xl:`), modal/sheet on `< 1280px`. Shows coordinate fix / `AWAITING GPS FIX`, hop path, sender & signature verification (`ECDSA Signed` vs `Unverified Beacon` vs `Suspected Flood`), delivery/ACK timeline, and confirmed `Acknowledge`, `Resolve`, `Dispatch`, `Cancel` actions via `/api/v1/incidents/{id}/transition`.
+- **Android SOS Trigger (`SosScreen.kt`):**
+  - Supports **1.5s Hold-to-Send circular progress ring + haptic** AND **Tap -> 1.5s Confirm sheet + TalkBack `Role.Button` / custom actions** feeding the identical `SosViewModel.activateSos()` path (`<= 2s` commit latency), with a post-trigger **Cancel SOS** grace control that propagates `CANCELLED by sender` across mesh & cloud.
+  - Displays truthful live delivery stepper (`Queued on device` -> `Relayed (hop N)` -> `Reached gateway` -> `Received by command` -> `Acknowledged by dispatcher`), elapsed timer, next retry countdown, and explicit `"Unverified"`/`"No GPS Fix"` states.
