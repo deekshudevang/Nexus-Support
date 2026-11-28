@@ -16,7 +16,7 @@
 ---
 
 > **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Automated CI test suites are passing across all tiers (131 backend pytest, 19 frontend Vitest, Android Gradle unit tests & R8 release build), verified with Docker Compose PostgreSQL/PostGIS (`8a2c4f91d3b0`), Playwright web console E2E, and single-device Android emulator + physical phone LAN connectivity runs. However, live multi-device (2+ phones) over-the-air multi-hop RF testing, physical LoRa radio hardware validation, and production multi-region cloud clustering remain hardware/ops milestones. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md) and [docs/evidence/PHONE_TEST_CHECKLIST.md](docs/evidence/PHONE_TEST_CHECKLIST.md).
+> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Latest local CI checks pass across all tiers (135 backend pytest, 21 frontend Vitest + production Vite build + 0 npm audit vulnerabilities, 398 Android JUnit XML unit tests + lintDebug + assembleDebug, Playwright desktop/tablet/390x844 mobile E2E, Alembic head `9c3d5e72f4a1`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md) and [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md).
 
 ---
 
@@ -117,7 +117,7 @@ python main.py
 Verify backend health:
 ```bash
 curl -s http://localhost:8000/health
-# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"8a2c4f91d3b0",...}
+# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"9c3d5e72f4a1",...}
 ```
 
 **Environment Variables (`cloud/backend/.env`):**
@@ -193,39 +193,37 @@ docker compose up --build -d
 ## Live Demonstration Walkthrough
 
 To execute a complete end-to-end incident coordination walkthrough:
-1. **Walkthrough Guide**: Follow [scripts/demo_flow.md](scripts/demo_flow.md) for 7 copy-paste `curl` commands demonstrating SOS distress ingestion, auto-created incidents, dispatch assignment, gateway downlinks, and responder status sync.
-2. **Database Seeding**: Run `python scripts/seed_demo.py` to seed `org-nexus-demo`, dispatcher `demo_dispatcher` (`DemoPass123!`), and field responders.
-3. **Automated Integration Test**: Run `py -m pytest cloud/backend/test_pg_p33_demo_flow_integration.py -v` to verify the entire flow programmatically.
+1. **5-Minute Live Demo Script**: Follow [scripts/DEMO_5_MIN.md](scripts/DEMO_5_MIN.md) (or [scripts/demo_flow.md](scripts/demo_flow.md) for cURL steps).
+2. **Database Seeding**: Run `python scripts/seed_demo.py` to seed `org-nexus-demo`, admin `demo_admin`, dispatcher `demo_dispatcher` (`DemoPass123!`), devices, and responders.
+3. **Automated Integration Test**: Run `python -m pytest cloud/backend/test_pg_p33_demo_flow_integration.py -v` to verify the flow programmatically.
 
 ---
 
 ## Verification & Quality Gates
 
-Run clean test suites across all tiers:
-
 ```bash
-# 1. Backend tests (129 passed)
-py -m pytest cloud/backend -q
+# 1. Backend tests (135 passed)
+python -m pytest cloud/backend -q
 
-# 2. Frontend tests & production build (19 passed; VITE_API_URL & VITE_WS_URL required for prod build)
-npm --prefix cloud/frontend test -- --run
+# 2. Frontend tests & production build (21 passed; VITE_API_URL & VITE_WS_URL required)
+npm --prefix cloud/frontend test
 VITE_API_URL=https://api.example.com VITE_WS_URL=wss://api.example.com npm --prefix cloud/frontend run build
 
-# 3. Android unit tests (clean build + unit tests across all modules)
-.\gradlew.bat testDebugUnitTest
+# 3. Android unit tests, lint, and debug APK
+.\gradlew.bat testDebugUnitTest :core:domain:test lintDebug assembleDebug
 ```
 
 ---
 
 ## Project Documentation Index
 
-- [System Architecture](docs/ARCHITECTURE.md) — System topology, component ownership, data flows, and design decision analysis.
+- [Operational Runbook](docs/runbook.md) — Deployment, backup/restore, and recovery procedures.
+- [System Architecture](docs/ARCHITECTURE.md) — System topology, component ownership, data flows, and design decisions.
 - [Security Policy & Threat Model](docs/SECURITY.md) — STRIDE threat model, safety invariants, trust boundaries, and known gaps.
-- [Testing & Verification Guide](docs/TESTING.md) — Execution commands, baselines, and scope across all three tiers.
-- [Limitations & Future Work](docs/LIMITATIONS_AND_FUTURE_WORK.md) — Honest review of prototype constraints and future roadmap.
-- [Viva Examination Q&A Guide](docs/VIVA_QA.md) — 25 technical questions and answers for academic examination.
-- [Offline Tiles Hosting Guide](docs/OFFLINE_TILES_GUIDE.md) — Operational instructions for serving local map tiles in disaster zones.
-- [Acceptance Criteria](docs/ACCEPTANCE_CRITERIA.md) — Formal milestone acceptance criteria.
+- [Limitations & Future Work](docs/LIMITATIONS_AND_FUTURE_WORK.md) — Honest prototype boundaries and roadmap.
+- [Evidence Index](docs/EVIDENCE_INDEX.md) — Test logs, Playwright screenshots, and physical-device checklists.
+- [Release Checklist](docs/RELEASE_CHECKLIST.md) — Keystore env vars, production `.env`, HTTPS/Caddy, and migrations.
+- [Archive Index](docs/archive/INDEX.md) — Historical milestone audits and phase reports.
 
 ---
 

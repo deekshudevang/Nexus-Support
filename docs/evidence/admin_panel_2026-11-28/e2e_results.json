@@ -1,0 +1,10 @@
+{
+  "live_sos_latency_sec": 0.445,
+  "unread_badge": "NEW: 1",
+  "mobile_queue_audit": {
+    "overflowX": false,
+    "smallButtons": []
+  },
+  "console_errors": [],
+  "page_errors": []
+}

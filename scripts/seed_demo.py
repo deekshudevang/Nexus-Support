@@ -18,6 +18,9 @@ if backend_dir not in sys.path:
 
 from app.core.database import SessionLocal, Base, engine
 from app.core.security import hash_password
+from app.models.audit_log import AuditLogModel
+from app.models.device import DeviceModel
+from app.models.sos import SosPacketModel
 from app.models.user import UserModel
 from app.models.responder import ResponderModel
 from app.models.incident import IncidentModel
@@ -36,24 +39,49 @@ def seed_demo_data():
     demo_org = "org-nexus-demo"
 
     try:
-        # 1. Seed Dispatcher User
-        dispatcher_username = "demo_dispatcher"
-        user = session.query(UserModel).filter(UserModel.username == dispatcher_username).first()
-        if not user:
-            user = UserModel(
-                username=dispatcher_username,
-                email="dispatcher@nexus-demo.local",
-                password_hash=hash_password("DemoPass123!"),
-                role="dispatcher",
-                status="active",
-                organization_id=demo_org,
-                is_active=True,
-                created_at=now,
-            )
-            session.add(user)
-            print(f"[+] Created dispatcher user: {dispatcher_username} (pass: DemoPass123!)")
-        else:
-            print(f"[=] Dispatcher user {dispatcher_username} already exists.")
+        # 1. Seed Admin & Dispatcher Users
+        for uname, uemail, urole in [
+            ("demo_admin", "admin@nexus-demo.local", "admin"),
+            ("demo_dispatcher", "dispatcher@nexus-demo.local", "dispatcher"),
+        ]:
+            user = session.query(UserModel).filter(UserModel.username == uname).first()
+            if not user:
+                user = UserModel(
+                    username=uname,
+                    email=uemail,
+                    password_hash=hash_password("DemoPass123!"),
+                    role=urole,
+                    status="active",
+                    organization_id=demo_org,
+                    is_active=True,
+                    created_at=now,
+                )
+                session.add(user)
+                print(f"[+] Created {urole} user: {uname} (pass: DemoPass123!)")
+            else:
+                print(f"[=] User {uname} already exists.")
+
+        # 1b. Seed Enrolled Mesh/Gateway Devices
+        for dev_id, dev_role in [
+            ("node-alpha-phone", "field_node"),
+            ("node-bravo-phone", "field_node"),
+            ("gw-field-01", "gateway"),
+        ]:
+            dev = session.query(DeviceModel).filter(DeviceModel.device_id == dev_id).first()
+            if not dev:
+                session.add(
+                    DeviceModel(
+                        id=f"dev_{dev_id}",
+                        device_id=dev_id,
+                        public_key_pem="DEMO_PLACEHOLDER_PUBLIC_KEY",
+                        role=dev_role,
+                        organization_id=demo_org,
+                        status="ACTIVE",
+                        last_seen_at=now,
+                        created_at=now,
+                    )
+                )
+                print(f"[+] Enrolled demo device: {dev_id} ({dev_role})")
 
         session.flush()
 
@@ -142,21 +170,58 @@ def seed_demo_data():
                     severity=inc_spec["severity"],
                     status=inc_spec["status"],
                     organization_id=demo_org,
-                    source="OPERATOR",
+                    source="MESH_SOS",
+                    origin_channel="MESH_RELAY",
+                    gateway_device_id="gw-field-01",
+                    relay_device_id="node-bravo-phone",
+                    mesh_ack_at=now - 15,
                     latitude=inc_spec["lat"],
                     longitude=inc_spec["lon"],
                     version=1,
-                    created_at=now,
+                    created_at=now - 30,
                     updated_at=now,
                 )
                 session.add(inc)
+                if not session.query(SosPacketModel).filter(SosPacketModel.uuid == inc_spec["id"]).first():
+                    session.add(
+                        SosPacketModel(
+                            uuid=inc_spec["id"],
+                            senderId="node-alpha-phone",
+                            senderName="Civilian Alpha",
+                            emergencyType=inc_spec["category"],
+                            severity=inc_spec["severity"],
+                            latitude=inc_spec["lat"],
+                            longitude=inc_spec["lon"],
+                            gpsFixAvailable=True,
+                            message=inc_spec["description"],
+                            timestamp=now - 30,
+                            status="ACKNOWLEDGED",
+                            hopCount=2,
+                            originChannel="MESH_RELAY",
+                            gatewayDeviceId="gw-field-01",
+                            relayDeviceId="node-bravo-phone",
+                            meshAckAt=now - 15,
+                        )
+                    )
                 print(f"[+] Created sample incident: {inc_spec['title']} ({inc_spec['id']})")
             else:
                 print(f"[=] Incident {inc_spec['id']} already exists.")
 
+        session.add(
+            AuditLogModel(
+                event_type="DEMO_SEEDED",
+                actor_id="seed_demo.py",
+                organization_id=demo_org,
+                target_type="organization",
+                target_id=demo_org,
+                details={"responders": 2, "incidents": 2},
+                created_at=now,
+            )
+        )
         session.commit()
         print("\n[✓] Demo seeding completed successfully and idempotently!")
         print("    Organization: org-nexus-demo")
+        print("    Admin:        demo_admin / DemoPass123!")
         print("    Dispatcher:   demo_dispatcher / DemoPass123!")
         print("    Responders:   SAR-EAGLE-1 (node-alpha-phone), MEDIC-HAWK-2 (node-bravo-phone)")
         print("    Incidents:    inc-demo-001 (Sector 4 Search), inc-demo-002 (Creek Crossing Flood)\n")

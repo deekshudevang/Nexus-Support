@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Two-Phone Offline Nearby Connections SOS + Authenticated ACK Hardening:**
+  - `NearbyClient` / `GoogleNearbyClient` / `FakeNearbyClient` transport abstraction with `NexusMeshLogger` structured logging (`[NexusMesh]`) and `NearbyErrorMapper` actionable error reporting.
+  - AES-256-GCM authenticated payload encryption on SOS and ACK envelopes gated strictly behind `AUTHENTICATED` sessions and manual peer verification (`authenticationDigits` + SAS).
+  - Receiver persistence of mesh SOS packets directly to Room `sos_packets` with `cloudSynced = false`, `BuildConfig.DEBUG`-gated `DiagnosticsScreen`, and manual verification checklist (`docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md`).
+- **Admin & Dispatch Console Upgrade (Web + Backend + Android):**
+  - Backward-compatible provenance tracking (`originChannel`, `gatewayDeviceId`, `relayDeviceId`, `meshAckAt`) + Alembic migration `9c3d5e72f4a1` and unified `alert_manager` WebSocket event delivery.
+  - Additive `/api/v1/admin/*` endpoints: system health (`/api/v1/admin/health`), 6-step lifecycle status chain (`/api/v1/admin/incidents/{id}/status-chain`), responder reassignment (`/reassign`), escalation + watchdog (`/escalate`, `/admin/escalations/check`), close with notes (`/close`), tenant-scoped RBAC user management (`/admin/users`), tenant-isolated device management (`/api/v1/devices`), and filtered audit logs with CSV export (`/admin/audit-logs`, `/admin/audit-logs/export`).
+  - Web console (`App.jsx`, `TopHUD`, `IncidentQueue`, `DispatchPanel`, `TacticalMap`, `EventTimeline`, `AdminOperationsPanel`, `LoginTerminal`): live SOS alert chime on all severities, unread counter, WS drop REST backfill & `uuid` dedupe, high-contrast Sunlight theme toggle (`data-theme="sunlight"`), prominence connection-lost banner, `>= 44px` touch targets, keyboard accessibility, and responsive 390x844/768/desktop layout.
+  - Android `AdminDashboardScreen` & `AdminDashboardViewModel` mirroring incidents, provenance, lifecycle status chain, responder assignment, escalation, and health telemetry with `>= 48dp` touch targets.
+- **CI, Docs & Release Prep (`v1.0.0-rc2`):**
+  - Updated `.github/workflows/ci.yml` (`m3-15-to-m3-24-production` trigger, explicit Vite production URLs, and tracked-source secret scan job).
+  - Archived historical milestone/baseline docs to `docs/archive/` (`docs/archive/INDEX.md`), added `docs/RELEASE_CHECKLIST.md`, `docs/EVIDENCE_INDEX.md`, `scripts/DEMO_5_MIN.md`, and expanded `scripts/seed_demo.py`.
+
+### Fixed
+- Resolved thread-pool `asyncio.run` deadlock in `outbox_publisher.py` + `alert_manager.py` and unshadowed `AlertConnectionManager` in `cloud/backend/main.py`.
+- Fixed `TacticalMap.jsx` infinite re-render (`Maximum update depth exceeded`) and mobile tab `ResizeObserver` `invalidateSize()` map resizing.
+- Enforced `DeviceModel.organization_id == actor.organization_id` tenant isolation in `cloud/backend/app/api/v1/devices.py`.
+
+### Earlier M3 / Integration Changes
 - **Unified Connectivity & Runtime Provisioning:**
   - Android `SettingsScreen` / `SettingsViewModel` "Cloud Gateway Connectivity" card with DataStore `backendBaseUrl`, Tink-encrypted `gatewayKey`, live `/health` + `/health/ready` `"Test Connection"`, `"Sync Now"`, and truthful sync telemetry.
   - Room schema v15 -> v16 (`MIGRATION_15_16`) adding `cloudSynced` to `sos_packets` so peer mesh ACKs never suppress gateway cloud upload.
