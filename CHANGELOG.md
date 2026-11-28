@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Typed Message Parsing, Deterministic Ordering, Theme Modes & Motion Polish (Android + Web):**
+  - Sealed `MessageUiModel` hierarchy (`Chat`, `Sos`, `Ack`, `System`, `Location`, `Assignment`, `Unknown`), thread-safe bounded-LRU `MessageContentMapper` (32 KB guard, malformed/corrupt/unknown safe fallback, zero raw `{` JSON leakage), and `ChatTimelineBuilder` (strict `(timestamp, id)` sorting, ID deduplication, `Today`/`Yesterday`/`dd MMM yyyy` date headers, unread divider).
+  - Rich typed Compose message cards in `ChatMessageComponents.kt` + `ChatScreen` (delivery state ticks morph + Retry action, SOS severity icon+color+text badges, coordinates/`"No location"` + `"Open on Map"`, compact ACK/System rows, debug-only `Unknown` details, smart bottom auto-scroll) plus clean `HomeViewModel`, `MeshRouter` notification, and `MessageSummaryServiceImpl` previews.
+  - Shared `cloud/frontend/src/utils/payloadFormatter.js` wired across `EventTimeline.jsx`, `IncidentQueue.jsx`, and `DispatchPanel.jsx` (with deterministic ordering, incident grouping, and `DEV`/debug-only raw payload drawer) + `TopHUD` `CountUpNumber` & `prefers-reduced-motion`-safe card transitions.
+  - True persisted Android `ThemeMode` (`DARK`, `LIGHT`, `SUNLIGHT`) via `SettingsRepository` + `Theme.kt` WCAG AA/AAA palettes, `TextMuted` dark contrast upgrade (`#94A3B8`), `ConnectionStatusChip`, and `SettingsScreen` theme selector.
 - **Two-Phone Offline Nearby Connections SOS + Authenticated ACK Hardening:**
   - `NearbyClient` / `GoogleNearbyClient` / `FakeNearbyClient` transport abstraction with `NexusMeshLogger` structured logging (`[NexusMesh]`) and `NearbyErrorMapper` actionable error reporting.
   - AES-256-GCM authenticated payload encryption on SOS and ACK envelopes gated strictly behind `AUTHENTICATED` sessions and manual peer verification (`authenticationDigits` + SAS).

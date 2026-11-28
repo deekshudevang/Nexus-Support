@@ -1,0 +1,35 @@
+UI & Typed Message Upgrade Verification Summary (2026-11-28)
+Branch: m3-15-to-m3-24-production
+
+1. Android Automated Verification:
+   - Command: .\gradlew.bat :core:domain:test && .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
+   - Result: BUILD SUCCESSFUL
+   - JUnit XML Totals: TOTAL=415 (app=214, core=201), FAILURES=0, ERRORS=0, SKIPPED=0
+   - Robolectric Compose UI Tests (SDK 34):
+     * ChatTimelineScreenTest: verified Chat/SOS/Ack/Location/Assignment/Unknown rendering, Today header, Retry tap, Open on Map tap, zero raw JSON keys/braces displayed.
+     * ThemeAndContrastUiTest: verified Dark/Light/Sunlight palettes render distinct high-contrast schemes and ConnectionStatusChip displays text alongside icon.
+
+2. Backend Verification:
+   - Command: python -m pytest cloud/backend -v
+   - Result: 135 passed, 0 failed (2 deprecation warnings).
+
+3. Frontend Verification:
+   - Command: npm --prefix cloud/frontend test
+   - Result: 5 test files passed, 25 tests passed (including payloadFormatter.test.js).
+   - Command: VITE_API_URL=http://127.0.0.1:8000 VITE_WS_URL=ws://127.0.0.1:8000 npm --prefix cloud/frontend run build
+   - Result: Built dist/ in 1.48s cleanly.
+
+4. Live Playwright Web E2E Evidence:
+   - Script: docs/evidence/ui_upgrade_2026-11-28/e2e_verify_ui.py
+   - live_sos_latency_sec: 0.35
+   - mobile_390_overflow: false
+   - console_errors: []
+   - page_errors: []
+   - Captured & visually verified screenshots:
+     * 01_desktop_dark_formatted_timeline.png
+     * 02_desktop_sunlight_high_contrast.png
+     * 03_mobile_390x844_dark.png
+     * 04_mobile_390x844_font_200pct.png
+
+5. Explicit Unverified / Physical Hardware Scope:
+   - adb / Android Emulator CLI were unavailable in this shell session; physical-device frame timing profiling and live Android TalkBack / two-phone Nearby Connections over-the-air verification were NOT run here.

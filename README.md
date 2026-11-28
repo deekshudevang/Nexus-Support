@@ -16,7 +16,7 @@
 ---
 
 > **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Latest local CI checks pass across all tiers (135 backend pytest, 21 frontend Vitest + production Vite build + 0 npm audit vulnerabilities, 398 Android JUnit XML unit tests + lintDebug + assembleDebug, Playwright desktop/tablet/390x844 mobile E2E, Alembic head `9c3d5e72f4a1`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md) and [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md).
+> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Latest local CI checks pass across all tiers (135 backend pytest, 25 frontend Vitest + production Vite build, 415 Android JUnit XML unit tests + lintDebug + assembleDebug, Playwright desktop/mobile E2E with 0.35s live SOS latency & 0 console/page errors, Alembic head `9c3d5e72f4a1`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, physical Android frame-timing/TalkBack screen-reader checks, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md) and [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md).
 
 ---
 
