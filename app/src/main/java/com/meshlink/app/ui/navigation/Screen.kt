@@ -92,6 +92,12 @@ sealed interface Screen {
         val route: String = "assignments"
     }
 
+    /** Full-screen: Mobile Admin & Command Dashboard */
+    @Serializable
+    data object AdminDashboard : Screen {
+        val route: String = "admin_dashboard"
+    }
+
     /** Full-screen: Individual chat with type-safe parameters */
     @Serializable
     data class Chat(

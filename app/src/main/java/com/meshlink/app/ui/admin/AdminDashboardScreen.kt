@@ -1,0 +1,468 @@
+package com.meshlink.app.ui.admin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.data.remote.IncidentStatusChainDto
+import com.meshlink.app.data.remote.ResponderDto
+import com.meshlink.app.ui.components.EmptyStateView
+import com.meshlink.app.ui.components.NexusCard
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminDashboardScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: AdminDashboardViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val incidents by viewModel.incidents.collectAsStateWithLifecycle()
+    val pendingLocalCount by viewModel.pendingLocalSyncCount.collectAsStateWithLifecycle()
+
+    var usernameInput by remember { mutableStateOf("operator") }
+    var secretInput by remember { mutableStateOf("") }
+    var assignTargetIncidentId by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = "COMMAND & ADMIN CONSOLE",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (uiState.isAuthenticated) {
+                                "Cloud Connected (${uiState.operatorRole ?: "operator"})"
+                            } else {
+                                "Offline Local Queue Mode"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (uiState.isAuthenticated) {
+                        IconButton(
+                            onClick = { viewModel.refreshCloudData() },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Admin Data")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!uiState.isAuthenticated) {
+                item {
+                    NexusCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Operator Cloud Sign-In",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Sign in to load live multi-device incidents, dispatch responders, and inspect system health. Local SOS packets stay visible offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = usernameInput,
+                                onValueChange = { usernameInput = it },
+                                label = { Text("Username") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = secretInput,
+                                onValueChange = { secretInput = it },
+                                label = { Text("Operator Token or Password") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = { viewModel.signInAndLoad(usernameInput, secretInput) },
+                                enabled = !uiState.isLoading && secretInput.isNotBlank(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(if (uiState.isLoading) "CONNECTING..." else "CONNECT COMMAND CONSOLE", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            uiState.errorMessage?.let { err ->
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
+                }
+            }
+
+            uiState.actionBanner?.let { banner ->
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                            Text(banner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+                    }
+                }
+            }
+
+            // System Health Summary Card
+            item {
+                NexusCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    imageVector = if (uiState.health?.database_status == "ok") Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text("SYSTEM HEALTH", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            }
+                            if (uiState.isAuthenticated) {
+                                OutlinedButton(
+                                    onClick = { viewModel.signOut() },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("SIGN OUT")
+                                }
+                            }
+                        }
+
+                        val h = uiState.health
+                        if (h != null) {
+                            Text(
+                                text = "Backend: ${h.backend_status.uppercase()} | DB: ${h.database_status.uppercase()} | WS Clients: ${h.websocket_subscribers}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "Outbox Queue: ${h.outbox_queue_size} | Devices: ${h.devices.size} | Local Pending Sync: $pendingLocalCount",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            h.last_error?.let { lastErr ->
+                                Text(
+                                    text = "Last Error (${lastErr.source}): ${lastErr.message}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Local Store-&-Forward Queue: $pendingLocalCount unsynced SOS packets",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "INCIDENT QUEUE (${incidents.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (incidents.isEmpty()) {
+                item {
+                    EmptyStateView(
+                        icon = Icons.Default.Info,
+                        title = "No Incidents Recorded",
+                        message = "Distress signals synced to cloud or stored locally via mesh will appear here."
+                    )
+                }
+            } else {
+                items(incidents, key = { it.uuid }) { inc ->
+                    AdminIncidentCard(
+                        incident = inc,
+                        isChainExpanded = uiState.selectedChainIncidentId == inc.uuid,
+                        chain = uiState.statusChains[inc.uuid],
+                        canCloudDispatch = uiState.isAuthenticated && uiState.responders.isNotEmpty(),
+                        onToggleChain = { viewModel.toggleStatusChain(inc.uuid) },
+                        onOpenAssignDialog = { assignTargetIncidentId = inc.uuid },
+                        onEscalate = { viewModel.escalateIncident(inc.uuid) }
+                    )
+                }
+            }
+        }
+    }
+
+    val targetIncident = assignTargetIncidentId
+    if (targetIncident != null) {
+        ResponderPickerDialog(
+            incidentId = targetIncident,
+            responders = uiState.responders,
+            onDismiss = { assignTargetIncidentId = null },
+            onSelectResponder = { respId ->
+                assignTargetIncidentId = null
+                viewModel.assignResponder(targetIncident, respId)
+            }
+        )
+    }
+}
+
+@Composable
+private fun AdminIncidentCard(
+    incident: AdminIncidentItem,
+    isChainExpanded: Boolean,
+    chain: IncidentStatusChainDto?,
+    canCloudDispatch: Boolean,
+    onToggleChain: () -> Unit,
+    onOpenAssignDialog: () -> Unit,
+    onEscalate: () -> Unit
+) {
+    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val normalizedMs = if (incident.timestamp < 1_000_000_000_000L) incident.timestamp * 1000 else incident.timestamp
+    val sevColor = when {
+        incident.severity >= 8 -> MaterialTheme.colorScheme.error
+        incident.severity >= 5 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = sevColor, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "${incident.emergencyType} (SEV ${incident.severity})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = sevColor
+                    )
+                }
+                Text(
+                    text = incident.status,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Text(
+                text = incident.message.ifBlank { "Distress signal without message" },
+                style = MaterialTheme.typography.bodyMedium
+            )
+
+            Text(
+                text = "From: ${incident.senderName} | ${incident.originChannel} (Hop ${incident.hopCount}) | ${timeFormatter.format(Date(normalizedMs))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onToggleChain,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(if (isChainExpanded) "HIDE CHAIN" else "STATUS CHAIN")
+                }
+
+                if (canCloudDispatch) {
+                    Button(
+                        onClick = onOpenAssignDialog,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("ASSIGN")
+                    }
+                    Button(
+                        onClick = onEscalate,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("ESCALATE")
+                    }
+                }
+            }
+
+            if (isChainExpanded && chain != null) {
+                HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "LIFECYCLE STATUS CHAIN",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    chain.steps.forEach { step ->
+                        val stepTs = step.timestamp?.let {
+                            val ms = if (it < 1_000_000_000_000L) it * 1000 else it
+                            timeFormatter.format(Date(ms))
+                        } ?: "Pending"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${if (step.completed) "[OK]" else "[..]"} ${step.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (step.completed) FontWeight.Bold else FontWeight.Normal
+                            )
+                            Text(
+                                text = stepTs,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResponderPickerDialog(
+    incidentId: String,
+    responders: List<ResponderDto>,
+    onDismiss: () -> Unit,
+    onSelectResponder: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Assign Responder (${incidentId.take(8)})", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                responders.forEach { r ->
+                    OutlinedButton(
+                        onClick = { onSelectResponder(r.id) },
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(r.callsign, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(8.dp))
+                            Text("${r.responder_type} (${r.availability})")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("CANCEL")
+            }
+        }
+    )
+}

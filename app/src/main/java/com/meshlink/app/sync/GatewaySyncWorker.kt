@@ -182,8 +182,16 @@ class GatewaySyncWorker @AssistedInject constructor(
                 return@withContext Result.success()
             }
 
+            val primaryDeviceId = packetsToSync.firstOrNull()?.senderId?.takeIf { it.isNotBlank() }
+                ?: inputData.getString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
+                ?: allPackets.firstOrNull { it.senderId.isNotBlank() }?.senderId
+                ?: runCatching {
+                    Settings.Secure.getString(applicationContext.contentResolver, Settings.Secure.ANDROID_ID)
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+
             val payload = packetsToSync.map { packet ->
                 val hasFix = (packet.latitude != 0.0 || packet.longitude != 0.0)
+                val isRelayed = packet.hopCount > 0 || (!primaryDeviceId.isNullOrBlank() && packet.senderId != primaryDeviceId)
                 SosSyncPacketDto(
                     uuid = packet.uuid,
                     senderId = packet.senderId,
@@ -196,17 +204,14 @@ class GatewaySyncWorker @AssistedInject constructor(
                     message = packet.message,
                     timestamp = packet.timestamp,
                     status = packet.status,
-                    hopCount = packet.hopCount
+                    hopCount = packet.hopCount,
+                    originChannel = if (isRelayed) "MESH_RELAY" else "DIRECT_CLOUD",
+                    gatewayDeviceId = primaryDeviceId,
+                    meshAckAt = if (packet.status == "ACKNOWLEDGED" || packet.status == "DELIVERED") packet.timestamp else null
                 )
             }
 
             val ackAssignmentIds = unsyncedAssignments.map { it.id }.joinToString(",").takeIf { it.isNotBlank() }
-            val primaryDeviceId = packetsToSync.firstOrNull()?.senderId?.takeIf { it.isNotBlank() }
-                ?: inputData.getString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
-                ?: allPackets.firstOrNull { it.senderId.isNotBlank() }?.senderId
-                ?: runCatching {
-                    Settings.Secure.getString(applicationContext.contentResolver, Settings.Secure.ANDROID_ID)
-                }.getOrNull()?.takeIf { it.isNotBlank() }
 
             val response = backendService.syncSos(
                 packets = payload,

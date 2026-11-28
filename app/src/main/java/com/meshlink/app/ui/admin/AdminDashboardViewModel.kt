@@ -1,0 +1,283 @@
+package com.meshlink.app.ui.admin
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.meshlink.app.data.local.dao.SosPacketDao
+import com.meshlink.app.data.remote.AdminHealthDto
+import com.meshlink.app.data.remote.AdminLoginRequest
+import com.meshlink.app.data.remote.DispatchAssignmentRequest
+import com.meshlink.app.data.remote.EscalateRequest
+import com.meshlink.app.data.remote.IncidentStatusChainDto
+import com.meshlink.app.data.remote.MeshBackendService
+import com.meshlink.app.data.remote.ResponderDto
+import com.meshlink.app.data.remote.SosSyncPacketDto
+import com.meshlink.app.data.remote.StatusChainStepDto
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class AdminIncidentItem(
+    val uuid: String,
+    val emergencyType: String,
+    val severity: Int,
+    val senderName: String,
+    val message: String,
+    val status: String,
+    val timestamp: Long,
+    val hopCount: Int,
+    val originChannel: String,
+    val gatewayDeviceId: String?,
+    val relayDeviceId: String?,
+    val cloudSynced: Boolean
+)
+
+data class AdminDashboardUiState(
+    val isAuthenticated: Boolean = false,
+    val operatorRole: String? = null,
+    val isLoading: Boolean = false,
+    val health: AdminHealthDto? = null,
+    val responders: List<ResponderDto> = emptyList(),
+    val statusChains: Map<String, IncidentStatusChainDto> = emptyMap(),
+    val selectedChainIncidentId: String? = null,
+    val errorMessage: String? = null,
+    val actionBanner: String? = null
+)
+
+@HiltViewModel
+class AdminDashboardViewModel @Inject constructor(
+    private val sosPacketDao: SosPacketDao,
+    private val backendService: MeshBackendService
+) : ViewModel() {
+
+    private var authHeader: String? = null
+
+    private val _uiState = MutableStateFlow(AdminDashboardUiState())
+    val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
+
+    private val _cloudIncidents = MutableStateFlow<List<SosSyncPacketDto>>(emptyList())
+
+    val pendingLocalSyncCount: StateFlow<Int> = sosPacketDao.getPendingCloudSyncCountFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val incidents: StateFlow<List<AdminIncidentItem>> = combine(
+        sosPacketDao.getAll(),
+        _cloudIncidents
+    ) { localEntities, cloudDtos ->
+        val merged = linkedMapOf<String, AdminIncidentItem>()
+
+        cloudDtos.forEach { dto ->
+            val channel = dto.originChannel ?: if (dto.hopCount > 0) "MESH_RELAY" else "DIRECT_CLOUD"
+            merged[dto.uuid] = AdminIncidentItem(
+                uuid = dto.uuid,
+                emergencyType = dto.emergencyType,
+                severity = dto.severity,
+                senderName = dto.senderName.ifBlank { dto.senderId },
+                message = dto.message,
+                status = dto.status,
+                timestamp = dto.timestamp,
+                hopCount = dto.hopCount,
+                originChannel = channel,
+                gatewayDeviceId = dto.gatewayDeviceId,
+                relayDeviceId = dto.relayDeviceId,
+                cloudSynced = true
+            )
+        }
+
+        localEntities.forEach { entity ->
+            if (!merged.containsKey(entity.uuid)) {
+                merged[entity.uuid] = AdminIncidentItem(
+                    uuid = entity.uuid,
+                    emergencyType = entity.emergencyType,
+                    severity = entity.severity,
+                    senderName = entity.senderName.ifBlank { entity.senderId },
+                    message = entity.message,
+                    status = entity.status,
+                    timestamp = entity.timestamp,
+                    hopCount = entity.hopCount,
+                    originChannel = if (entity.hopCount > 0) "MESH_RELAY" else "LOCAL_MESH",
+                    gatewayDeviceId = null,
+                    relayDeviceId = null,
+                    cloudSynced = entity.cloudSynced
+                )
+            }
+        }
+
+        merged.values.sortedByDescending { it.timestamp }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun signInAndLoad(username: String, passwordOrToken: String) {
+        val cleanSecret = passwordOrToken.trim()
+        if (cleanSecret.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Enter operator token or password") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                // Allow direct JWT/operator token paste OR username/password exchange
+                val bearerHeader = if (cleanSecret.count { it == '.' } == 2) {
+                    "Bearer $cleanSecret"
+                } else {
+                    try {
+                        val loginResp = backendService.loginOperator(
+                            AdminLoginRequest(
+                                username = username.trim().ifBlank { "operator" },
+                                password = cleanSecret
+                            )
+                        )
+                        _uiState.update { it.copy(operatorRole = loginResp.role) }
+                        "Bearer ${loginResp.token}"
+                    } catch (_: Exception) {
+                        "Bearer $cleanSecret"
+                    }
+                }
+                authHeader = bearerHeader
+                _uiState.update { it.copy(isAuthenticated = true) }
+                refreshCloudData()
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isAuthenticated = false,
+                        errorMessage = e.message ?: "Authentication failed"
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshCloudData() {
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val health = backendService.getAdminHealth(header)
+                val sosList = backendService.getSosIncidents(header)
+                val responders = runCatching { backendService.getResponders(header) }.getOrDefault(emptyList())
+                _cloudIncidents.value = sosList
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isAuthenticated = true,
+                        health = health,
+                        responders = responders,
+                        errorMessage = null
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Cloud sync error: ${e.message ?: "unreachable"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleStatusChain(incidentId: String) {
+        val current = _uiState.value.selectedChainIncidentId
+        if (current == incidentId) {
+            _uiState.update { it.copy(selectedChainIncidentId = null) }
+            return
+        }
+        _uiState.update { it.copy(selectedChainIncidentId = incidentId) }
+
+        val header = authHeader
+        if (header == null) {
+            // Derive local offline chain preview from local Room packet
+            val local = incidents.value.find { it.uuid == incidentId } ?: return
+            val acked = local.status in setOf("ACKNOWLEDGED", "DELIVERED")
+            _uiState.update {
+                it.copy(
+                    statusChains = it.statusChains + (
+                        incidentId to IncidentStatusChainDto(
+                            incident_id = incidentId,
+                            status = local.status,
+                            steps = listOf(
+                                StatusChainStepDto("SENT", "Sent", completed = true, timestamp = local.timestamp),
+                                StatusChainStepDto("MESH_ACK", "Mesh ACK", completed = acked, timestamp = if (acked) local.timestamp else null),
+                                StatusChainStepDto("CLOUD_RECEIVED", "Cloud Received", completed = local.cloudSynced),
+                                StatusChainStepDto("DISPATCHED", "Dispatched", completed = false),
+                                StatusChainStepDto("RESPONDER_ACKNOWLEDGED", "Responder ACK", completed = false),
+                                StatusChainStepDto("RESOLVED", "Resolved", completed = false)
+                            )
+                        )
+                    )
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val chain = backendService.getIncidentStatusChain(incidentId, header)
+                _uiState.update {
+                    it.copy(statusChains = it.statusChains + (incidentId to chain))
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "Failed to load status chain: ${e.message}") }
+            }
+        }
+    }
+
+    fun assignResponder(incidentId: String, responderId: String) {
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                backendService.assignResponder(
+                    incidentId = incidentId,
+                    req = DispatchAssignmentRequest(responder_id = responderId),
+                    authHeader = header
+                )
+                _uiState.update { it.copy(actionBanner = "Responder assigned to incident ${incidentId.take(8)}") }
+                refreshCloudData()
+                val updatedChain = runCatching { backendService.getIncidentStatusChain(incidentId, header) }.getOrNull()
+                if (updatedChain != null) {
+                    _uiState.update { it.copy(statusChains = it.statusChains + (incidentId to updatedChain)) }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, errorMessage = "Dispatch failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun escalateIncident(incidentId: String) {
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                val resp = backendService.escalateIncident(
+                    incidentId = incidentId,
+                    req = EscalateRequest(reason = "Escalated from Android Command Console"),
+                    authHeader = header
+                )
+                _uiState.update {
+                    it.copy(actionBanner = "Escalated to P${resp.priority ?: 1}")
+                }
+                refreshCloudData()
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, errorMessage = "Escalation failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        authHeader = null
+        _cloudIncidents.value = emptyList()
+        _uiState.value = AdminDashboardUiState()
+    }
+}

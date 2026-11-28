@@ -190,7 +190,7 @@ fun AssignmentCard(
                         )
                         OutlinedButton(
                             onClick = { onTransition("DECLINED") },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text("DECLINE")
                         }
@@ -214,7 +214,7 @@ fun AssignmentCard(
                     NexusButton(
                         text = "MARK COMPLETED",
                         onClick = { onTransition("COMPLETED") },
-                        containerColor = Color(0xFF2E7D32)
+                        containerColor = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 "COMPLETED" -> {
@@ -222,14 +222,14 @@ fun AssignmentCard(
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = Color(0xFF2E7D32),
+                            tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Assignment Completed",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF2E7D32),
+                            color = MaterialTheme.colorScheme.tertiary,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -245,8 +245,8 @@ private fun StatusBadge(status: String) {
         "DISPATCHED" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         "ACCEPTED" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         "EN_ROUTE" -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-        "ON_SCENE" -> Color(0xFFE8F5E9) to Color(0xFF1B5E20)
-        "COMPLETED" -> Color(0xFFEEEEEE) to Color(0xFF424242)
+        "ON_SCENE" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        "COMPLETED" -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
 

@@ -55,6 +55,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit = {},
     onBroadcastClick: () -> Unit = {},
     onAssignmentsClick: () -> Unit = {},
+    onAdminDashboardClick: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -101,6 +102,7 @@ fun HomeScreen(
                 Divider()
             }
             item { AssignmentsBannerButton(onClick = onAssignmentsClick) }
+            item { AdminConsoleBannerButton(onClick = onAdminDashboardClick) }
             item { BroadcastToAllButton(onClick = onBroadcastClick) }
             item { SectionLabel("ACTIVE CHANNELS") }
 
@@ -422,6 +424,45 @@ private fun AssignmentsBannerButton(onClick: () -> Unit) {
                 )
                 Text(
                     text = "Review emergency incident orders & update field status",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminConsoleBannerButton(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .bounceClick(onClick = onClick)
+            .clip(RoundedCornerShape(8.dp)),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.WifiTethering,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "COMMAND ADMIN CONSOLE",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Incident queue, status chains, dispatch & system health",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )

@@ -7,7 +7,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navDeepLink
+import com.meshlink.app.BuildConfig
 import com.meshlink.app.ai.AiAssistantScreen
+import com.meshlink.app.ui.admin.AdminDashboardScreen
 import com.meshlink.app.ui.assignments.AssignmentsScreen
 import com.meshlink.app.ui.broadcast.BroadcastScreen
 import com.meshlink.app.ui.chat.ChatScreen
@@ -48,6 +50,9 @@ fun MeshLinkNavHost(
                 },
                 onAssignmentsClick = {
                     navController.navigate(Screen.Assignments)
+                },
+                onAdminDashboardClick = {
+                    navController.navigate(Screen.AdminDashboard)
                 }
             )
         }
@@ -94,7 +99,8 @@ fun MeshLinkNavHost(
             SettingsScreen(
                 onBackClick = { navController.popBackStack() },
                 onDiagnosticsClick = { navController.navigate(Screen.Diagnostics) },
-                onDebugDashboardClick = { navController.navigate(Screen.DebugDashboard) }
+                onDebugDashboardClick = { navController.navigate(Screen.DebugDashboard) },
+                onAdminDashboardClick = { navController.navigate(Screen.AdminDashboard) }
             )
         }
 
@@ -105,15 +111,19 @@ fun MeshLinkNavHost(
         }
 
         composable<Screen.Diagnostics> {
-            DiagnosticsScreen(
-                onBackClick = { navController.popBackStack() }
-            )
+            if (BuildConfig.DEBUG) {
+                DiagnosticsScreen(
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
         }
 
         composable<Screen.DebugDashboard> {
-            DebugDashboardScreen(
-                onNavigateBack = { navController.popBackStack() }
-            )
+            if (BuildConfig.DEBUG) {
+                DebugDashboardScreen(
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
         }
 
         composable<Screen.EmergencyGuide> {
@@ -144,6 +154,12 @@ fun MeshLinkNavHost(
 
         composable<Screen.Assignments> {
             AssignmentsScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<Screen.AdminDashboard> {
+            AdminDashboardScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }

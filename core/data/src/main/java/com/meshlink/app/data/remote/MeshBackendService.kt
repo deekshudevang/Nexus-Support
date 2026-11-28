@@ -46,6 +46,38 @@ interface MeshBackendService {
         @Header("X-Organization-Id") organizationId: String? = null,
         @Header("X-Gateway-Key") gatewayKey: String? = null
     ): AssignmentStatusUpdateResponse
+
+    @POST("api/v1/auth/login")
+    suspend fun loginOperator(@Body req: AdminLoginRequest): AdminLoginResponse
+
+    @GET("api/v1/admin/health")
+    suspend fun getAdminHealth(@Header("Authorization") authHeader: String): AdminHealthDto
+
+    @GET("api/sos")
+    suspend fun getSosIncidents(@Header("Authorization") authHeader: String): List<SosSyncPacketDto>
+
+    @GET("api/v1/responders")
+    suspend fun getResponders(@Header("Authorization") authHeader: String): List<ResponderDto>
+
+    @GET("api/v1/admin/incidents/{incident_id}/status-chain")
+    suspend fun getIncidentStatusChain(
+        @Path("incident_id") incidentId: String,
+        @Header("Authorization") authHeader: String
+    ): IncidentStatusChainDto
+
+    @POST("api/v1/incidents/{incident_id}/assignments")
+    suspend fun assignResponder(
+        @Path("incident_id") incidentId: String,
+        @Body req: DispatchAssignmentRequest,
+        @Header("Authorization") authHeader: String
+    ): DispatchAssignmentResponse
+
+    @POST("api/v1/incidents/{incident_id}/escalate")
+    suspend fun escalateIncident(
+        @Path("incident_id") incidentId: String,
+        @Body req: EscalateRequest,
+        @Header("Authorization") authHeader: String
+    ): AdminActionResponse
 }
 
 data class HealthResponseDto(
@@ -76,7 +108,11 @@ data class SosSyncPacketDto(
     val message: String,
     val timestamp: Long,
     val status: String,
-    val hopCount: Int
+    val hopCount: Int,
+    val originChannel: String? = null,
+    val gatewayDeviceId: String? = null,
+    val relayDeviceId: String? = null,
+    val meshAckAt: Long? = null
 )
 
 data class SosSyncReceiptDto(
@@ -123,4 +159,90 @@ data class AssignmentStatusUpdateResponse(
     val assignment_id: String,
     val assignment_status: String,
     val responder_availability: String? = null
+)
+
+data class AdminLoginRequest(
+    val username: String,
+    val password: String
+)
+
+data class AdminLoginResponse(
+    val token: String,
+    val role: String,
+    val username: String
+)
+
+data class AdminDeviceHealthDto(
+    val device_id: String,
+    val role: String = "field_node",
+    val status: String = "ACTIVE",
+    val last_seen_at: Long? = null,
+    val battery_level: Int? = null
+)
+
+data class AdminLastErrorDto(
+    val source: String = "",
+    val message: String = "",
+    val timestamp: Long = 0L
+)
+
+data class AdminHealthDto(
+    val backend_status: String = "unknown",
+    val database_status: String = "unknown",
+    val websocket_subscribers: Int = 0,
+    val outbox_queue_size: Int = 0,
+    val devices: List<AdminDeviceHealthDto> = emptyList(),
+    val last_error: AdminLastErrorDto? = null,
+    val server_time: Long = 0L
+)
+
+data class ResponderDto(
+    val id: String,
+    val callsign: String,
+    val responder_type: String = "SAR",
+    val availability: String = "AVAILABLE"
+)
+
+data class StatusChainStepDto(
+    val key: String,
+    val label: String,
+    val completed: Boolean = false,
+    val timestamp: Long? = null
+)
+
+data class IncidentProvenanceDto(
+    val origin_channel: String = "DIRECT_CLOUD",
+    val hop_count: Int = 0,
+    val gateway_device_id: String? = null,
+    val relay_device_id: String? = null
+)
+
+data class IncidentStatusChainDto(
+    val incident_id: String,
+    val status: String = "REPORTED",
+    val priority: Int = 3,
+    val provenance: IncidentProvenanceDto = IncidentProvenanceDto(),
+    val steps: List<StatusChainStepDto> = emptyList()
+)
+
+data class DispatchAssignmentRequest(
+    val responder_id: String,
+    val team_id: String? = null
+)
+
+data class DispatchAssignmentResponse(
+    val id: String,
+    val incident_id: String,
+    val responder_id: String,
+    val status: String
+)
+
+data class EscalateRequest(
+    val reason: String? = null
+)
+
+data class AdminActionResponse(
+    val id: String,
+    val status: String,
+    val priority: Int? = null
 )

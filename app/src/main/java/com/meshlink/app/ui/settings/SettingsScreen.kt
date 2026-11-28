@@ -1,5 +1,6 @@
 package com.meshlink.app.ui.settings
 
+import com.meshlink.app.BuildConfig
 import com.meshlink.app.ui.components.NexusCard
 
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ fun SettingsScreen(
     onBackClick: () -> Unit,
     onDiagnosticsClick: () -> Unit,
     onDebugDashboardClick: () -> Unit = {},
+    onAdminDashboardClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val useMeshtastic by viewModel.useMeshtastic.collectAsState()
@@ -486,31 +488,42 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Advanced",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-
             Button(
-                onClick = onDiagnosticsClick,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                onClick = onAdminDashboardClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("View Diagnostics Dashboard", fontWeight = FontWeight.Bold)
+                Text("Open Command & Admin Console", fontWeight = FontWeight.Bold)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (BuildConfig.DEBUG) {
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Button(
-                onClick = onDebugDashboardClick,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-            ) {
-                Text("View QA Debug Dashboard", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
+                Text(
+                    text = "Debug Diagnostics",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Button(
+                    onClick = onDiagnosticsClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                ) {
+                    Text("View Diagnostics Dashboard", fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = onDebugDashboardClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("View QA Debug Dashboard", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
+                }
             }
         }
     }
