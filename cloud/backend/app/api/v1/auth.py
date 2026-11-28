@@ -1,5 +1,6 @@
 """Authentication and session management endpoints."""
 
+import secrets
 import time
 from typing import Optional
 
@@ -7,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import OPERATOR_TOKENS
 from app.core.database import get_db_session
 from app.core.rbac import (
     AuthenticatedActor,
@@ -68,6 +70,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db_session)):
             user_id=user.id,
             username=user.username,
             role=user.role,
+            organization_id=getattr(user, "organization_id", "org-default"),
             token_version=user.token_version,
             expires_in_sec=86400,
         )
@@ -80,24 +83,18 @@ def login(req: LoginRequest, db: Session = Depends(get_db_session)):
             expires_in=86400,
         )
 
-    # Check for legacy operator bootstrap token matching username "operator"
-    if req.username in ("operator", "admin") and verify_password(req.password, ""):
-        # Match legacy operator credentials
-        token = create_access_token(
-            user_id=0,
-            username=req.username,
-            role="commander",
-            token_version=1,
-            expires_in_sec=86400,
-        )
-        return LoginResponse(
-            token=token,
-            token_type="Bearer",
-            role="commander",
-            username=req.username,
-            user_id=0,
-            expires_in=86400,
-        )
+    # Check for legacy bootstrap operator token when logging in as operator/admin
+    if req.username in ("operator", "admin"):
+        for valid_op in OPERATOR_TOKENS:
+            if secrets.compare_digest(req.password, valid_op):
+                return LoginResponse(
+                    token=valid_op,
+                    token_type="Bearer",
+                    role="commander",
+                    username=req.username,
+                    user_id=0,
+                    expires_in=86400,
+                )
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
 

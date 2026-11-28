@@ -19,6 +19,7 @@ from app.models.outbox_event import OutboxEventModel
 from app.models.responder import ResponderModel
 from app.models.team import TeamModel
 from app.models.team_member import TeamMemberModel
+from app.services.audit_service import record_audit_log
 from app.services.outbox_publisher import process_outbox_batch
 
 ACTIVE_ASSIGNMENT_STATUSES = {"DISPATCHED", "ACCEPTED", "EN_ROUTE", "ON_SCENE"}
@@ -200,6 +201,15 @@ def dispatch_responder(
             created_at=now,
         )
     )
+    record_audit_log(
+        db=db,
+        event_type="ASSIGNMENT_DISPATCHED",
+        actor_id=actor_id,
+        organization_id=incident.organization_id,
+        target_type="incident",
+        target_id=incident_id,
+        details={"assignment_id": asgn_id, "responder_id": responder_id, "team_id": team_id},
+    )
 
     try:
         db.commit()
@@ -311,3 +321,73 @@ def transition_assignment(
     logger.info("DEMO FLOW: Assignment %s transitioned to %s", assignment_id, target_status)
     process_outbox_batch(db)
     return assignment
+
+
+def reassign_incident(
+    db: Session,
+    incident_id: str,
+    new_responder_id: str,
+    team_id: Optional[str] = None,
+    reason: Optional[str] = None,
+    actor_id: str = "dispatcher",
+    organization_id: Optional[str] = None,
+) -> AssignmentModel:
+    """Cancel active assignments for an incident and dispatch a new responder in one flow."""
+    incident = db.query(IncidentModel).filter(IncidentModel.id == incident_id).first()
+    if not incident or (organization_id is not None and incident.organization_id != organization_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+    if incident.status in ("CLOSED", "CANCELLED"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot reassign incident in '{incident.status}' state")
+
+    new_responder = db.query(ResponderModel).filter(ResponderModel.id == new_responder_id).first()
+    if not new_responder or (organization_id is not None and new_responder.organization_id != organization_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Replacement responder not found")
+
+    now = int(time.time())
+    existing_active = (
+        db.query(AssignmentModel)
+        .filter(
+            AssignmentModel.incident_id == incident_id,
+            AssignmentModel.organization_id == incident.organization_id,
+            AssignmentModel.status.in_(ACTIVE_ASSIGNMENT_STATUSES),
+        )
+        .all()
+    )
+    for old_asgn in existing_active:
+        old_asgn.status = "CANCELLED"
+        old_asgn.completed_at = now
+        old_resp = db.query(ResponderModel).filter(ResponderModel.id == old_asgn.responder_id).first()
+        if old_resp:
+            old_resp.availability = "AVAILABLE"
+
+    db.add(
+        IncidentEventModel(
+            incident_id=incident_id,
+            event_type="ASSIGNMENT_REASSIGNED",
+            from_status="ACTIVE",
+            to_status="DISPATCHED",
+            actor_id=actor_id,
+            reason=reason or f"Reassigned to {new_responder.callsign}",
+            payload={"new_responder_id": new_responder_id, "team_id": team_id},
+            created_at=now,
+        )
+    )
+    record_audit_log(
+        db=db,
+        event_type="ASSIGNMENT_REASSIGNED",
+        actor_id=actor_id,
+        organization_id=incident.organization_id,
+        target_type="incident",
+        target_id=incident_id,
+        details={"new_responder_id": new_responder_id, "team_id": team_id, "reason": reason},
+    )
+    db.flush()
+
+    return dispatch_responder(
+        db=db,
+        incident_id=incident_id,
+        responder_id=new_responder_id,
+        team_id=team_id,
+        actor_id=actor_id,
+        organization_id=organization_id,
+    )

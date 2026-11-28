@@ -69,16 +69,11 @@ def process_outbox_batch(db: Session, limit: int = 50) -> List[dict]:
 
     db.commit()
 
-    # Schedule non-blocking async broadcast to WebSocket subscribers
+    # Schedule thread-safe non-blocking broadcast to WebSocket subscribers
     for evt in published_events:
         try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(alert_manager.broadcast_event(evt))
-        except RuntimeError:
-            # Fallback if running synchronously outside an active event loop
-            try:
-                asyncio.run(alert_manager.broadcast_event(evt))
-            except Exception as e:
-                logger.warning(f"Failed synchronous broadcast of event {evt['event_id']}: {e}")
+            alert_manager.schedule_broadcast_event(evt)
+        except Exception as e:
+            logger.warning(f"Failed broadcast of event {evt['event_id']}: {e}")
 
     return published_events

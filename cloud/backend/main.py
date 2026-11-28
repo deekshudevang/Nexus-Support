@@ -5,6 +5,7 @@ import logging
 import os
 import secrets
 import time
+import uuid
 from typing import Dict, List, Optional, Set
 from urllib.parse import urlparse
 
@@ -18,6 +19,9 @@ from app.core.security import (
     consume_ws_ticket,
     _ws_tickets,
 )
+from app.services.alert_manager import alert_manager
+from app.services.audit_service import record_audit_log, record_system_error
+from app.services.outbox_publisher import process_outbox_batch
 from app.services.push_notification_service import push_fallback_service
 
 # ── Structured Logging Configuration (Never log tokens/secrets) ──────────────
@@ -63,12 +67,14 @@ from app.api.v1.devices import router as devices_v1_router
 from app.api.v1.incidents import router as incidents_v1_router
 from app.api.v1.dispatch import router as dispatch_v1_router
 from app.api.v1.events import router as events_v1_router
+from app.api.v1.admin import router as admin_v1_router
 
 app.include_router(auth_v1_router, prefix="/api/v1")
 app.include_router(devices_v1_router, prefix="/api/v1")
 app.include_router(incidents_v1_router, prefix="/api/v1")
 app.include_router(dispatch_v1_router, prefix="/api/v1")
 app.include_router(events_v1_router, prefix="/api/v1")
+app.include_router(admin_v1_router, prefix="/api/v1")
 
 # ── Rate Limiter ─────────────────────────────────────────────────────────────
 _ip_request_history: Dict[str, List[float]] = {}
@@ -106,9 +112,43 @@ from app.models.sos import SosPacketModel
 from app.models.node import NodeStatusModel
 from app.models.user import UserModel
 from app.models.incident import IncidentModel
+from app.models.incident_event import IncidentEventModel
+from app.models.outbox_event import OutboxEventModel
 from app.models.assignment import AssignmentModel
 from app.models.responder import ResponderModel
 from app.models.location_event import LocationEventModel
+
+def _ensure_additive_columns_sqlite(target_engine):
+    """Idempotently add backward-compatible columns on existing SQLite dev/test databases."""
+    if target_engine.dialect.name != "sqlite":
+        return
+    from sqlalchemy import inspect, text
+    inspector = inspect(target_engine)
+    additions = {
+        "sos_packets": {
+            "originChannel": "VARCHAR(32)",
+            "gatewayDeviceId": "VARCHAR(128)",
+            "relayDeviceId": "VARCHAR(128)",
+            "meshAckAt": "BIGINT",
+        },
+        "incidents": {
+            "origin_channel": "VARCHAR(32)",
+            "gateway_device_id": "VARCHAR(128)",
+            "relay_device_id": "VARCHAR(128)",
+            "mesh_ack_at": "BIGINT",
+        },
+        "audit_logs": {
+            "organization_id": "VARCHAR(64) DEFAULT 'org-default'",
+        },
+    }
+    with target_engine.begin() as conn:
+        for table_name, cols in additions.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_type in cols.items():
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
 
 def _get_target_engine(target: Optional[str] = None):
     if DATABASE_URL.startswith("postgresql"):
@@ -123,6 +163,7 @@ def _get_target_engine(target: Optional[str] = None):
 def init_db(db_path: Optional[str] = None):
     target_engine = _get_target_engine(db_path)
     Base.metadata.create_all(bind=target_engine)
+    _ensure_additive_columns_sqlite(target_engine)
     from sqlalchemy.orm import sessionmaker
     Session = sessionmaker(bind=target_engine)
     with Session() as s:
@@ -175,6 +216,10 @@ class SosPacket(BaseModel):
     timestamp: int
     status: str = Field(..., min_length=1, max_length=32)
     hopCount: Optional[int] = Field(0, ge=0, le=255)
+    originChannel: Optional[str] = Field(None, max_length=32)
+    gatewayDeviceId: Optional[str] = Field(None, max_length=128)
+    relayDeviceId: Optional[str] = Field(None, max_length=128)
+    meshAckAt: Optional[int] = None
 
 class NodeStatus(BaseModel):
     deviceId: str = Field(..., min_length=1, max_length=128)
@@ -287,33 +332,7 @@ def verify_operator_read(
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid operator token")
 
-# ── WebSocket Single-Use Ticket Store & Connection Manager ───────────────────
-
-class AlertConnectionManager:
-    def __init__(self):
-        self.active_connections: Set[WebSocket] = set()
-        self._lock = asyncio.Lock()
-
-    async def connect(self, websocket: WebSocket):
-        async with self._lock:
-            self.active_connections.add(websocket)
-
-    async def disconnect(self, websocket: WebSocket):
-        async with self._lock:
-            self.active_connections.discard(websocket)
-
-    async def broadcast_sos(self, packet: dict):
-        dead_connections = []
-        async with self._lock:
-            for connection in self.active_connections:
-                try:
-                    await connection.send_text(json.dumps({"type": "sos_alert", "packet": packet}))
-                except Exception:
-                    dead_connections.append(connection)
-            for dead in dead_connections:
-                self.active_connections.discard(dead)
-
-alert_manager = AlertConnectionManager()
+# Shared WebSocket alert connection manager imported from app.services.alert_manager
 
 # ── Health & Diagnostic Endpoints ────────────────────────────────────────────
 _cached_migration_head = None
@@ -497,9 +516,20 @@ async def sync_sos(
         count = 0
         receipts = []
         try:
+            enriched_packets = []
             for p in packets:
                 has_fix = bool(p.gpsFixAvailable if p.gpsFixAvailable is not None else (p.latitude is not None and p.longitude is not None))
                 normalized_sender_name = (p.senderName or "").strip() or p.senderId or "Unknown Node"
+                gw_id = p.gatewayDeviceId or (None if dev_id == "unspecified" else dev_id)
+                relay_id = p.relayDeviceId or (gw_id if (p.hopCount or 0) > 0 and gw_id != p.senderId else None)
+                origin_channel = p.originChannel or (
+                    "MESH_RELAY"
+                    if ((p.hopCount or 0) > 0 or relay_id is not None or (gw_id and gw_id != p.senderId))
+                    else "DIRECT_CLOUD"
+                )
+                now_sec = int(time.time())
+                mesh_ack_ts = p.meshAckAt or (now_sec if p.status.upper() in ("ACKNOWLEDGED", "DELIVERED") else None)
+
                 sos_entry = db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
                 if not sos_entry:
                     sos_entry = SosPacketModel(
@@ -515,6 +545,10 @@ async def sync_sos(
                         timestamp=p.timestamp,
                         status=p.status,
                         hopCount=p.hopCount or 0,
+                        originChannel=origin_channel,
+                        gatewayDeviceId=gw_id,
+                        relayDeviceId=relay_id,
+                        meshAckAt=mesh_ack_ts,
                     )
                     db.add(sos_entry)
                 else:
@@ -529,10 +563,16 @@ async def sync_sos(
                     sos_entry.timestamp = p.timestamp
                     sos_entry.status = p.status
                     sos_entry.hopCount = p.hopCount or 0
+                    sos_entry.originChannel = origin_channel
+                    sos_entry.gatewayDeviceId = gw_id or sos_entry.gatewayDeviceId
+                    sos_entry.relayDeviceId = relay_id or sos_entry.relayDeviceId
+                    if mesh_ack_ts and not sos_entry.meshAckAt:
+                        sos_entry.meshAckAt = mesh_ack_ts
 
                 # Also mirror into IncidentModel so it appears in v1 incidents API
                 prio = max(1, min(5, (p.severity + 1) // 2)) if p.severity else 3
                 inc = db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
+                is_new_inc = inc is None
                 if not inc:
                     inc = IncidentModel(
                         id=p.uuid,
@@ -541,24 +581,99 @@ async def sync_sos(
                         category=p.emergencyType.upper(),
                         priority=prio,
                         severity=p.severity,
-                        status="REPORTED" if p.status in ["PENDING", "ACTIVE"] else p.status,
+                        status="REPORTED" if p.status in ["PENDING", "ACTIVE", "ACKNOWLEDGED", "DELIVERED", "SENT"] else p.status,
                         organization_id=caller_org,
                         source="MESH_SOS",
+                        origin_channel=origin_channel,
+                        gateway_device_id=gw_id,
+                        relay_device_id=relay_id,
+                        mesh_ack_at=mesh_ack_ts,
                         reporter_name=normalized_sender_name,
                         reporter_contact=p.senderId,
                         latitude=p.latitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
                         longitude=p.longitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
                         version=1,
                         created_at=p.timestamp,
-                        updated_at=int(time.time()),
+                        updated_at=now_sec,
                     )
                     db.add(inc)
+                    db.add(
+                        IncidentEventModel(
+                            incident_id=p.uuid,
+                            event_type="CLOUD_RECEIVED",
+                            from_status=None,
+                            to_status=inc.status,
+                            actor_id=gw_id or p.senderId,
+                            reason=f"Synced via {origin_channel}",
+                            payload={"origin_channel": origin_channel, "gateway_device_id": gw_id, "relay_device_id": relay_id, "hop_count": p.hopCount or 0},
+                            created_at=now_sec,
+                        )
+                    )
+                    if mesh_ack_ts:
+                        db.add(
+                            IncidentEventModel(
+                                incident_id=p.uuid,
+                                event_type="MESH_ACK",
+                                from_status="SENT",
+                                to_status="MESH_ACK",
+                                actor_id=relay_id or gw_id or p.senderId,
+                                reason="Authenticated peer mesh ACK recorded",
+                                payload={"mesh_ack_at": mesh_ack_ts},
+                                created_at=mesh_ack_ts,
+                            )
+                        )
+                    db.add(
+                        OutboxEventModel(
+                            event_id=f"evt_{uuid.uuid4().hex[:16]}",
+                            aggregate_type="SOS",
+                            aggregate_id=p.uuid,
+                            aggregate_version=1,
+                            event_type="sos.received",
+                            payload={
+                                "uuid": p.uuid,
+                                "senderId": p.senderId,
+                                "senderName": normalized_sender_name,
+                                "emergencyType": p.emergencyType,
+                                "severity": p.severity,
+                                "originChannel": origin_channel,
+                                "gatewayDeviceId": gw_id,
+                                "relayDeviceId": relay_id,
+                                "hopCount": p.hopCount or 0,
+                                "actor_id": gw_id or p.senderId,
+                            },
+                            created_at=now_sec,
+                        )
+                    )
+                    record_audit_log(
+                        db=db,
+                        event_type="SOS_RECEIVED",
+                        actor_id=gw_id or p.senderId,
+                        organization_id=caller_org,
+                        target_type="incident",
+                        target_id=p.uuid,
+                        details={"origin_channel": origin_channel, "severity": p.severity, "hop_count": p.hopCount or 0},
+                    )
                 else:
-                    inc.updated_at = int(time.time())
+                    inc.updated_at = now_sec
                     inc.severity = p.severity
+                    if origin_channel:
+                        inc.origin_channel = origin_channel
+                    if gw_id:
+                        inc.gateway_device_id = gw_id
+                    if relay_id:
+                        inc.relay_device_id = relay_id
+                    if mesh_ack_ts and not inc.mesh_ack_at:
+                        inc.mesh_ack_at = mesh_ack_ts
                     if p.latitude and (p.latitude != 0.0 or p.longitude != 0.0):
                         inc.latitude = p.latitude
                         inc.longitude = p.longitude
+
+                dumped = p.model_dump()
+                dumped["originChannel"] = origin_channel
+                dumped["gatewayDeviceId"] = gw_id
+                dumped["relayDeviceId"] = relay_id
+                dumped["meshAckAt"] = mesh_ack_ts
+                enriched_packets.append(dumped)
 
                 count += 1
                 logger.info("DEMO FLOW: SOS ingested from sender %s (UUID: %s, type: %s, severity: %s)", p.senderId, p.uuid, p.emergencyType, p.severity)
@@ -653,18 +768,20 @@ async def sync_sos(
                     logger.info("DEMO FLOW: Downlink delivered to device %s: %s active assignment(s)", dev_id, len(downlink_list))
 
             db.commit()
+            process_outbox_batch(db)
         except Exception as e:
             db.rollback()
+            record_system_error("sync_sos", str(e))
             logger.error("Failed to sync SOS packets: %s", str(e))
             raise HTTPException(status_code=500, detail="Database insertion error")
 
     # Broadcast to authenticated WebSocket dashboard clients in real-time
     ws_subscribers = len(alert_manager.active_connections)
-    for p in packets:
-        await alert_manager.broadcast_sos(p.model_dump())
+    for ep in enriched_packets:
+        await alert_manager.broadcast_sos(ep)
         # Resilient fallback: If no active WebSocket connections or high-priority, trigger push fallback
-        if ws_subscribers == 0 or (p.severity and p.severity >= 4):
-            await push_fallback_service.dispatch_push_fallback(p.model_dump())
+        if ws_subscribers == 0 or (ep.get("severity") and ep["severity"] >= 4):
+            await push_fallback_service.dispatch_push_fallback(ep)
 
     return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list}
 
@@ -904,6 +1021,10 @@ def get_sos(
                 "timestamp": r.timestamp,
                 "status": r.status,
                 "hopCount": r.hopCount or 0,
+                "originChannel": r.originChannel or ("MESH_RELAY" if (r.hopCount or 0) > 0 else "DIRECT_CLOUD"),
+                "gatewayDeviceId": r.gatewayDeviceId,
+                "relayDeviceId": r.relayDeviceId,
+                "meshAckAt": r.meshAckAt,
             }
             for r in rows
         ]

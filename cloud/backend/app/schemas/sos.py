@@ -14,6 +14,10 @@ class SosPacket(BaseModel):
     timestamp: int
     status: str = Field(..., min_length=1, max_length=32)
     hopCount: Optional[int] = Field(0, ge=0, le=255)
+    originChannel: Optional[str] = Field(None, max_length=32)
+    gatewayDeviceId: Optional[str] = Field(None, max_length=128)
+    relayDeviceId: Optional[str] = Field(None, max_length=128)
+    meshAckAt: Optional[int] = None
 
 class SosReceipt(BaseModel):
     uuid: str
@@ -24,4 +28,3 @@ class SosSyncResponse(BaseModel):
     status: str = "success"
     synced_count: int
     receipts: List[SosReceipt] = []
-

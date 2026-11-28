@@ -7,6 +7,7 @@ class AuditLogModel(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     event_type = Column(String(64), nullable=False, index=True)
     actor_id = Column(String(128), nullable=True, index=True)
+    organization_id = Column(String(64), nullable=False, default="org-default", index=True)
     target_type = Column(String(64), nullable=True)
     target_id = Column(String(128), nullable=True)
     details = Column(JSON, nullable=False, default=dict)

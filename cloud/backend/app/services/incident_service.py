@@ -12,6 +12,7 @@ from app.models.incident import IncidentModel
 from app.models.incident_event import IncidentEventModel
 from app.models.incident_link import IncidentLinkModel
 from app.models.outbox_event import OutboxEventModel
+from app.services.audit_service import record_audit_log
 from app.services.outbox_publisher import process_outbox_batch
 
 ALLOWED_TRANSITIONS = {
@@ -259,9 +260,163 @@ def transition_incident(
         )
     )
 
+    record_audit_log(
+        db=db,
+        event_type=f"INCIDENT_{target_status}",
+        actor_id=actor_id,
+        organization_id=incident.organization_id,
+        target_type="incident",
+        target_id=incident.id,
+        details={"from_status": current_status, "to_status": target_status, "notes": notes},
+    )
+
     db.commit()
     db.refresh(incident)
 
+    process_outbox_batch(db)
+    return incident
+
+
+def escalate_incident(
+    db: Session,
+    incident_id: str,
+    actor_id: str,
+    reason: Optional[str] = None,
+    organization_id: Optional[str] = None,
+) -> IncidentModel:
+    """Escalate priority of an unacknowledged/stalled incident and emit audit + stream events."""
+    incident = db.query(IncidentModel).filter(IncidentModel.id == incident_id).first()
+    if not incident or (organization_id is not None and incident.organization_id != organization_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident '{incident_id}' not found")
+    if incident.status in ("RESOLVED", "CLOSED", "CANCELLED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot escalate incident in terminal/resolved state '{incident.status}'",
+        )
+
+    now = int(time.time())
+    prev_priority = incident.priority
+    incident.priority = 1
+    if incident.status == "REPORTED":
+        incident.status = "TRIAGED"
+    incident.version += 1
+    incident.updated_at = now
+
+    esc_reason = reason or "Escalated due to unacknowledged response threshold"
+    db.add(
+        IncidentEventModel(
+            incident_id=incident.id,
+            event_type="ESCALATED",
+            from_status=f"P{prev_priority}",
+            to_status=f"P{incident.priority}",
+            actor_id=actor_id,
+            reason=esc_reason,
+            payload={"previous_priority": prev_priority, "new_priority": incident.priority},
+            created_at=now,
+        )
+    )
+    db.add(
+        OutboxEventModel(
+            event_id=f"evt_{uuid.uuid4().hex[:16]}",
+            aggregate_type="INCIDENT",
+            aggregate_id=incident.id,
+            aggregate_version=incident.version,
+            event_type="incident.escalated",
+            payload={
+                "id": incident.id,
+                "priority": incident.priority,
+                "previous_priority": prev_priority,
+                "status": incident.status,
+                "actor_id": actor_id,
+                "reason": esc_reason,
+                "updated_at": now,
+            },
+            created_at=now,
+        )
+    )
+    record_audit_log(
+        db=db,
+        event_type="INCIDENT_ESCALATED",
+        actor_id=actor_id,
+        organization_id=incident.organization_id,
+        target_type="incident",
+        target_id=incident.id,
+        details={"previous_priority": prev_priority, "new_priority": incident.priority, "reason": esc_reason},
+    )
+    db.commit()
+    db.refresh(incident)
+    process_outbox_batch(db)
+    return incident
+
+
+def close_incident_with_notes(
+    db: Session,
+    incident_id: str,
+    actor_id: str,
+    notes: str,
+    target_status: str = "RESOLVED",
+    organization_id: Optional[str] = None,
+) -> IncidentModel:
+    """Resolve/close an incident cleanly from any active operational state with mandatory notes."""
+    normalized_target = target_status.upper().strip()
+    if normalized_target not in ("RESOLVED", "CLOSED"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target status must be RESOLVED or CLOSED")
+    incident = db.query(IncidentModel).filter(IncidentModel.id == incident_id).first()
+    if not incident or (organization_id is not None and incident.organization_id != organization_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident '{incident_id}' not found")
+    if incident.status == "CANCELLED":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cancelled incidents cannot be reopened/closed")
+
+    now = int(time.time())
+    prev_status = incident.status
+    incident.status = normalized_target
+    incident.version += 1
+    incident.updated_at = now
+    if not incident.resolved_at:
+        incident.resolved_at = now
+
+    db.add(
+        IncidentEventModel(
+            incident_id=incident.id,
+            event_type="STATUS_CHANGED",
+            from_status=prev_status,
+            to_status=normalized_target,
+            actor_id=actor_id,
+            reason=notes,
+            payload={"notes": notes},
+            created_at=now,
+        )
+    )
+    db.add(
+        OutboxEventModel(
+            event_id=f"evt_{uuid.uuid4().hex[:16]}",
+            aggregate_type="INCIDENT",
+            aggregate_id=incident.id,
+            aggregate_version=incident.version,
+            event_type="incident.status_changed",
+            payload={
+                "id": incident.id,
+                "from_status": prev_status,
+                "to_status": normalized_target,
+                "version": incident.version,
+                "actor_id": actor_id,
+                "notes": notes,
+                "updated_at": now,
+            },
+            created_at=now,
+        )
+    )
+    record_audit_log(
+        db=db,
+        event_type=f"INCIDENT_{normalized_target}",
+        actor_id=actor_id,
+        organization_id=incident.organization_id,
+        target_type="incident",
+        target_id=incident.id,
+        details={"from_status": prev_status, "to_status": normalized_target, "notes": notes},
+    )
+    db.commit()
+    db.refresh(incident)
     process_outbox_batch(db)
     return incident
 

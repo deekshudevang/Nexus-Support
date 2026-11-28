@@ -21,6 +21,7 @@ from app.core.rbac import (
 from app.core.config import OPERATOR_TOKENS, REVOKED_CREDENTIALS
 from app.models.device import DeviceModel
 from app.models.user import UserModel
+from app.services.audit_service import record_audit_log
 import secrets
 
 router = APIRouter(prefix="/devices", tags=["Devices"])
@@ -38,8 +39,13 @@ class DeviceResponse(BaseModel):
     device_id: str
     role: str
     status: str
+    organization_id: str = "org-default"
     last_seen_at: Optional[int] = None
     created_at: int
+
+
+class DeviceStatusUpdateRequest(BaseModel):
+    status: str = Field(..., min_length=3, max_length=32)
 
 
 class DeviceHeartbeatRequest(BaseModel):
@@ -93,6 +99,7 @@ def enroll_device(
     req: DeviceEnrollRequest,
     authorization: Optional[str] = Header(None),
     x_operator_token: Optional[str] = Header(None),
+    x_organization_id: Optional[str] = Header(None),
     db: Session = Depends(get_db_session),
 ):
     """
@@ -115,6 +122,7 @@ def enroll_device(
         )
 
     now = int(time.time())
+    org_id = (x_organization_id or "org-default").strip()
     device = db.query(DeviceModel).filter(DeviceModel.device_id == req.device_id).first()
 
     if device:
@@ -126,6 +134,15 @@ def enroll_device(
         device.role = req.role
         device.status = "ACTIVE"
         device.last_seen_at = now
+        record_audit_log(
+            db=db,
+            event_type="DEVICE_KEY_UPDATED",
+            actor_id=req.device_id,
+            organization_id=device.organization_id,
+            target_type="device",
+            target_id=req.device_id,
+            details={"role": req.role, "status": "ACTIVE"},
+        )
     else:
         device = DeviceModel(
             id=f"dev_{req.device_id}",
@@ -133,12 +150,22 @@ def enroll_device(
             public_key_pem=req.public_key_pem,
             enrollment_token_id=req.enrollment_token_id,
             role=req.role,
+            organization_id=org_id,
             status="ACTIVE",
             last_seen_at=now,
             token_version=1,
             created_at=now,
         )
         db.add(device)
+        record_audit_log(
+            db=db,
+            event_type="DEVICE_ENROLLED",
+            actor_id=req.device_id,
+            organization_id=org_id,
+            target_type="device",
+            target_id=req.device_id,
+            details={"role": req.role},
+        )
 
     db.commit()
     db.refresh(device)
@@ -147,6 +174,7 @@ def enroll_device(
         device_id=device.device_id,
         role=device.role,
         status=device.status,
+        organization_id=device.organization_id,
         last_seen_at=device.last_seen_at,
         created_at=device.created_at,
     )
@@ -157,14 +185,20 @@ def list_devices(
     actor: AuthenticatedActor = Depends(require_permission(Permission.TEAM_READ)),
     db: Session = Depends(get_db_session),
 ):
-    """List all registered devices in the system."""
-    devices = db.query(DeviceModel).order_by(DeviceModel.created_at.desc()).all()
+    """List registered devices scoped to the authenticated actor's organization."""
+    devices = (
+        db.query(DeviceModel)
+        .filter(DeviceModel.organization_id == actor.organization_id)
+        .order_by(DeviceModel.created_at.desc())
+        .all()
+    )
     return [
         DeviceResponse(
             id=d.id,
             device_id=d.device_id,
             role=d.role,
             status=d.status,
+            organization_id=d.organization_id,
             last_seen_at=d.last_seen_at,
             created_at=d.created_at,
         )
@@ -178,8 +212,12 @@ def get_device(
     actor: AuthenticatedActor = Depends(require_permission(Permission.TEAM_READ)),
     db: Session = Depends(get_db_session),
 ):
-    """Retrieve details for a single enrolled device."""
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    """Retrieve details for a single enrolled device within actor's organization."""
+    device = (
+        db.query(DeviceModel)
+        .filter(DeviceModel.device_id == device_id, DeviceModel.organization_id == actor.organization_id)
+        .first()
+    )
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
     return DeviceResponse(
@@ -187,6 +225,50 @@ def get_device(
         device_id=device.device_id,
         role=device.role,
         status=device.status,
+        organization_id=device.organization_id,
+        last_seen_at=device.last_seen_at,
+        created_at=device.created_at,
+    )
+
+
+@router.patch("/{device_id}/status", response_model=DeviceResponse)
+def update_device_status(
+    device_id: str,
+    req: DeviceStatusUpdateRequest,
+    actor: AuthenticatedActor = Depends(require_permission(Permission.RESPONDER_MANAGE)),
+    db: Session = Depends(get_db_session),
+):
+    """Activate or revoke an enrolled device within actor's organization."""
+    target_status = req.status.upper().strip()
+    if target_status not in ("ACTIVE", "REVOKED", "SUSPENDED"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Status must be ACTIVE, SUSPENDED, or REVOKED")
+    device = (
+        db.query(DeviceModel)
+        .filter(DeviceModel.device_id == device_id, DeviceModel.organization_id == actor.organization_id)
+        .first()
+    )
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    prev_status = device.status
+    device.status = target_status
+    device.token_version += 1
+    record_audit_log(
+        db=db,
+        event_type="DEVICE_STATUS_CHANGED",
+        actor_id=actor.actor_id,
+        organization_id=actor.organization_id,
+        target_type="device",
+        target_id=device_id,
+        details={"from_status": prev_status, "to_status": target_status},
+    )
+    db.commit()
+    db.refresh(device)
+    return DeviceResponse(
+        id=device.id,
+        device_id=device.device_id,
+        role=device.role,
+        status=device.status,
+        organization_id=device.organization_id,
         last_seen_at=device.last_seen_at,
         created_at=device.created_at,
     )
@@ -198,12 +280,25 @@ def revoke_device(
     actor: AuthenticatedActor = Depends(require_permission(Permission.RESPONDER_MANAGE)),
     db: Session = Depends(get_db_session),
 ):
-    """Revoke a device, immediately blocking all further signed requests."""
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    """Revoke a device within actor's organization, blocking all further signed requests."""
+    device = (
+        db.query(DeviceModel)
+        .filter(DeviceModel.device_id == device_id, DeviceModel.organization_id == actor.organization_id)
+        .first()
+    )
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
     device.status = "REVOKED"
     device.token_version += 1
+    record_audit_log(
+        db=db,
+        event_type="DEVICE_REVOKED",
+        actor_id=actor.actor_id,
+        organization_id=actor.organization_id,
+        target_type="device",
+        target_id=device_id,
+        details={"status": "REVOKED"},
+    )
     db.commit()
     return {"status": "SUCCESS", "message": f"Device '{device_id}' has been revoked"}
 
