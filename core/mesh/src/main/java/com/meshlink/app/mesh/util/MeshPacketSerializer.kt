@@ -23,6 +23,7 @@ fun MeshPacket.toBytes(): ByteArray {
         put("finalDestId",  finalDestId)
         put("hopCount",     hopCount)
         put("maxHops",      maxHops.coerceAtMost(MAX_ROUTE_HOPS))
+        put("priority",     priority)
         put("routeHistory", histArray)
         // User identity
         if (senderName.isNotEmpty()) put("senderName", senderName)
@@ -58,6 +59,7 @@ fun ByteArray.toMeshPacket(): MeshPacket? {
             finalDestId  = json.optString("finalDestId", receiverId),
             hopCount     = json.optInt   ("hopCount",    0),
             maxHops      = json.optInt   ("maxHops",     7),
+            priority     = json.optInt   ("priority",    0),
             routeHistory = history,
             // User identity — backward compat: older peers won't send this field
             senderName   = json.optString("senderName", "")

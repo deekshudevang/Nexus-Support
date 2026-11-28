@@ -1,6 +1,5 @@
 package com.meshlink.app
 
-import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -13,14 +12,18 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -30,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -37,48 +41,51 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.meshlink.app.service.NearbyService
 import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.MeshBottomNavBar
-import com.meshlink.app.ui.navigation.Screen
 import com.meshlink.app.ui.navigation.bottomNavItems
 import com.meshlink.app.ui.theme.MeshLinkTheme
+import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private var permissionsGranted by mutableStateOf(false)
+    private var hasPermanentlyDenied by mutableStateOf(false)
+    private var missingPermissionNames by mutableStateOf<List<String>>(emptyList())
+    private var hasRequestedPermissionsOnce = false
 
     private val requiredPermissions: Array<String>
-        get() = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_ADVERTISE)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-            add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.NEARBY_WIFI_DEVICES)
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
+        get() = MeshEnvironmentChecker.requiredNearbyPermissionsForApi(Build.VERSION.SDK_INT).toTypedArray()
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            permissionsGranted = results.values.all { it }
-            if (permissionsGranted) NearbyService.start(this)
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            hasRequestedPermissionsOnce = true
+            refreshPermissionsAndService()
         }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
-        permissionsGranted = requiredPermissions.all { perm ->
-            checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+    private fun refreshPermissionsAndService() {
+        val status = MeshEnvironmentChecker.inspect(
+            context = this,
+            activity = this,
+            hasRequestedOnce = hasRequestedPermissionsOnce
+        )
+        missingPermissionNames = status.missingPermissions.map { it.substringAfterLast('.') }
+        val criticalMissing = MeshEnvironmentChecker.criticalMeshPermissionsForApi(Build.VERSION.SDK_INT)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        permissionsGranted = criticalMissing.isEmpty()
+        hasPermanentlyDenied = status.missingPermissions.any { perm ->
+            hasRequestedPermissionsOnce &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(this, perm)
         }
         if (permissionsGranted) {
             NearbyService.start(this)
         }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        refreshPermissionsAndService()
 
         setContent {
             MeshLinkTheme {
@@ -127,33 +134,63 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
-                                .padding(horizontal = 40.dp),
+                                .padding(horizontal = 32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text  = "📡",
-                                style = MaterialTheme.typography.displaySmall
+                                text  = "Nearby & Location Permissions Required",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(20.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text      = "MeshLink needs permissions to discover and connect with nearby devices.",
-                                style     = MaterialTheme.typography.bodyLarge,
+                                text      = "MeshLink requires Bluetooth, Nearby Wi-Fi, and Location permissions to discover nearby phones offline.",
+                                style     = MaterialTheme.typography.bodyMedium,
                                 color     = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(32.dp))
-                            Button(
-                                onClick = { permissionLauncher.launch(requiredPermissions) },
-                                shape   = RoundedCornerShape(14.dp),
-                                colors  = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
+                            if (missingPermissionNames.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    "Allow Permissions",
-                                    style = MaterialTheme.typography.labelLarge
+                                    text      = "Missing: ${missingPermissionNames.joinToString(", ")}",
+                                    style     = MaterialTheme.typography.labelMedium,
+                                    color     = MaterialTheme.colorScheme.error,
+                                    textAlign = TextAlign.Center
                                 )
+                            }
+                            Spacer(modifier = Modifier.height(24.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Button(
+                                    onClick = { permissionLauncher.launch(requiredPermissions) },
+                                    shape   = RoundedCornerShape(12.dp),
+                                    colors  = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary
+                                    )
+                                ) {
+                                    Text(
+                                        "Allow Permissions",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                                if (hasPermanentlyDenied || hasRequestedPermissionsOnce) {
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            startActivity(MeshEnvironmentChecker.openAppSettingsIntent(this@MainActivity))
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(
+                                            "Open App Settings",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -162,4 +199,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshPermissionsAndService()
+    }
 }

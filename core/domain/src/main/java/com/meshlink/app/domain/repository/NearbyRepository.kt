@@ -2,7 +2,11 @@ package com.meshlink.app.domain.repository
 
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
+import com.meshlink.app.domain.model.MeshDiagnosticsSnapshot
+import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.model.PendingConnectionRequest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -23,9 +27,26 @@ interface NearbyRepository {
     /** Current battery optimization scan strategy (e.g. PAUSED). */
     val scanStrategy: StateFlow<com.meshlink.app.domain.model.ScanStrategy>
 
+    val isAdvertisingFlow: StateFlow<Boolean> get() = MutableStateFlow(false)
+    val isDiscoveringFlow: StateFlow<Boolean> get() = MutableStateFlow(false)
+    val requestingEndpoints: StateFlow<Set<String>> get() = MutableStateFlow(emptySet())
+    val pendingConnections: StateFlow<List<PendingConnectionRequest>> get() = MutableStateFlow(emptyList())
+    val endpointFailures: StateFlow<Map<String, MeshErrorEvent>> get() = MutableStateFlow(emptyMap())
+    val lastError: StateFlow<MeshErrorEvent?> get() = MutableStateFlow(null)
+    val sasTokens: StateFlow<Map<String, String>> get() = MutableStateFlow(emptyMap())
+    val diagnosticsSnapshot: StateFlow<MeshDiagnosticsSnapshot> get() = MutableStateFlow(MeshDiagnosticsSnapshot())
+
     fun startAdvertisingAndDiscovery()
 
     fun stopAdvertisingAndDiscovery()
+
+    fun startAdvertisingOnly() {}
+
+    fun stopAdvertisingOnly() {}
+
+    fun startDiscoveryOnly() {}
+
+    fun stopDiscoveryOnly() {}
 
     /**
      * Restart only advertising (not discovery) so updated display name takes effect
@@ -33,8 +54,16 @@ interface NearbyRepository {
      */
     fun restartAdvertisingOnly()
 
-    /** Initiate an outbound connection to [endpointId]. Auto-accepted on both sides. */
+    /** Initiate an outbound connection to [endpointId]. */
     fun requestConnection(endpointId: String)
+
+    /** Manually accept a pending Nearby connection initiated for [endpointId]. */
+    fun acceptConnection(endpointId: String) {}
+
+    /** Manually reject a pending Nearby connection initiated for [endpointId]. */
+    fun rejectConnection(endpointId: String) {}
+
+    fun clearError() {}
 
     fun sendPacket(endpointId: String, packet: MeshPacket)
 

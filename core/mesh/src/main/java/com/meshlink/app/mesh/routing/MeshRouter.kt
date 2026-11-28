@@ -9,9 +9,11 @@ import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.MeshPacket.PacketType
 import com.meshlink.app.domain.model.NodeStatus
 import com.meshlink.app.domain.model.PendingMessage
+import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
+import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.domain.repository.UserProfileManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +66,9 @@ class MeshRouter(
     private val userProfileManager: UserProfileManager,
     private val seenBeaconCache: SeenMessageCache = SeenMessageCache(),
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null
+    private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null,
+    private val sosRepository: SosRepository? = null,
+    private val onReplayDropped: ((MeshPacket) -> Unit)? = null
 ) {
     @Inject
     constructor(
@@ -79,7 +83,8 @@ class MeshRouter(
         deviceRepository: DeviceRepository,
         pendingMessageRepository: PendingMessageRepository,
         userProfileManager: UserProfileManager,
-        settingsRepository: com.meshlink.app.domain.repository.SettingsRepository
+        settingsRepository: com.meshlink.app.domain.repository.SettingsRepository,
+        sosRepository: SosRepository
     ) : this(
         context = context,
         myDeviceId = myDeviceId,
@@ -94,7 +99,8 @@ class MeshRouter(
         userProfileManager = userProfileManager,
         seenBeaconCache = SeenMessageCache(),
         clock = { System.currentTimeMillis() },
-        settingsRepository = settingsRepository
+        settingsRepository = settingsRepository,
+        sosRepository = sosRepository
     )
 
     private val notificationManager: NotificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -256,6 +262,7 @@ class MeshRouter(
         val isCritical = packet.type == PacketType.SOS || packet.priority >= 10
         if (seenMessageCache.isAlreadySeen(packet.messageId, isCritical)) {
             Timber.d("MeshRouter: DROP duplicate messageId=${packet.messageId}")
+            onReplayDropped?.invoke(packet)
             return@withContext RoutingResult.Drop
         }
         seenMessageCache.markSeen(packet.messageId)
@@ -896,6 +903,40 @@ class MeshRouter(
         }
 
         if (msg.isSos) {
+            if (packet.originId != myDeviceId && packet.senderName != "Unverified Nearby SOS") {
+                val parsed = SosPacketData.fromJson(contentStr)
+                val peerSos = if (parsed != null) {
+                    parsed.copy(
+                        uuid = packet.messageId,
+                        senderId = packet.originId,
+                        senderName = parsed.senderName.ifBlank { packet.senderName.ifBlank { packet.originId } },
+                        latitude = extractedLat ?: parsed.latitude,
+                        longitude = extractedLon ?: parsed.longitude,
+                        hopCount = packet.hopCount + 1,
+                        timestamp = packet.timestamp,
+                        status = SosPacketData.SosStatus.RELAYED
+                    )
+                } else {
+                    SosPacketData(
+                        uuid = packet.messageId,
+                        senderId = packet.originId,
+                        senderName = packet.senderName.ifBlank { packet.originId },
+                        emergencyType = SosPacketData.EmergencyType.OTHER,
+                        severity = 5,
+                        latitude = extractedLat,
+                        longitude = extractedLon,
+                        message = contentStr,
+                        timestamp = packet.timestamp,
+                        hopCount = packet.hopCount + 1,
+                        status = SosPacketData.SosStatus.RELAYED
+                    )
+                }
+                try {
+                    sosRepository?.enqueueSos(peerSos)
+                } catch (t: Throwable) {
+                    Timber.w(t, "MeshRouter: failed to persist peer SOS into sos_packets")
+                }
+            }
             val sender = packet.senderName.ifEmpty { "Unknown Peer" }
             val text = String(plaintext, Charsets.UTF_8)
             try {

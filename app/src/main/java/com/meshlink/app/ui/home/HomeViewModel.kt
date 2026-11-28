@@ -3,6 +3,7 @@ package com.meshlink.app.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meshlink.app.domain.model.ConnectionState
+import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
@@ -62,10 +63,12 @@ class HomeViewModel @Inject constructor(
                     ?: deviceNameMap[peerId]
                     ?: peerId.take(8)
                 val isOnline = connectionStates[peerId] == ConnectionState.CONNECTED || connectionStates[peerId] == ConnectionState.AUTHENTICATED
+                val rawContent = String(msg.ciphertext, Charsets.UTF_8)
+                val displayContent = if (msg.isSos) formatSosPreview(rawContent) else rawContent
                 Conversation(
                     deviceId      = peerId,
                     deviceName    = peerName,
-                    lastMessage   = String(msg.ciphertext, Charsets.UTF_8),
+                    lastMessage   = displayContent,
                     timestamp     = msg.timestamp,
                     formattedTime = formatConversationTime(msg.timestamp),
                     isSos         = msg.isSos,
@@ -128,6 +131,17 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             deviceRepository.updateDisplayName(deviceId, newName.trim())
         }
+    }
+
+    private fun formatSosPreview(rawContent: String): String {
+        val parsed = SosPacketData.fromJson(rawContent) ?: return rawContent
+        val locLabel = if (parsed.hasValidLocation) {
+            String.format(Locale.US, "%.4f, %.4f", parsed.latitude, parsed.longitude)
+        } else {
+            "No location"
+        }
+        val msgBody = parsed.message.ifBlank { "Emergency SOS" }
+        return "[${parsed.emergencyType.name} • Sev ${parsed.severity}/5 • $locLabel] $msgBody"
     }
 
     private fun formatConversationTime(epochMillis: Long): String {

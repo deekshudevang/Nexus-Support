@@ -1,19 +1,9 @@
 package com.meshlink.app.ui.discovery
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,40 +24,59 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
+import com.meshlink.app.domain.model.MeshErrorEvent
+import com.meshlink.app.domain.model.PendingConnectionRequest
+import com.meshlink.app.util.MeshEnvironmentChecker
+import com.meshlink.app.util.MeshEnvironmentStatus
 
 private fun deviceIcon(index: Int): ImageVector = when (index % 3) {
-    0    -> Icons.Default.Person
-    1    -> Icons.Default.CellTower
+    0 -> Icons.Default.Person
+    1 -> Icons.Default.CellTower
     else -> Icons.Default.SignalCellularAlt
 }
-
 
 @Composable
 fun DiscoveryScreen(
@@ -75,13 +84,45 @@ fun DiscoveryScreen(
     onSettingsClick: () -> Unit = {},
     viewModel: DiscoveryViewModel = hiltViewModel()
 ) {
-    val devices          by viewModel.devices.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val devices by viewModel.devices.collectAsStateWithLifecycle()
     val connectionStates by viewModel.connectionStates.collectAsStateWithLifecycle()
+    val isAdvertising by viewModel.isAdvertising.collectAsStateWithLifecycle()
+    val isDiscovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
+    val requestingEndpoints by viewModel.requestingEndpoints.collectAsStateWithLifecycle()
+    val pendingConnections by viewModel.pendingConnections.collectAsStateWithLifecycle()
+    val endpointFailures by viewModel.endpointFailures.collectAsStateWithLifecycle()
+    val lastError by viewModel.lastError.collectAsStateWithLifecycle()
+    val sasTokens by viewModel.sasTokens.collectAsStateWithLifecycle()
+
+    var envStatus by remember { mutableStateOf(MeshEnvironmentChecker.inspect(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                envStatus = MeshEnvironmentChecker.inspect(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.navigateToChat.collect { (endpointId, deviceName) ->
             onDeviceClick(endpointId, deviceName)
         }
+    }
+
+    // Manual accept/reject verification modal with Nearby authentication digits
+    val activePending = pendingConnections.firstOrNull()
+    if (activePending != null) {
+        PendingConnectionDialog(
+            request = activePending,
+            onAccept = { viewModel.acceptConnection(activePending.endpointId) },
+            onReject = { viewModel.rejectConnection(activePending.endpointId) }
+        )
     }
 
     Column(
@@ -91,71 +132,288 @@ fun DiscoveryScreen(
     ) {
         DeviceListHeader(onSettingsClick = onSettingsClick)
 
-        NetworkStatusCard(deviceCount = devices.size)
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalAlignment     = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text          = "PEERS IN RANGE",
-                style         = MaterialTheme.typography.labelLarge,
-                color         = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                fontWeight    = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-            ScanningBadge()
-        }
+            item {
+                EnvironmentStatusBanner(
+                    status = envStatus,
+                    onRefresh = { envStatus = MeshEnvironmentChecker.inspect(context) },
+                    onOpenBluetooth = { context.startActivity(MeshEnvironmentChecker.openBluetoothSettingsIntent()) },
+                    onOpenWifi = { context.startActivity(MeshEnvironmentChecker.openWifiSettingsIntent()) },
+                    onOpenLocation = { context.startActivity(MeshEnvironmentChecker.openLocationSettingsIntent()) },
+                    onOpenAppSettings = { context.startActivity(MeshEnvironmentChecker.openAppSettingsIntent(context)) }
+                )
+            }
 
-        if (devices.isEmpty()) {
-            Box(
-                modifier         = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color       = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 3.dp,
-                        modifier    = Modifier.size(48.dp)
-                    )
-                    Text(
-                        text  = "Scanning for mesh nodes…",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            if (lastError != null) {
+                item {
+                    ErrorBannerCard(
+                        error = lastError!!,
+                        onDismiss = { viewModel.clearError() }
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                modifier            = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+
+            item {
+                NetworkStatusCard(
+                    deviceCount = devices.size,
+                    isAdvertising = isAdvertising,
+                    isDiscovering = isDiscovering,
+                    onStartAdvertising = { viewModel.startAdvertisingOnly() },
+                    onStopAdvertising = { viewModel.stopAdvertisingOnly() },
+                    onStartDiscovery = { viewModel.startDiscoveryOnly() },
+                    onStopDiscovery = { viewModel.stopDiscoveryOnly() }
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Peers in range",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = when {
+                            isAdvertising && isDiscovering -> "Advertising & Discovering"
+                            isAdvertising -> "Advertising"
+                            isDiscovering -> "Discovering"
+                            else -> "Idle"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isAdvertising || isDiscovering) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+
+            if (devices.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (isDiscovering) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                            Text(
+                                text = if (isDiscovering) {
+                                    "Scanning for Nearby peers..."
+                                } else {
+                                    "Tap Discover on Device B while Device A is Advertising."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
                 items(devices.mapIndexed { i, d -> i to d }, key = { it.second.endpointId }) { (idx, device) ->
-                    val state        = connectionStates[device.endpointId] ?: ConnectionState.IDLE
-                    val isConnecting = state == ConnectionState.CONNECTING ||
-                                       state == ConnectionState.HANDSHAKING
-                    val isConnected  = state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED
+                    val rawState = connectionStates[device.endpointId] ?: ConnectionState.IDLE
+                    val isRequesting = device.endpointId in requestingEndpoints
+                    val failure = endpointFailures[device.endpointId]
+                    val sasToken = sasTokens[device.endpointId]
+
+                    val displayStatus = when {
+                        isRequesting && rawState == ConnectionState.CONNECTING -> "REQUESTING"
+                        rawState == ConnectionState.DISCONNECTED && failure != null -> "FAILED"
+                        else -> rawState.name
+                    }
+                    val isBusy = rawState == ConnectionState.CONNECTING ||
+                        rawState == ConnectionState.HANDSHAKING ||
+                        isRequesting
+                    val isConnected = rawState == ConnectionState.CONNECTED ||
+                        rawState == ConnectionState.AUTHENTICATED
+
                     DeviceCard(
-                        device       = device,
-                        icon         = deviceIcon(idx),
-                        isConnecting = isConnecting,
-                        isConnected  = isConnected,
-                        onClick      = { if (!isConnecting) viewModel.onDeviceClick(device) },
+                        device = device,
+                        icon = deviceIcon(idx),
+                        statusLabel = displayStatus,
+                        sasToken = sasToken,
+                        failureMessage = if (displayStatus == "FAILED") failure?.userMessage else null,
+                        isBusy = isBusy,
+                        isConnected = isConnected,
+                        onClick = { if (!isBusy) viewModel.onDeviceClick(device) },
                         onDisconnect = { viewModel.onDisconnectClick(device.endpointId) }
                     )
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+            }
+
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PendingConnectionDialog(
+    request: PendingConnectionRequest,
+    onAccept: () -> Unit,
+    onReject: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onReject,
+        title = {
+            Text(
+                text = if (request.isIncoming) "Incoming Connection Request" else "Verify Peer Connection",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Peer: ${request.endpointName} (${request.endpointId})",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Nearby Authentication Token",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = request.authDigits.ifBlank { "Pending" },
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Text(
+                    text = "Confirm both phones show the exact same token before accepting.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onAccept) {
+                Text("Accept")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onReject) {
+                Text("Reject")
+            }
+        }
+    )
+}
+
+@Composable
+private fun EnvironmentStatusBanner(
+    status: MeshEnvironmentStatus,
+    onRefresh: () -> Unit,
+    onOpenBluetooth: () -> Unit,
+    onOpenWifi: () -> Unit,
+    onOpenLocation: () -> Unit,
+    onOpenAppSettings: () -> Unit
+) {
+    val blockingIssue = status.firstBlockingIssue ?: return
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Text(
+                    text = blockingIssue,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!status.bluetoothEnabled) {
+                    OutlinedButton(onClick = onOpenBluetooth) { Text("Bluetooth") }
+                }
+                if (!status.wifiEnabled) {
+                    OutlinedButton(onClick = onOpenWifi) { Text("Wi-Fi") }
+                }
+                if (!status.locationEnabled) {
+                    OutlinedButton(onClick = onOpenLocation) { Text("Location") }
+                }
+                if (!status.allPermissionsGranted) {
+                    OutlinedButton(onClick = onOpenAppSettings) { Text("App Settings") }
+                }
+                TextButton(onClick = onRefresh) { Text("Recheck") }
             }
         }
     }
 }
 
+@Composable
+private fun ErrorBannerCard(
+    error: MeshErrorEvent,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Text(
+                text = error.userMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
+        }
+    }
+}
 
 @Composable
 private fun DeviceListHeader(onSettingsClick: () -> Unit) {
@@ -164,12 +422,12 @@ private fun DeviceListHeader(onSettingsClick: () -> Unit) {
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalAlignment     = Alignment.CenterVertically,
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            verticalAlignment     = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
@@ -182,16 +440,15 @@ private fun DeviceListHeader(onSettingsClick: () -> Unit) {
                 Icon(
                     Icons.Default.WifiTethering,
                     contentDescription = null,
-                    tint     = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp)
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Text(
-                text       = "Mesh Network",
-                style      = MaterialTheme.typography.titleLarge,
-                color      = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp
+                text = "Mesh Network",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.SemiBold
             )
         }
         IconButton(
@@ -203,137 +460,93 @@ private fun DeviceListHeader(onSettingsClick: () -> Unit) {
             Icon(
                 Icons.Outlined.Settings,
                 contentDescription = "Settings",
-                tint     = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
             )
         }
     }
 }
 
-
 @Composable
-private fun NetworkStatusCard(deviceCount: Int) {
+private fun NetworkStatusCard(
+    deviceCount: Int,
+    isAdvertising: Boolean,
+    isDiscovering: Boolean,
+    onStartAdvertising: () -> Unit,
+    onStopAdvertising: () -> Unit,
+    onStartDiscovery: () -> Unit,
+    onStopDiscovery: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            .padding(horizontal = 24.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            // Left accent bar
-            Box(
-                modifier = Modifier
-                    .width(6.dp)
-                    .height(120.dp)
-                    .background(MaterialTheme.colorScheme.primary)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (deviceCount == 0) "No peers discovered yet" else "$deviceCount peer(s) in range",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold
             )
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text          = "NETWORK STATUS",
-                    style         = MaterialTheme.typography.labelMedium,
-                    color         = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 1.2.sp
-                )
-                Text(
-                    text       = if (deviceCount == 0) "Scanning for peers"
-                                 else "$deviceCount peers nearby",
-                    style      = MaterialTheme.typography.headlineSmall,
-                    color      = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 32.sp
-                )
-                Row(
-                    verticalAlignment     = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp)
+                Button(
+                    onClick = { if (isAdvertising) onStopAdvertising() else onStartAdvertising() },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isAdvertising) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                    )
                 ) {
-                    val statusColor by animateColorAsState(
-                        targetValue = if (deviceCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "statusColor"
+                    Text(if (isAdvertising) "Advertising ON" else "Advertise (A)")
+                }
+                Button(
+                    onClick = { if (isDiscovering) onStopDiscovery() else onStartDiscovery() },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isDiscovering) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                    Text(
-                        text       = if (deviceCount > 0) "MESH SECURED" else "WAITING FOR PEERS",
-                        style      = MaterialTheme.typography.labelMedium,
-                        color      = statusColor,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
+                ) {
+                    Text(if (isDiscovering) "Discovering ON" else "Discover (B)")
                 }
             }
         }
     }
 }
 
-
-@Composable
-private fun ScanningBadge() {
-    val transition = rememberInfiniteTransition(label = "scan")
-    val alpha by transition.animateFloat(
-        initialValue  = 0.2f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "alpha"
-    )
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha * 0.3f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = alpha * 0.5f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
-            )
-            Text(
-                text     = "SCANNING",
-                style    = MaterialTheme.typography.labelSmall,
-                color    = MaterialTheme.colorScheme.primary,
-                letterSpacing = 1.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-
 @Composable
 private fun DeviceCard(
-    device:       DiscoveredDevice,
-    icon:         ImageVector,
-    isConnecting: Boolean,
-    isConnected:  Boolean,
-    onClick:      () -> Unit,
+    device: DiscoveredDevice,
+    icon: ImageVector,
+    statusLabel: String,
+    sasToken: String?,
+    failureMessage: String?,
+    isBusy: Boolean,
+    isConnected: Boolean,
+    onClick: () -> Unit,
     onDisconnect: () -> Unit
 ) {
     val badgeColor = when {
-        isConnected  -> MaterialTheme.colorScheme.primary
-        isConnecting -> MaterialTheme.colorScheme.secondary
-        else         -> MaterialTheme.colorScheme.onSurfaceVariant
+        isConnected -> MaterialTheme.colorScheme.tertiary
+        statusLabel == "FAILED" -> MaterialTheme.colorScheme.error
+        isBusy -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val badgeLabel = when {
-        isConnected  -> "CONNECTED"
-        isConnecting -> "CONNECTING"
-        else         -> "AVAILABLE"
-    }
-    
+
     val containerColor by animateColorAsState(
-        targetValue = if (isConnected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface,
+        targetValue = if (isConnected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         label = "cardColor"
     )
 
@@ -341,135 +554,139 @@ private fun DeviceCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
-            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessLow)),
-        shape = RoundedCornerShape(24.dp),
+            .animateContentSize(),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isConnected) 0.dp else 2.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
-                modifier              = Modifier.fillMaxWidth(),
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Device icon
                 Box(
-                    modifier         = Modifier
-                        .size(56.dp)
+                    modifier = Modifier
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector        = icon,
+                        imageVector = icon,
                         contentDescription = null,
-                        tint               = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier           = Modifier.size(28.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text       = device.name,
-                        style      = MaterialTheme.typography.titleMedium,
-                        color      = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold
+                        text = device.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text  = "Nearby Direct Link (BLE / Wi-Fi)",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Endpoint ID: ${device.endpointId}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                // Status badge
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = badgeColor.copy(alpha = 0.1f),
-                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.2f))
+                    shape = RoundedCornerShape(8.dp),
+                    color = badgeColor.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.3f))
                 ) {
                     Text(
-                        text     = badgeLabel,
-                        style    = MaterialTheme.typography.labelSmall,
-                        color    = badgeColor,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        letterSpacing = 0.5.sp
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeColor,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
-
-            // Action button
-            val buttonColor by animateColorAsState(
-                targetValue = when {
-                    isConnected  -> MaterialTheme.colorScheme.primary
-                    isConnecting -> MaterialTheme.colorScheme.surfaceVariant
-                    else         -> MaterialTheme.colorScheme.secondary
-                },
-                label = "buttonColor"
-            )
-            val buttonTextColor by animateColorAsState(
-                targetValue = when {
-                    isConnected  -> MaterialTheme.colorScheme.onPrimary
-                    isConnecting -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else         -> MaterialTheme.colorScheme.onSecondary
-                },
-                label = "buttonTextColor"
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(buttonColor)
-                    .clickable(enabled = !isConnecting) {
-                        if (isConnected) onDisconnect() else onClick()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
+            if (sasToken != null && isConnected) {
+                Spacer(Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isConnecting) {
-                        CircularProgressIndicator(
-                            color       = buttonTextColor,
-                            strokeWidth = 2.dp,
-                            modifier    = Modifier.size(18.dp)
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "ECDH Encrypted • SAS: $sasToken",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            }
+
+            if (!failureMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = failureMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            when {
+                                isConnected -> MaterialTheme.colorScheme.primary
+                                isBusy -> MaterialTheme.colorScheme.surfaceVariant
+                                else -> MaterialTheme.colorScheme.secondary
+                            }
                         )
-                        Text(
-                            text       = "Connecting…",
-                            style      = MaterialTheme.typography.labelLarge,
-                            color      = buttonTextColor,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                    } else if (isConnected) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = buttonTextColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text       = "Connected",
-                            style      = MaterialTheme.typography.labelLarge,
-                            color      = buttonTextColor,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                    } else {
-                        Text(
-                            text       = "Connect",
-                            style      = MaterialTheme.typography.labelLarge,
-                            color      = buttonTextColor,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
+                        .clickable(enabled = !isBusy) { onClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (isConnected) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                            Text("Open Chat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondary)
+                        }
+                    }
+                }
+
+                if (isConnected) {
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        modifier = Modifier.height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Disconnect")
                     }
                 }
             }

@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.meshlink.app.MainActivity
 import com.meshlink.app.R
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,9 +101,20 @@ class NearbyService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        Timber.d("NearbyService created")
+        Timber.tag("NexusMesh").d("NearbyService created")
         createNotificationChannel()
-        startForegroundCompat()
+        if (!MeshEnvironmentChecker.hasNearbyRuntimePermissions(this)) {
+            Timber.tag("NexusMesh").w("NearbyService started without required runtime permissions; stopping safely")
+            stopSelf()
+            return
+        }
+        try {
+            startForegroundCompat()
+        } catch (se: SecurityException) {
+            Timber.tag("NexusMesh").e(se, "NearbyService failed to enter foreground due to missing connectedDevice permission")
+            stopSelf()
+            return
+        }
         nearbyRepository.startAdvertisingAndDiscovery()
         registerReceivers()
 

@@ -448,4 +448,30 @@ class SosViewModelTest {
         assertEquals(SosViewModel.SosDeliveryState.IDLE, viewModel.deliveryStatus.value)
         coVerify(exactly = 0) { sosRepository.acknowledgeSos(any()) }
     }
+
+    @Test
+    fun test_sos_description_severity_no_gps_and_sent_count_tracked() = testScope.runTest {
+        viewModel.setIncidentType(SosViewModel.IncidentType.MED_EVAC)
+        viewModel.setSeverity(4)
+        viewModel.setDescription("Broken ankle near ridge")
+        // GPS returns null -> must send without coordinates and indicate unavailable
+        coEvery { locationTracker.getCurrentLocation(any()) } returns null
+
+        assertEquals(0, viewModel.sentCount.value)
+        viewModel.toggleSos()
+        testScheduler.runCurrent()
+
+        assertTrue(viewModel.sentCount.value >= 1)
+        assertEquals(SosViewModel.SosDeliveryState.TRANSMITTING, viewModel.deliveryStatus.value)
+        coVerify(atLeast = 1) {
+            sosRepository.enqueueSos(match {
+                it.severity == 4 &&
+                    it.emergencyType == SosPacketData.EmergencyType.MEDICAL &&
+                    it.latitude == null &&
+                    it.longitude == null &&
+                    it.message.contains("Broken ankle near ridge") &&
+                    it.message.contains("unavailable")
+            })
+        }
+    }
 }

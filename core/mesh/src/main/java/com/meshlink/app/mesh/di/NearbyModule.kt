@@ -7,6 +7,8 @@ import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.mesh.battery.AdaptiveScanController
 import com.meshlink.app.mesh.repository.NearbyRepositoryImpl
+import com.meshlink.app.mesh.transport.GoogleNearbyClient
+import com.meshlink.app.mesh.transport.NearbyClient
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -24,6 +26,19 @@ object NearbyProvideModule {
     @Singleton
     fun provideConnectionsClient(@ApplicationContext context: Context): ConnectionsClient =
         Nearby.getConnectionsClient(context)
+
+    @Provides
+    @Singleton
+    fun provideNearbyClient(connectionsClient: ConnectionsClient): NearbyClient =
+        GoogleNearbyClient(connectionsClient)
+
+    @Provides
+    @Named("autoConnectOnDiscovery")
+    fun provideAutoConnectOnDiscovery(): Boolean = false
+
+    @Provides
+    @Named("autoAcceptConnections")
+    fun provideAutoAcceptConnections(): Boolean = false
 
     /**
      * Phase 3: device identity is now derived from the EC P-256 public key.

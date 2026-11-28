@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
+import com.meshlink.app.domain.model.ConnectionState
+import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.NearbyRepository
@@ -18,7 +20,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.Random
@@ -58,6 +63,26 @@ class SosViewModel @Inject constructor(
 
     private val _includeMedical = MutableStateFlow(false)
     val includeMedical: StateFlow<Boolean> = _includeMedical
+
+    private val _description = MutableStateFlow("")
+    val description: StateFlow<String> = _description
+
+    private val _severity = MutableStateFlow(5)
+    val severity: StateFlow<Int> = _severity
+
+    private val _sentCount = MutableStateFlow(0)
+    val sentCount: StateFlow<Int> = _sentCount
+
+    val connectedPeerCount: StateFlow<Int> = nearbyRepository.connectionStates
+        .map { states -> states.count { it.value == ConnectionState.CONNECTED || it.value == ConnectionState.AUTHENTICATED } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val lastMeshError: StateFlow<MeshErrorEvent?> = nearbyRepository.lastError
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val receivedSosAlerts: StateFlow<List<SosPacketData>> = sosRepository.getAllSosPackets()
+        .map { list -> list.filter { it.senderId != myDeviceId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     enum class SosDeliveryState {
         IDLE,
@@ -136,6 +161,8 @@ class SosViewModel @Inject constructor(
 
     fun setUplink(type: UplinkType) { _activeUplink.value = type }
     fun setIncidentType(type: IncidentType) { _incidentType.value = type }
+    fun setDescription(text: String) { _description.value = text }
+    fun setSeverity(level: Int) { _severity.value = level.coerceIn(1, 5) }
     fun toggleGps() { _includeGps.value = !_includeGps.value }
     fun toggleMedical() { _includeMedical.value = !_includeMedical.value }
 
@@ -195,7 +222,12 @@ class SosViewModel @Inject constructor(
         broadcastJob?.cancel()
         broadcastJob = viewModelScope.launch {
             val incidentStr = if (_incidentType.value != IncidentType.NONE) "[${_incidentType.value.name}] " else ""
-            var message = "SOS! ${incidentStr}I need help!"
+            val customDesc = _description.value.trim()
+            var message = if (customDesc.isNotEmpty()) {
+                "SOS! ${incidentStr}$customDesc"
+            } else {
+                "SOS! ${incidentStr}I need help!"
+            }
 
             var lat: Double? = null
             var lon: Double? = null
@@ -213,12 +245,14 @@ class SosViewModel @Inject constructor(
                         val mapsUrl = locationTracker.formatLocationUrl(location)
                         message += "\nLocation: $mapsUrl"
                     } else {
-                        message += "\nLocation: unavailable"
+                        message += "\nLocation: unavailable (no GPS fix)"
                     }
                 } else if (_isBroadcasting.value) {
                     Timber.w("Failed to get location for SOS")
-                    message += "\nLocation: unavailable"
+                    message += "\nLocation: unavailable (no GPS fix)"
                 }
+            } else {
+                message += "\nLocation: omitted by user"
             }
 
             if (_includeMedical.value && _isBroadcasting.value) {
@@ -253,7 +287,7 @@ class SosViewModel @Inject constructor(
             val packetData = SosPacketData(
                 senderId = myDeviceId,
                 emergencyType = eType,
-                severity = 5,
+                severity = _severity.value.coerceIn(1, 5),
                 latitude = lat,
                 longitude = lon,
                 message = message.trim(),
@@ -308,6 +342,7 @@ class SosViewModel @Inject constructor(
 
                     // Send via Nearby Mesh and BLE beacon advertising
                     nearbyRepository.sendSos(packetData.toJson())
+                    _sentCount.value = _sentCount.value + 1
                     Timber.d("SosViewModel: broadcast attempt $attempt succeeded for ${packetData.uuid}")
                 } catch (t: Throwable) {
                     Timber.e(t, "SosViewModel: broadcast attempt $attempt failed for ${packetData.uuid}")

@@ -1,23 +1,47 @@
 package com.meshlink.app.ui.diagnostics
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,14 +50,20 @@ fun DiagnosticsScreen(
     onBackClick: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Mesh Diagnostics", fontWeight = FontWeight.Bold) },
+                title = { Text("Mesh Diagnostics (Debug)", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.refreshEnvironment() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh status")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -44,55 +74,143 @@ fun DiagnosticsScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Network Health", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            
-            DiagnosticCard(
-                title = "Active Connections",
-                value = uiState.activeConnections.toString(),
-                icon = Icons.Filled.WifiTethering,
-                color = if (uiState.activeConnections > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
-            )
-            
-            DiagnosticCard(
-                title = "Total Known Nodes",
-                value = uiState.knownNodesCount.toString(),
-                icon = Icons.Filled.NetworkCheck,
-                color = MaterialTheme.colorScheme.secondary
-            )
+            item {
+                Text("Node Identity & Radio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            item {
+                DiagnosticCard(
+                    title = "Local Device",
+                    value = "${uiState.localDisplayName.ifBlank { "Unnamed" }} (${uiState.localDeviceId.ifBlank { "-" }})",
+                    icon = Icons.Filled.Info,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                DiagnosticCard(
+                    title = "Advertising / Discovery",
+                    value = "Adv: ${if (uiState.isAdvertising) "ON" else "OFF"} • Disc: ${if (uiState.isDiscovering) "ON" else "OFF"} • Scan: ${uiState.scanStrategyName}",
+                    icon = Icons.Filled.WifiTethering,
+                    color = if (uiState.isAdvertising || uiState.isDiscovering) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+                )
+            }
+            item {
+                DiagnosticCard(
+                    title = "Connections & Topology",
+                    value = "Active: ${uiState.activeConnections} • Nodes: ${uiState.knownNodesCount} • Edges: ${uiState.totalLinks} • Pending: ${uiState.pendingMessagesCount}",
+                    icon = Icons.Filled.NetworkCheck,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            item {
+                DiagnosticCard(
+                    title = "SOS & Message Counters",
+                    value = "Sent: ${uiState.messagesSentCount} • Received: ${uiState.messagesReceivedCount}",
+                    icon = Icons.Filled.Storage,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                DiagnosticCard(
+                    title = "Last Received SOS (Summary Only)",
+                    value = uiState.lastReceivedSosSummary ?: "None yet",
+                    icon = Icons.Filled.Info,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
 
-            DiagnosticCard(
-                title = "Topology Edges",
-                value = uiState.totalLinks.toString(),
-                icon = Icons.Filled.Info,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            
-            DiagnosticCard(
-                title = "Store & Forward Queue",
-                value = uiState.pendingMessagesCount.toString(),
-                icon = Icons.Filled.Storage,
-                color = MaterialTheme.colorScheme.primary
-            )
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Hardware Status", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text("Environment & Permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            item {
+                val env = uiState.environmentStatus
+                val permsSummary = if (env.allPermissionsGranted) {
+                    "All required permissions granted"
+                } else {
+                    "Missing: ${env.missingPermissions.joinToString { it.substringAfterLast('.') }}"
+                }
+                DiagnosticCard(
+                    title = "Radios & Play Services",
+                    value = "BT: ${boolLabel(env.bluetoothEnabled)} • Wi-Fi: ${boolLabel(env.wifiEnabled)} • Loc: ${boolLabel(env.locationEnabled)} • GMS: ${boolLabel(env.playServicesAvailable)} • BatteryOptOff: ${boolLabel(env.ignoringBatteryOptimizations)}",
+                    icon = Icons.Filled.Info,
+                    color = if (env.firstBlockingIssue == null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(8.dp))
+                DiagnosticCard(
+                    title = "Runtime Permissions",
+                    value = permsSummary,
+                    icon = Icons.Filled.Info,
+                    color = if (env.allPermissionsGranted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                )
+            }
 
-            DiagnosticCard(
-                title = "Radio Scan Strategy",
-                value = uiState.scanStrategyName,
-                icon = Icons.Filled.WifiTethering,
-                color = if (uiState.scanStrategyName == "PAUSED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
-            )
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text("Discovered Endpoints (${uiState.discoveredEndpoints.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            if (uiState.discoveredEndpoints.isEmpty() && uiState.endpointStates.isEmpty()) {
+                item {
+                    Text("No endpoints seen yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                val allEndpointIds = (uiState.discoveredEndpoints.map { it.endpointId } + uiState.endpointStates.keys).distinct()
+                items(allEndpointIds) { epId ->
+                    val name = uiState.discoveredEndpoints.firstOrNull { it.endpointId == epId }?.name ?: "Peer"
+                    val state = uiState.endpointStates[epId]?.name ?: "UNKNOWN"
+                    val sas = uiState.sasTokens[epId]?.let { " • SAS: $it" } ?: ""
+                    DiagnosticCard(
+                        title = "$name ($epId)",
+                        value = "$state$sas",
+                        icon = Icons.Filled.WifiTethering,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text("Recent Errors (${uiState.recentErrors.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+            }
+            if (uiState.recentErrors.isEmpty()) {
+                item {
+                    Text("No errors recorded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                items(uiState.recentErrors.reversed()) { err ->
+                    val ts = timeFormatter.format(Date(err.timestampMs))
+                    Text(
+                        text = "[$ts] ${err.code.name}: ${err.userMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text("Structured NexusMesh Logs (${uiState.recentLogs.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            items(uiState.recentLogs.reversed()) { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
+
+private fun boolLabel(flag: Boolean): String = if (flag) "ON" else "OFF"
 
 @Composable
 fun DiagnosticCard(title: String, value: String, icon: ImageVector, color: Color) {
@@ -101,7 +219,7 @@ fun DiagnosticCard(title: String, value: String, icon: ImageVector, color: Color
     ) {
         Row(
             modifier = Modifier
-                .padding(16.dp)
+                .padding(14.dp)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -109,12 +227,12 @@ fun DiagnosticCard(title: String, value: String, icon: ImageVector, color: Color
                 imageVector = icon,
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(28.dp)
             )
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

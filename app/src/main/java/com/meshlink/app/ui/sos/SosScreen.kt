@@ -1,13 +1,33 @@
 package com.meshlink.app.ui.sos
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,24 +37,40 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MedicalServices
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import com.meshlink.app.domain.model.SosPacketData
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SosScreen(
@@ -49,6 +85,12 @@ fun SosScreen(
     val incidentType by viewModel.incidentType.collectAsState()
     val includeGps by viewModel.includeGps.collectAsState()
     val includeMedical by viewModel.includeMedical.collectAsState()
+    val description by viewModel.description.collectAsState()
+    val severity by viewModel.severity.collectAsState()
+    val sentCount by viewModel.sentCount.collectAsState()
+    val connectedPeerCount by viewModel.connectedPeerCount.collectAsState()
+    val lastMeshError by viewModel.lastMeshError.collectAsState()
+    val receivedSosAlerts by viewModel.receivedSosAlerts.collectAsState()
 
     val bg = MaterialTheme.colorScheme.background
     val primary = MaterialTheme.colorScheme.primary
@@ -65,20 +107,20 @@ fun SosScreen(
             .semantics { contentDescription = "SOS Emergency Screen" },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(24.dp))
-        
+        Spacer(modifier = Modifier.height(20.dp))
+
         AnimatedVisibility(
-            visible = isBroadcasting,
+            visible = isBroadcasting || deliveryStatus != SosViewModel.SosDeliveryState.IDLE,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = 16.dp),
                 shape = RoundedCornerShape(16.dp),
                 color = errorColor.copy(alpha = 0.1f),
-                border = BorderStroke(1.dp, errorColor.copy(alpha = 0.3f))
+                border = BorderStroke(1.dp, errorColor.copy(alpha = 0.35f))
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -88,91 +130,118 @@ fun SosScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            Icons.Default.Warning, 
-                            contentDescription = "Active Alert", 
-                            tint = errorColor
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Icon(Icons.Default.Warning, contentDescription = "Active Alert", tint = errorColor)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "EMERGENCY SIGNAL ACTIVE",
+                            text = if (isBroadcasting) "Emergency signal active" else "Last SOS status",
                             color = errorColor,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = when (deliveryStatus) {
-                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "DELIVERY CONFIRMED: PEER ACK RECEIVED"
-                            SosViewModel.SosDeliveryState.DELIVERED -> "RELAYED TO MESH PEER"
-                            SosViewModel.SosDeliveryState.TRANSMITTING -> "BROADCASTING BEACON (AWAITING PEER ACK)"
-                            SosViewModel.SosDeliveryState.PENDING -> "ENQUEUED: PENDING DISPATCH"
-                            SosViewModel.SosDeliveryState.FAILED -> "TRANSMISSION FAILED (ALL RETRIES EXHAUSTED)"
-                            SosViewModel.SosDeliveryState.EXPIRED -> "SIGNAL EXPIRED"
-                            SosViewModel.SosDeliveryState.IDLE -> ""
+                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "Delivery confirmed: Peer ACK received"
+                            SosViewModel.SosDeliveryState.DELIVERED -> "Relayed to mesh peer"
+                            SosViewModel.SosDeliveryState.TRANSMITTING -> "Broadcasting (awaiting peer ACK)"
+                            SosViewModel.SosDeliveryState.PENDING -> "Enqueued: pending dispatch"
+                            SosViewModel.SosDeliveryState.FAILED -> "Transmission failed (retries exhausted)"
+                            SosViewModel.SosDeliveryState.EXPIRED -> "Signal expired"
+                            SosViewModel.SosDeliveryState.IDLE -> "Idle"
                         },
                         color = when (deliveryStatus) {
                             SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED,
-                            SosViewModel.SosDeliveryState.DELIVERED -> Color(0xFF4CAF50)
+                            SosViewModel.SosDeliveryState.DELIVERED -> MaterialTheme.colorScheme.tertiary
                             SosViewModel.SosDeliveryState.FAILED,
                             SosViewModel.SosDeliveryState.EXPIRED -> errorColor
-                            else -> errorColor.copy(alpha = 0.85f)
+                            else -> MaterialTheme.colorScheme.onSurface
                         },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Transmissions sent: $sentCount • Connected peers: $connectedPeerCount",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.Start)
-                .background(primary.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Icon(Icons.Default.GpsFixed, contentDescription = "GPS Status", tint = primary, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (gpsFixAvailable) "GPS Fix: Acquired" else "GPS Signal: Searching...",
-                color = primary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold
-            )
+        if (lastMeshError != null) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, errorColor.copy(alpha = 0.4f))
+            ) {
+                Text(
+                    text = lastMeshError!!.userMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
         }
-        
-        Spacer(modifier = Modifier.height(48.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(primary.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                    .clickable { viewModel.refreshGpsStatus() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Default.GpsFixed, contentDescription = "GPS Status", tint = primary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        !includeGps -> "GPS disabled by toggle"
+                        gpsFixAvailable -> "GPS fix acquired"
+                        else -> "No GPS fix (will send without coordinates)"
+                    },
+                    color = primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
 
         SosInteractiveButton(
             isBroadcasting = isBroadcasting,
-            onToggle = { 
+            onToggle = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.toggleSos() 
+                viewModel.toggleSos()
             }
         )
-        
-        Spacer(modifier = Modifier.height(56.dp))
+
+        Spacer(modifier = Modifier.height(28.dp))
 
         Text(
-            text = "CONNECTION METHOD",
+            text = "Connection method",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.Start)
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             SelectionPill(
                 text = "Nearby Direct (BLE/Wi-Fi)",
                 selected = activeUplink == SosViewModel.UplinkType.NEARBY_BLE,
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.setUplink(SosViewModel.UplinkType.NEARBY_BLE) 
+                    viewModel.setUplink(SosViewModel.UplinkType.NEARBY_BLE)
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -180,33 +249,32 @@ fun SosScreen(
             SelectionPill(
                 text = "LoRa RF (Meshtastic)",
                 selected = activeUplink == SosViewModel.UplinkType.LORA_RF,
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.setUplink(SosViewModel.UplinkType.LORA_RF) 
+                    viewModel.setUplink(SosViewModel.UplinkType.LORA_RF)
                 },
                 modifier = Modifier.weight(1f)
             )
         }
-        
-        Spacer(modifier = Modifier.height(32.dp))
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "NATURE OF EMERGENCY",
+            text = "Nature of emergency",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.Start)
         )
-        Spacer(modifier = Modifier.height(12.dp))
-        
+        Spacer(modifier = Modifier.height(8.dp))
+
         Row(modifier = Modifier.fillMaxWidth()) {
             SelectionCard(
                 text = "Medical",
                 selected = incidentType == SosViewModel.IncidentType.MED_EVAC,
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.setIncidentType(SosViewModel.IncidentType.MED_EVAC) 
+                    viewModel.setIncidentType(SosViewModel.IncidentType.MED_EVAC)
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -214,9 +282,9 @@ fun SosScreen(
             SelectionCard(
                 text = "Lost",
                 selected = incidentType == SosViewModel.IncidentType.LOST,
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.setIncidentType(SosViewModel.IncidentType.LOST) 
+                    viewModel.setIncidentType(SosViewModel.IncidentType.LOST)
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -226,9 +294,9 @@ fun SosScreen(
             SelectionCard(
                 text = "Equipment",
                 selected = incidentType == SosViewModel.IncidentType.GEAR,
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.setIncidentType(SosViewModel.IncidentType.GEAR) 
+                    viewModel.setIncidentType(SosViewModel.IncidentType.GEAR)
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -236,15 +304,51 @@ fun SosScreen(
             SelectionCard(
                 text = "In Danger",
                 selected = incidentType == SosViewModel.IncidentType.SECURITY,
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.setIncidentType(SosViewModel.IncidentType.SECURITY) 
+                    viewModel.setIncidentType(SosViewModel.IncidentType.SECURITY)
                 },
                 modifier = Modifier.weight(1f)
             )
         }
-        
-        Spacer(modifier = Modifier.height(32.dp))
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Text(
+            text = "Severity (1-5)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.Start)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            (1..5).forEach { level ->
+                SelectionPill(
+                    text = level.toString(),
+                    selected = severity == level,
+                    onClick = { viewModel.setSeverity(level) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedTextField(
+            value = description,
+            onValueChange = { viewModel.setDescription(it) },
+            label = { Text("Emergency description (optional)") },
+            placeholder = { Text("Injuries, floor/room, number of people") },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -256,9 +360,9 @@ fun SosScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { 
+                        .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleGps() 
+                            viewModel.toggleGps()
                         }
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -275,9 +379,9 @@ fun SosScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { 
+                        .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleMedical() 
+                            viewModel.toggleMedical()
                         }
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -292,20 +396,39 @@ fun SosScreen(
                 }
             }
         }
-        
-        Spacer(modifier = Modifier.height(32.dp))
-        
+
+        if (receivedSosAlerts.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "Received SOS alerts (${receivedSosAlerts.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            receivedSosAlerts.forEach { alert ->
+                ReceivedSosCard(alert = alert)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
         Row(modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onGuideClick()
                 },
-                modifier = Modifier.weight(1f).height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             ) {
-                Text("Guides", fontWeight = FontWeight.Bold)
+                Text("Guides", fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.width(16.dp))
             Button(
@@ -313,15 +436,82 @@ fun SosScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onDashboardClick()
                 },
-                modifier = Modifier.weight(1f).height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             ) {
-                Text("Dashboard", fontWeight = FontWeight.Bold)
+                Text("Dashboard", fontWeight = FontWeight.SemiBold)
             }
         }
-        
+
         Spacer(modifier = Modifier.height(48.dp))
+    }
+}
+
+@Composable
+private fun ReceivedSosCard(alert: SosPacketData) {
+    val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
+    val timeText = formatter.format(Date(alert.timestamp))
+    val locationText = if (alert.hasValidLocation) {
+        String.format(Locale.US, "%.5f, %.5f", alert.latitude, alert.longitude)
+    } else {
+        "No location"
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${alert.emergencyType.name} • Severity ${alert.severity}/5",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Hops: ${alert.hopCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "From: ${alert.senderName.ifBlank { alert.senderId }} (${alert.senderId.take(8)})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (alert.message.isNotBlank()) {
+                Text(
+                    text = alert.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Text(
+                text = "Location: $locationText",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Received: $timeText",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -332,31 +522,11 @@ private fun SosInteractiveButton(
 ) {
     val haptic = LocalHapticFeedback.current
     var isPressed by remember { mutableStateOf(false) }
-    
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "buttonScale"
-    )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseScale"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseAlpha"
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "buttonScale"
     )
 
     val errorColor = MaterialTheme.colorScheme.error
@@ -365,33 +535,17 @@ private fun SosInteractiveButton(
 
     Box(
         modifier = Modifier
-            .size(240.dp)
+            .size(220.dp)
             .semantics { contentDescription = if (isBroadcasting) "Cancel SOS" else "Hold to send SOS" },
         contentAlignment = Alignment.Center
     ) {
-        // Pulsing rings when broadcasting
-        if (isBroadcasting) {
-            Box(
-                modifier = Modifier
-                    .size(200.dp)
-                    .scale(pulseScale)
-                    .clip(CircleShape)
-                    .background(errorColor.copy(alpha = pulseAlpha))
-            )
-        }
-
         Box(
             modifier = Modifier
-                .size(200.dp)
+                .size(192.dp)
                 .scale(scale)
-                .shadow(
-                    elevation = if (isBroadcasting) 24.dp else 12.dp,
-                    shape = CircleShape,
-                    spotColor = mainColor
-                )
                 .clip(CircleShape)
                 .background(mainColor)
-                .border(4.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                .border(3.dp, Color.White.copy(alpha = 0.2f), CircleShape)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
@@ -401,10 +555,8 @@ private fun SosInteractiveButton(
                             try {
                                 awaitRelease()
                                 val duration = System.currentTimeMillis() - pressStartTime
-                                if (duration > 500) { // Hold for 500ms to activate/cancel
+                                if (duration > 500) {
                                     onToggle()
-                                } else {
-                                    // Hint to hold longer
                                 }
                             } finally {
                                 isPressed = false
@@ -420,26 +572,26 @@ private fun SosInteractiveButton(
             ) {
                 if (isBroadcasting) {
                     Text(
-                        text = "✕",
+                        text = "CANCEL",
                         color = Color.White,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Black,
-                        lineHeight = 40.sp
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 28.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "HOLD TO CANCEL",
+                        text = "HOLD TO STOP",
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 1.sp
                     )
                 } else {
                     Text(
                         text = "SOS",
                         color = Color.White,
-                        fontSize = 56.sp,
-                        fontWeight = FontWeight.Black,
+                        fontSize = 52.sp,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp,
                         lineHeight = 56.sp
                     )
@@ -448,14 +600,13 @@ private fun SosInteractiveButton(
                         text = "HOLD TO SEND",
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 1.sp
                     )
                 }
             }
         }
-        
-        // Progress ring during press
+
         if (isPressed) {
             val progress by animateFloatAsState(
                 targetValue = 1f,
@@ -464,9 +615,9 @@ private fun SosInteractiveButton(
             )
             CircularProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.size(220.dp),
+                modifier = Modifier.size(212.dp),
                 color = Color.White,
-                strokeWidth = 6.dp,
+                strokeWidth = 5.dp,
                 trackColor = Color.Transparent
             )
         }
@@ -478,20 +629,20 @@ fun SelectionPill(text: String, selected: Boolean, onClick: () -> Unit, modifier
     val bgColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, label = "bg")
     val textColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "text")
     val borderColor = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
-    
+
     Box(
         modifier = modifier
-            .background(bgColor, RoundedCornerShape(24.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(24.dp))
-            .clip(RoundedCornerShape(24.dp))
+            .background(bgColor, RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 12.dp)
-            .semantics { 
-                contentDescription = if (selected) "$text selected" else text 
+            .semantics {
+                contentDescription = if (selected) "$text selected" else text
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = textColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Text(text, color = textColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -500,19 +651,19 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
     val bgColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface, label = "bg")
     val textColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface, label = "text")
     val borderColor = if (selected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
-    
+
     Box(
         modifier = modifier
-            .background(bgColor, RoundedCornerShape(16.dp))
-            .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor, RoundedCornerShape(12.dp))
+            .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(vertical = 20.dp)
-            .semantics { 
-                contentDescription = if (selected) "$text selected" else text 
+            .padding(vertical = 16.dp)
+            .semantics {
+                contentDescription = if (selected) "$text selected" else text
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = textColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(text, color = textColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     }
 }

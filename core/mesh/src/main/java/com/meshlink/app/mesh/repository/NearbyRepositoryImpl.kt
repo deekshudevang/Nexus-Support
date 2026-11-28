@@ -19,10 +19,16 @@ import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.model.KnownDevice
+import com.meshlink.app.domain.model.MeshDiagnosticsSnapshot
+import com.meshlink.app.domain.model.MeshErrorCode
+import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.model.PendingConnectionRequest
+import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.domain.repository.UserProfileManager
 import com.meshlink.app.mesh.battery.AdaptiveScanController
 import com.meshlink.app.mesh.battery.BatteryMonitor
@@ -30,10 +36,16 @@ import com.meshlink.app.mesh.routing.ForwardTarget
 import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.mesh.routing.RoutingResult
 import com.meshlink.app.mesh.routing.RoutingTable
+import com.meshlink.app.mesh.transport.GoogleNearbyClient
+import com.meshlink.app.mesh.transport.NearbyClient
+import com.meshlink.app.mesh.util.MAX_PACKET_BYTES
+import com.meshlink.app.mesh.util.NearbyErrorMapper
+import com.meshlink.app.mesh.util.NexusMeshLogger
 import com.meshlink.app.mesh.util.toBytes
 import com.meshlink.app.mesh.util.toMeshPacket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -49,47 +61,95 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 
 @Singleton
 class NearbyRepositoryImpl @Inject constructor(
-    private val connectionsClient: ConnectionsClient,
+    private val nearbyClient: NearbyClient,
     @Named("localDeviceId") private val localDeviceId: String,
     private val messageRepository: MessageRepository,
     private val deviceRepository: DeviceRepository,
     private val handshakeManager: HandshakeManager,
     private val encryptionService: EncryptionService,
     private val sessionKeyStore: SessionKeyStore,
-    // Phase 4
     private val meshRouter: MeshRouter,
     private val routingTable: RoutingTable,
-    // Phase 5: battery
     private val adaptiveScanController: AdaptiveScanController,
     private val batteryMonitor: BatteryMonitor,
-    // User identity
     private val userProfileManager: UserProfileManager,
-    // Phase 7: Meshtastic
     private val meshtasticTransport: com.meshlink.app.mesh.transport.MeshtasticTransport,
-    // Phase 4: Location Sync
     private val locationSyncManager: com.meshlink.app.domain.repository.LocationSyncManager,
-    // Phase 8: SOS
     private val sosBeaconAdvertiser: com.meshlink.app.mesh.transport.SosBeaconAdvertiser,
     private val sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator = com.meshlink.app.mesh.transport.SosNonceGenerator(),
-    private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null
+    private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null,
+    private val sosRepository: SosRepository? = null,
+    @Named("autoConnectOnDiscovery") private val autoConnectOnDiscovery: Boolean = false,
+    @Named("autoAcceptConnections") private val autoAcceptConnections: Boolean = false
 ) : NearbyRepository {
+
+    /**
+     * Convenience constructor preserved for existing JVM unit tests that inject [ConnectionsClient] directly.
+     */
+    @androidx.annotation.VisibleForTesting
+    constructor(
+        connectionsClient: ConnectionsClient,
+        localDeviceId: String,
+        messageRepository: MessageRepository,
+        deviceRepository: DeviceRepository,
+        handshakeManager: HandshakeManager,
+        encryptionService: EncryptionService,
+        sessionKeyStore: SessionKeyStore,
+        meshRouter: MeshRouter,
+        routingTable: RoutingTable,
+        adaptiveScanController: AdaptiveScanController,
+        batteryMonitor: BatteryMonitor,
+        userProfileManager: UserProfileManager,
+        meshtasticTransport: com.meshlink.app.mesh.transport.MeshtasticTransport,
+        locationSyncManager: com.meshlink.app.domain.repository.LocationSyncManager,
+        sosBeaconAdvertiser: com.meshlink.app.mesh.transport.SosBeaconAdvertiser,
+        sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator = com.meshlink.app.mesh.transport.SosNonceGenerator(),
+        settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null
+    ) : this(
+        nearbyClient = GoogleNearbyClient(connectionsClient),
+        localDeviceId = localDeviceId,
+        messageRepository = messageRepository,
+        deviceRepository = deviceRepository,
+        handshakeManager = handshakeManager,
+        encryptionService = encryptionService,
+        sessionKeyStore = sessionKeyStore,
+        meshRouter = meshRouter,
+        routingTable = routingTable,
+        adaptiveScanController = adaptiveScanController,
+        batteryMonitor = batteryMonitor,
+        userProfileManager = userProfileManager,
+        meshtasticTransport = meshtasticTransport,
+        locationSyncManager = locationSyncManager,
+        sosBeaconAdvertiser = sosBeaconAdvertiser,
+        sosNonceGenerator = sosNonceGenerator,
+        settingsRepository = settingsRepository,
+        sosRepository = null,
+        autoConnectOnDiscovery = true,
+        autoAcceptConnections = false
+    )
 
     companion object {
         private const val SERVICE_ID = "com.meshlink.app"
-        private val     STRATEGY     = Strategy.P2P_CLUSTER
+        private val STRATEGY = Strategy.P2P_CLUSTER
+        private const val CONNECTION_TIMEOUT_MS = 20_000L
+        private const val HANDSHAKE_TIMEOUT_MS = 15_000L
     }
 
     @Volatile private var scanningPaused = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
+    private val meshLogger = NexusMeshLogger()
 
     private val _discoveredDevices = MutableStateFlow<List<DiscoveredDevice>>(emptyList())
     override val discoveredDevices: StateFlow<List<DiscoveredDevice>> = _discoveredDevices.asStateFlow()
@@ -99,6 +159,39 @@ class NearbyRepositoryImpl @Inject constructor(
 
     private val _incomingPackets = MutableSharedFlow<MeshPacket>(extraBufferCapacity = 64)
     override val incomingPackets: SharedFlow<MeshPacket> = _incomingPackets.asSharedFlow()
+
+    private val _isAdvertisingFlow = MutableStateFlow(false)
+    override val isAdvertisingFlow: StateFlow<Boolean> = _isAdvertisingFlow.asStateFlow()
+
+    private val _isDiscoveringFlow = MutableStateFlow(false)
+    override val isDiscoveringFlow: StateFlow<Boolean> = _isDiscoveringFlow.asStateFlow()
+
+    private val _requestingEndpoints = MutableStateFlow<Set<String>>(emptySet())
+    override val requestingEndpoints: StateFlow<Set<String>> = _requestingEndpoints.asStateFlow()
+
+    private val _pendingConnections = MutableStateFlow<List<PendingConnectionRequest>>(emptyList())
+    override val pendingConnections: StateFlow<List<PendingConnectionRequest>> = _pendingConnections.asStateFlow()
+
+    private val _endpointFailures = MutableStateFlow<Map<String, MeshErrorEvent>>(emptyMap())
+    override val endpointFailures: StateFlow<Map<String, MeshErrorEvent>> = _endpointFailures.asStateFlow()
+
+    private val _lastError = MutableStateFlow<MeshErrorEvent?>(null)
+    override val lastError: StateFlow<MeshErrorEvent?> = _lastError.asStateFlow()
+
+    private val _sasTokens = MutableStateFlow<Map<String, String>>(emptyMap())
+    override val sasTokens: StateFlow<Map<String, String>> = _sasTokens.asStateFlow()
+
+    private val messagesSentCount = AtomicInteger(0)
+    private val messagesReceivedCount = AtomicInteger(0)
+    @Volatile private var lastReceivedSosSummary: String? = null
+
+    private val _diagnosticsSnapshot = MutableStateFlow(
+        MeshDiagnosticsSnapshot(
+            localDeviceId = localDeviceId,
+            localDisplayName = userProfileManager.getDisplayName()
+        )
+    )
+    override val diagnosticsSnapshot: StateFlow<MeshDiagnosticsSnapshot> = _diagnosticsSnapshot.asStateFlow()
 
     override val scanStrategy = adaptiveScanController.scanStrategy
 
@@ -118,149 +211,310 @@ class NearbyRepositoryImpl @Inject constructor(
 
     @Volatile private var isAdvertising = false
     @Volatile private var isDiscovering = false
+    @Volatile private var desiredAdvertising = false
+    @Volatile private var desiredDiscovery = false
 
-    /** deviceName → current live endpointId (names are stable, endpointIds change per reconnect) */
+    /** deviceName -> current live endpointId (names are stable, endpointIds change per reconnect) */
     private val nameToEndpointId = ConcurrentHashMap<String, String>()
 
-    /**
-     * Volatile Nearby endpointId → stable peer crypto deviceId.
-     * Populated after ECDH handshake. Cleared on disconnect.
-     */
+    /** Volatile Nearby endpointId -> stable peer crypto deviceId. Populated after ECDH handshake. */
     private val endpointIdToDeviceId = ConcurrentHashMap<String, String>()
 
-    /** endpointId → epoch ms of last received packet/handshake/result */
+    /** endpointId -> epoch ms of last received packet/handshake/result */
     private val lastSeenTimestamps = ConcurrentHashMap<String, Long>()
 
-    /** endpointId → epoch ms of transition to DISCONNECTED (for bounded cache pruning) */
+    /** endpointId -> epoch ms of transition to DISCONNECTED (for bounded cache pruning) */
     private val disconnectedTimestamps = ConcurrentHashMap<String, Long>()
 
+    /** Per-endpoint timeout jobs for connection request & handshake stages. */
+    private val timeoutJobs = ConcurrentHashMap<String, Job>()
 
+    private fun refreshDiagnostics() {
+        _diagnosticsSnapshot.value = MeshDiagnosticsSnapshot(
+            localDeviceId = localDeviceId,
+            localDisplayName = userProfileManager.getDisplayName(),
+            isAdvertising = isAdvertising,
+            isDiscovering = isDiscovering,
+            messagesSentCount = messagesSentCount.get(),
+            messagesReceivedCount = messagesReceivedCount.get(),
+            lastReceivedSosSummary = lastReceivedSosSummary,
+            recentErrors = meshLogger.recentErrorsSnapshot(),
+            recentLogs = meshLogger.recentLogsSnapshot()
+        )
+    }
+
+    private fun recordError(
+        code: MeshErrorCode,
+        userMessage: String,
+        endpointId: String? = null,
+        detail: String = "",
+        throwable: Throwable? = null
+    ) {
+        val event = meshLogger.logError(code, userMessage, endpointId, detail, throwable)
+        _lastError.value = event
+        if (endpointId != null) {
+            _endpointFailures.update { it + (endpointId to event) }
+        }
+        refreshDiagnostics()
+    }
+
+    private fun cancelTimeout(endpointId: String) {
+        timeoutJobs.remove(endpointId)?.cancel()
+    }
+
+    private fun startTimeout(endpointId: String, timeoutMs: Long, code: MeshErrorCode, message: String) {
+        cancelTimeout(endpointId)
+        timeoutJobs[endpointId] = scope.launch {
+            delay(timeoutMs)
+            val state = _connectionStates.value[endpointId]
+            if (state == ConnectionState.CONNECTING || state == ConnectionState.HANDSHAKING) {
+                recordError(code, message, endpointId, "timeout=${timeoutMs}ms")
+                _requestingEndpoints.update { it - endpointId }
+                _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
+                nearbyClient.disconnectFromEndpoint(endpointId)
+                handshakeManager.clearSession(endpointId)
+                disconnectedTimestamps[endpointId] = System.currentTimeMillis()
+                _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
+                refreshDiagnostics()
+            }
+        }
+    }
 
     private val endpointDiscoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            Timber.d("Endpoint found: $endpointId name=${info.endpointName}")
-            adaptiveScanController.onDeviceFound()  // Phase 5: reset to fast scan
+            meshLogger.logEvent("ENDPOINT_FOUND", "ep=$endpointId name=${info.endpointName}")
+            adaptiveScanController.onDeviceFound()
             nameToEndpointId[info.endpointName] = endpointId
+            _endpointFailures.update { it - endpointId }
             _discoveredDevices.update { current ->
                 val filtered = current.filter { it.name != info.endpointName }
                 filtered + DiscoveredDevice(endpointId, info.endpointName)
             }
             _connectionStates.update { it + (endpointId to ConnectionState.DISCOVERED) }
-            
-            // Auto-connect to discovered peer (tie-breaker to prevent STATUS_ALREADY_CONNECTED_TO_ENDPOINT)
-            val localName = userProfileManager.getDisplayName()
-            if (localName > info.endpointName) {
-                Timber.d("Initiating connection to ${info.endpointName} (tie-breaker won)")
-                requestConnection(endpointId)
-            } else if (localName < info.endpointName) {
-                Timber.d("Waiting for ${info.endpointName} to initiate connection (tie-breaker lost)")
-            } else {
-                Timber.d("Names equal, initiating connection to ${info.endpointName}")
-                requestConnection(endpointId)
+            refreshDiagnostics()
+
+            if (autoConnectOnDiscovery) {
+                val localName = userProfileManager.getDisplayName()
+                if (localName >= info.endpointName) {
+                    Timber.d("Initiating connection to ${info.endpointName} (tie-breaker)")
+                    requestConnection(endpointId)
+                } else {
+                    Timber.d("Waiting for ${info.endpointName} to initiate connection (tie-breaker lost)")
+                }
             }
         }
 
         override fun onEndpointLost(endpointId: String) {
-            Timber.d("Endpoint lost: $endpointId")
+            meshLogger.logEvent("ENDPOINT_LOST", "ep=$endpointId")
             _discoveredDevices.update { it.filter { d -> d.endpointId != endpointId } }
             nameToEndpointId.entries.removeIf { it.value == endpointId }
-            // Only update state for peers that were not yet established.
-            // CONNECTED/AUTHENTICATED peers use onDisconnected (data-plane) as the gate;
-            // Nearby may fire onEndpointLost for advertising-plane churn while the
-            // data channel is still alive.
+            _requestingEndpoints.update { it - endpointId }
+            _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
             _connectionStates.update { states ->
                 val current = states[endpointId]
                 if (current == ConnectionState.DISCOVERED ||
                     current == ConnectionState.CONNECTING ||
-                    current == ConnectionState.HANDSHAKING) {
+                    current == ConnectionState.HANDSHAKING
+                ) {
+                    cancelTimeout(endpointId)
                     states + (endpointId to ConnectionState.DISCONNECTED)
                 } else {
                     states
                 }
             }
+            refreshDiagnostics()
         }
     }
 
     private val connectionLifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            cancelTimeout(endpointId)
+            _requestingEndpoints.update { it - endpointId }
+
             val existingEndpoint = nameToEndpointId[info.endpointName]
             if (existingEndpoint != null && existingEndpoint != endpointId) {
                 val state = _connectionStates.value[existingEndpoint]
-                if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) {
-                    Timber.w("Rejecting duplicate connection from ${info.endpointName} (ep=$endpointId)")
-                    connectionsClient.rejectConnection(endpointId)
+                if (state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED) {
+                    meshLogger.logEvent("CONNECTION_REJECTED", "ep=$endpointId duplicate=${info.endpointName}")
+                    nearbyClient.rejectConnection(endpointId, {}, {})
                     return
                 }
             }
 
-            Timber.d("Connection initiated: $endpointId (${info.endpointName}), auto-accepting")
+            nameToEndpointId[info.endpointName] = endpointId
+            _endpointFailures.update { it - endpointId }
             _connectionStates.update { it + (endpointId to ConnectionState.CONNECTING) }
-            connectionsClient.acceptConnection(endpointId, payloadCallback)
-                .addOnFailureListener { e -> Timber.e(e, "acceptConnection failed for $endpointId") }
+            meshLogger.logEvent(
+                "CONNECTION_INITIATED",
+                "ep=$endpointId name=${info.endpointName} token=${info.authenticationDigits} incoming=${info.isIncomingConnection}"
+            )
+
+            if (autoAcceptConnections) {
+                nearbyClient.acceptConnection(
+                    endpointId = endpointId,
+                    payloadCallback = payloadCallback,
+                    onSuccess = { meshLogger.logEvent("CONNECTION_ACCEPTED", "ep=$endpointId (auto)") },
+                    onFailure = { e ->
+                        val (code, msg) = NearbyErrorMapper.mapException(e)
+                        recordError(code, msg, endpointId, "acceptConnection", e)
+                    }
+                )
+            } else {
+                val pending = PendingConnectionRequest(
+                    endpointId = endpointId,
+                    endpointName = info.endpointName,
+                    authDigits = info.authenticationDigits,
+                    isIncoming = info.isIncomingConnection,
+                    timestampMs = System.currentTimeMillis()
+                )
+                _pendingConnections.update { list ->
+                    list.filterNot { it.endpointId == endpointId } + pending
+                }
+                refreshDiagnostics()
+            }
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+            cancelTimeout(endpointId)
+            _requestingEndpoints.update { it - endpointId }
+            _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
+
             if (result.status.isSuccess) {
-                Timber.d("Nearby link established to $endpointId — starting ECDH handshake")
+                meshLogger.logEvent("CONNECTION_ESTABLISHED", "ep=$endpointId")
                 lastSeenTimestamps[endpointId] = System.currentTimeMillis()
+                _endpointFailures.update { it - endpointId }
                 _connectionStates.update { it + (endpointId to ConnectionState.HANDSHAKING) }
+                startTimeout(
+                    endpointId = endpointId,
+                    timeoutMs = HANDSHAKE_TIMEOUT_MS,
+                    code = MeshErrorCode.HANDSHAKE_TIMEOUT,
+                    message = "Secure ECDH handshake timed out. Please reconnect."
+                )
                 sendHandshakePacket(endpointId)
                 scope.launch {
                     delay(500)
-                    if (!isDiscovering) startDiscoveryInternal()
+                    if (desiredDiscovery && !isDiscovering) startDiscoveryInternal()
                 }
             } else {
-                Timber.w("Connection to $endpointId failed: ${result.status.statusMessage}")
+                val (code, userMsg) = NearbyErrorMapper.mapStatusCode(
+                    result.status.statusCode,
+                    result.status.statusMessage
+                )
+                recordError(code, userMsg, endpointId, "status=${result.status.statusCode}")
                 lastSeenTimestamps.remove(endpointId)
                 disconnectedTimestamps[endpointId] = System.currentTimeMillis()
                 _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
                 scheduleRestart()
             }
+            refreshDiagnostics()
         }
 
         override fun onDisconnected(endpointId: String) {
-            Timber.d("Disconnected from $endpointId")
+            cancelTimeout(endpointId)
+            _requestingEndpoints.update { it - endpointId }
+            _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
+            _sasTokens.update { it - endpointId }
+            meshLogger.logEvent("DISCONNECTED", "ep=$endpointId")
             handshakeManager.clearSession(endpointId)
             val deviceId = endpointIdToDeviceId.remove(endpointId)
             if (deviceId != null) {
-                routingTable.removeRoutesFor(deviceId)  // Phase 4: invalidate stale routes
+                routingTable.removeRoutesFor(deviceId)
             }
             nameToEndpointId.entries.removeIf { it.value == endpointId }
             lastSeenTimestamps.remove(endpointId)
             disconnectedTimestamps[endpointId] = System.currentTimeMillis()
             _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
-            
-            // Wake up and immediately try to reconnect to any lost peers
+
             adaptiveScanController.onUserActive()
             if (!scanningPaused) {
-                startAdvertisingInternal()
-                startDiscoveryInternal()
+                if (desiredAdvertising) startAdvertisingInternal()
+                if (desiredDiscovery) startDiscoveryInternal()
             }
+            refreshDiagnostics()
         }
     }
 
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             lastSeenTimestamps[endpointId] = System.currentTimeMillis()
-            if (payload.type != Payload.Type.BYTES) return
-            val bytes  = payload.asBytes() ?: return
-            val packet = bytes.toMeshPacket() ?: return
+            if (payload.type != Payload.Type.BYTES) {
+                recordError(
+                    MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                    "Ignored unsupported non-byte Nearby payload.",
+                    endpointId,
+                    "payloadType=${payload.type}"
+                )
+                return
+            }
+            val bytes = payload.asBytes()
+            if (bytes == null || bytes.size > MAX_PACKET_BYTES) {
+                meshLogger.logEvent("MALFORMED_DROPPED", "ep=$endpointId oversized=${bytes?.size ?: -1}")
+                recordError(
+                    MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                    "Rejected oversized or empty packet from peer.",
+                    endpointId,
+                    "bytes=${bytes?.size ?: 0}"
+                )
+                return
+            }
 
-            when (packet.type) {
-                MeshPacket.PacketType.HANDSHAKE    -> handleHandshake(endpointId, packet)
-                // All message types (CHAT, ROUTED_CHAT, BROADCAST, ACK, SOS) go through MeshRouter
+            val packet = bytes.toMeshPacket()
+            if (packet == null) {
+                meshLogger.logEvent("MALFORMED_DROPPED", "ep=$endpointId malformed_json")
+                recordError(
+                    MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                    "Rejected malformed packet from peer.",
+                    endpointId,
+                    "malformed_json"
+                )
+                return
+            }
+
+            if (packet.type == MeshPacket.PacketType.HANDSHAKE) {
+                handleHandshake(endpointId, packet)
+                return
+            }
+
+            // Zero-trust gate: reject all non-HANDSHAKE traffic unless ECDH session is active
+            val connState = _connectionStates.value[endpointId]
+            val sessionKey = sessionKeyStore.getSessionKey(endpointId)
+            if ((connState != ConnectionState.CONNECTED && connState != ConnectionState.AUTHENTICATED) || sessionKey == null) {
+                recordError(
+                    MeshErrorCode.UNAUTHENTICATED_PEER,
+                    "Rejected packet from unauthenticated node.",
+                    endpointId,
+                    "type=${packet.type}"
+                )
+                return
+            }
+
+            // Link-layer AES-256-GCM decryption for SOS & ACK packets
+            val effectivePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
+                val decryptedStr = decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
+                meshLogger.logEvent("DECRYPT_OK", "ep=$endpointId type=${packet.type} msgId=${packet.messageId}")
+                packet.copy(content = decryptedStr)
+            } else {
+                packet
+            }
+
+            when (effectivePacket.type) {
                 MeshPacket.PacketType.CHAT,
                 MeshPacket.PacketType.ROUTED_CHAT,
                 MeshPacket.PacketType.ACK,
                 MeshPacket.PacketType.BROADCAST,
                 MeshPacket.PacketType.SOS,
                 MeshPacket.PacketType.STATUS_UPDATE,
-                MeshPacket.PacketType.HEARTBEAT  -> handleRoutedPacket(endpointId, packet)
+                MeshPacket.PacketType.HEARTBEAT -> handleRoutedPacket(endpointId, effectivePacket)
                 MeshPacket.PacketType.LOCATION_SYNC -> {
-                    // Send to MeshRouter to forward (if TTL > 0), then process locally
-                    handleRoutedPacket(endpointId, packet)
-                    scope.launch { locationSyncManager.processIncomingSync(packet.content, endpointIdToDeviceId[endpointId]) }
+                    handleRoutedPacket(endpointId, effectivePacket)
+                    scope.launch {
+                        locationSyncManager.processIncomingSync(
+                            effectivePacket.content,
+                            endpointIdToDeviceId[endpointId]
+                        )
+                    }
                 }
+                MeshPacket.PacketType.HANDSHAKE -> Unit
             }
         }
 
@@ -271,12 +525,42 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
+    private fun decryptLinkPayload(
+        endpointId: String,
+        base64Ciphertext: String,
+        sessionKey: javax.crypto.SecretKey
+    ): String? {
+        val encryptedBytes = try {
+            Base64.decode(base64Ciphertext, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId invalid_base64")
+            recordError(
+                MeshErrorCode.DECRYPTION_FAILED,
+                "Failed to decode encrypted message from peer.",
+                endpointId,
+                "invalid_base64",
+                e
+            )
+            return null
+        }
+        val plaintext = encryptionService.decrypt(encryptedBytes, sessionKey)
+        if (plaintext == null) {
+            meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId bad_gcm_tag")
+            recordError(
+                MeshErrorCode.DECRYPTION_FAILED,
+                "Security check failed: tampered or undecryptable SOS packet rejected.",
+                endpointId,
+                "gcm_auth_failed"
+            )
+            return null
+        }
+        return String(plaintext, Charsets.UTF_8)
+    }
 
     init {
-        // Battery heartbeat loop and periodic peer liveness/cleanup maintenance
         scope.launch {
             while (true) {
-                delay(30_000L) // Broadcast heartbeat and check liveness every 30 seconds
+                delay(30_000L)
                 checkStalePeers()
                 pruneDisconnectedEntries()
                 if (getConnectedPeers().isNotEmpty()) {
@@ -289,42 +573,31 @@ class NearbyRepositoryImpl @Inject constructor(
             }
         }
 
-        // Scan Strategy Observer Loop
         scope.launch {
             adaptiveScanController.scanStrategy.collect { strategy ->
                 when (strategy) {
                     com.meshlink.app.domain.model.ScanStrategy.PAUSED -> {
                         Timber.w("Scan strategy PAUSED due to low battery.")
                         if (isDiscovering) {
-                            connectionsClient.stopDiscovery()
+                            nearbyClient.stopDiscovery()
                             meshtasticTransport.stopScanning()
                             isDiscovering = false
+                            _isDiscoveringFlow.value = false
+                            refreshDiagnostics()
                         }
                     }
-                    com.meshlink.app.domain.model.ScanStrategy.INTERMITTENT -> {
-                        // In intermittent mode, we can cycle on/off, but for simplicity
-                        // we just rely on adaptiveScanController.nextRestartDelayMs in the start loop.
-                        // Here we just ensure we resume if we were paused.
-                        if (!isDiscovering) {
-                            startAdvertisingAndDiscovery()
-                        }
-                    }
+                    com.meshlink.app.domain.model.ScanStrategy.INTERMITTENT,
                     com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS -> {
-                        if (!isDiscovering) {
-                            startAdvertisingAndDiscovery()
-                        }
+                        if (desiredAdvertising && !isAdvertising) startAdvertisingInternal()
+                        if (desiredDiscovery && !isDiscovering) startDiscoveryInternal()
                     }
                 }
             }
         }
 
-        // Phase 7: Start Meshtastic BLE Scanner
         meshtasticTransport.startScanning()
-        
-        // Phase 8: Start SOS Beacon Scanner
         sosBeaconAdvertiser.startScanning()
 
-        // Listen to SOS Beacons
         scope.launch {
             sosBeaconAdvertiser.detectedBeacons.collect { beacon ->
                 val beaconJson = if (beacon.hasValidLocation && beacon.latitude != null && beacon.longitude != null) {
@@ -332,7 +605,7 @@ class NearbyRepositoryImpl @Inject constructor(
                 } else {
                     """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}}"""
                 }.trimIndent()
-                
+
                 val domainPacket = MeshPacket(
                     senderId = beacon.deviceIdHash.toString(),
                     receiverId = MeshPacket.BROADCAST_DEST,
@@ -348,16 +621,15 @@ class NearbyRepositoryImpl @Inject constructor(
                     finalDestId = MeshPacket.BROADCAST_DEST,
                     hopCount = 0,
                     maxHops = 3,
-                    priority = 100 // High priority
+                    priority = 100
                 )
-                
+
                 val result = meshRouter.route("sos-beacon", domainPacket, _connectionStates.value.mapValues { it.key })
                 handleRoutingResult(result, domainPacket, "sos-beacon")
                 _incomingPackets.emit(domainPacket)
             }
         }
-        
-        // Listen to Meshtastic packets
+
         scope.launch {
             meshtasticTransport.incomingPackets.collect { domainPacket ->
                 val result = meshRouter.route("meshtastic", domainPacket, _connectionStates.value.mapValues { it.key })
@@ -366,15 +638,12 @@ class NearbyRepositoryImpl @Inject constructor(
             }
         }
 
-        // Drive Meshtastic lifecycle based on persistent settings toggle
         settingsRepository?.let { settings ->
             scope.launch {
                 settings.useMeshtastic.collect { enabled ->
                     if (enabled) {
-                        Timber.i("NearbyRepository: Meshtastic enabled in settings, starting transport")
                         meshtasticTransport.start()
                     } else {
-                        Timber.i("NearbyRepository: Meshtastic disabled in settings, stopping transport")
                         meshtasticTransport.stop()
                     }
                 }
@@ -382,88 +651,128 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
-
     private fun sendHandshakePacket(endpointId: String) {
-        val packet  = handshakeManager.createHandshakePacket(localDeviceId, endpointId)
+        val packet = handshakeManager.createHandshakePacket(localDeviceId, endpointId)
         val payload = Payload.fromBytes(packet.toBytes())
-        connectionsClient.sendPayload(endpointId, payload)
-            .addOnSuccessListener { Timber.d("Handshake sent to $endpointId") }
-            .addOnFailureListener { e -> Timber.e(e, "sendHandshake to $endpointId failed") }
+        nearbyClient.sendPayload(
+            endpointId = endpointId,
+            payload = payload,
+            onSuccess = { Timber.d("Handshake sent to $endpointId") },
+            onFailure = { e ->
+                val (code, msg) = NearbyErrorMapper.mapException(e)
+                recordError(code, msg, endpointId, "sendHandshake", e)
+            }
+        )
     }
 
     private fun handleHandshake(endpointId: String, packet: MeshPacket) {
         Timber.d("HANDSHAKE received from $endpointId (peerId=${packet.senderId})")
         scope.launch(Dispatchers.IO) {
             val success = handshakeManager.processHandshake(endpointId, packet.senderId, packet.content)
+            cancelTimeout(endpointId)
             if (success) {
                 lastSeenTimestamps[endpointId] = System.currentTimeMillis()
-                // 1. Record endpointId → stable peerDeviceId mapping
                 endpointIdToDeviceId[endpointId] = packet.senderId
-                Timber.d("Identity mapped: $endpointId → ${packet.senderId}")
-
-                // 2. Update routing table: direct 1-hop route
                 routingTable.addLink(localDeviceId, packet.senderId)
-
-                // 3. Mark CONNECTED/AUTHENTICATED — UI send button activates
                 _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
 
-                // 4. Persist peer identity for future ECIES encryption
                 val peerPubKeyBytes = Base64.decode(packet.content, Base64.NO_WRAP)
+                val sas = handshakeManager.computeSAS(peerPubKeyBytes)
+                _sasTokens.update { it + (endpointId to sas) }
+
                 deviceRepository.upsertDevice(
                     KnownDevice(
-                        deviceId    = packet.senderId,
+                        deviceId = packet.senderId,
                         displayName = nameToEndpointId.entries
                             .firstOrNull { it.value == endpointId }?.key ?: packet.senderId,
-                        publicKey   = peerPubKeyBytes,
-                        lastSeen    = System.currentTimeMillis()
+                        publicKey = peerPubKeyBytes,
+                        lastSeen = System.currentTimeMillis()
                     )
                 )
 
-                // 5. Phase 4: flush any queued messages for newly reachable devices
-                val peers   = getConnectedPeers()
+                val peers = getConnectedPeers()
                 val pending = meshRouter.flushPendingQueue(peers)
                 pending.forEach { target -> dispatchToNearby(target) }
 
-                // 6. Phase 4: trigger offline location exchange handshake
                 locationSyncManager.onPeerConnected(packet.senderId)
-
-                Timber.i("Session CONNECTED with $endpointId — E2E active, ${pending.size} pending flushed")
+                meshLogger.logEvent("HANDSHAKE_OK", "ep=$endpointId peer=${packet.senderId} sas=$sas flushed=${pending.size}")
+                refreshDiagnostics()
             } else {
-                Timber.e("Handshake failed for $endpointId — disconnecting")
+                meshLogger.logEvent("HANDSHAKE_FAILED", "ep=$endpointId peer=${packet.senderId}")
+                recordError(
+                    MeshErrorCode.DECRYPTION_FAILED,
+                    "Security handshake failed for peer (key mismatch or invalid key).",
+                    endpointId,
+                    "handshake_failed"
+                )
                 disconnect(endpointId)
             }
         }
     }
 
-
-    /**
-     * All CHAT / ROUTED_CHAT / BROADCAST packets come here.
-     * MeshRouter decides: deliver locally, forward, or drop.
-     */
     private fun handleRoutedPacket(fromEndpointId: String, packet: MeshPacket) {
         scope.launch(Dispatchers.IO) {
-            // Intercept direct CHAT packets (Phase 3 path) — need session key context
-            val effectivePacket = if (packet.type == MeshPacket.PacketType.CHAT &&
-                packet.hopCount == 0 && packet.finalDestId == localDeviceId) {
-                // Decrypt inline here since we need fromEndpointId for session key lookup
+            if (packet.type == MeshPacket.PacketType.CHAT &&
+                packet.hopCount == 0 && packet.finalDestId == localDeviceId
+            ) {
                 handleDirectChat(fromEndpointId, packet)
                 return@launch
-            } else {
-                packet
             }
 
-            val peers  = getConnectedPeers()
-            val result = meshRouter.route(fromEndpointId, effectivePacket, peers)
-
-            handleRoutingResult(result, effectivePacket, fromEndpointId)
+            val peers = getConnectedPeers()
+            val result = meshRouter.route(fromEndpointId, packet, peers)
+            handleRoutingResult(result, packet, fromEndpointId)
         }
     }
 
     private fun handleRoutingResult(result: RoutingResult, packet: MeshPacket, from: String) {
         when (result) {
-            is RoutingResult.Drop     -> { /* already logged */ }
+            is RoutingResult.Drop -> {
+                if (packet.type == MeshPacket.PacketType.SOS ||
+                    packet.type == MeshPacket.PacketType.CHAT ||
+                    packet.type == MeshPacket.PacketType.ACK
+                ) {
+                    val reason = when {
+                        packet.routeHistory.contains(localDeviceId) -> "loop"
+                        packet.hopCount >= packet.maxHops -> "ttl"
+                        else -> "replay"
+                    }
+                    if (reason == "replay") {
+                        meshLogger.logEvent("REPLAY_DROPPED", "ep=$from type=${packet.type} msgId=${packet.messageId}")
+                        recordError(
+                            MeshErrorCode.REPLAYED_MESSAGE,
+                            "Dropped duplicate or replayed ${packet.type.name} packet.",
+                            from,
+                            "msgId=${packet.messageId}"
+                        )
+                    } else {
+                        meshLogger.logEvent("PACKET_DROPPED", "ep=$from reason=$reason msgId=${packet.messageId}")
+                    }
+                    refreshDiagnostics()
+                }
+            }
             is RoutingResult.Processed -> {
+                if (packet.type == MeshPacket.PacketType.SOS && packet.originId != localDeviceId) {
+                    messagesReceivedCount.incrementAndGet()
+                    val parsed = SosPacketData.fromJson(packet.content)
+                    val gpsLabel = if (parsed?.hasValidLocation == true) "GPS" else "no GPS"
+                    val timeLabel = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(packet.timestamp))
+                    val senderLabel = packet.senderName.ifBlank { packet.originId.take(8) }
+                    lastReceivedSosSummary = "${parsed?.emergencyType?.name ?: "SOS"} sev=${parsed?.severity ?: 5} from $senderLabel ($gpsLabel) @ $timeLabel"
+                    meshLogger.logEvent("SOS_RECEIVED", "ep=$from msgId=${packet.messageId} from=${packet.originId}")
+                    refreshDiagnostics()
+                } else if (packet.type == MeshPacket.PacketType.ACK && packet.finalDestId == localDeviceId) {
+                    messagesReceivedCount.incrementAndGet()
+                    meshLogger.logEvent("ACK_RECEIVED", "ep=$from ackFor=${packet.content}")
+                    refreshDiagnostics()
+                    scope.launch { _incomingPackets.emit(packet) }
+                }
+
                 result.localMessage?.let { msg ->
+                    if (packet.type != MeshPacket.PacketType.SOS) {
+                        messagesReceivedCount.incrementAndGet()
+                        refreshDiagnostics()
+                    }
                     scope.launch {
                         _incomingPackets.emit(
                             packet.copy(content = String(msg.ciphertext, Charsets.UTF_8))
@@ -472,50 +781,43 @@ class NearbyRepositoryImpl @Inject constructor(
                 }
                 result.forwardTargets.forEach { target -> dispatchTarget(target) }
             }
-            else -> { /* Queued / UnknownDestination don't happen for incoming */ }
+            else -> Unit
         }
     }
 
-    private fun sendHeartbeat() {
-        // Now handled by init block polling
-    }
-
-    /**
-     * Phase 3 direct CHAT path — uses AES-256-GCM session key keyed by endpointId.
-     * Called only for hopCount == 0 CHAT packets addressed to this device.
-     */
     private suspend fun handleDirectChat(fromEndpointId: String, packet: MeshPacket) {
         if (!sessionKeyStore.isNewMessage(packet.messageId)) {
-            Timber.w("REPLAY: dropping duplicate messageId=${packet.messageId}")
+            meshLogger.logEvent("REPLAY_DROPPED", "ep=$fromEndpointId type=CHAT msgId=${packet.messageId}")
+            recordError(MeshErrorCode.REPLAYED_MESSAGE, "Dropped duplicate chat message.", fromEndpointId, packet.messageId)
             return
         }
 
         val sessionKey = sessionKeyStore.getSessionKey(fromEndpointId) ?: run {
-            Timber.w("No session key for $fromEndpointId — dropping")
+            recordError(MeshErrorCode.UNAUTHENTICATED_PEER, "No session key for peer.", fromEndpointId)
             return
         }
 
         val encryptedBytes = Base64.decode(packet.content, Base64.NO_WRAP)
-        val plaintext      = encryptionService.decrypt(encryptedBytes, sessionKey) ?: run {
-            Timber.w("AES-GCM decrypt failed from $fromEndpointId")
+        val plaintext = encryptionService.decrypt(encryptedBytes, sessionKey) ?: run {
+            meshLogger.logEvent("DECRYPT_FAILED", "ep=$fromEndpointId type=CHAT")
+            recordError(MeshErrorCode.DECRYPTION_FAILED, "Failed to decrypt message from peer.", fromEndpointId)
             return
         }
 
         val plaintextStr = String(plaintext, Charsets.UTF_8)
         messageRepository.insertMessage(
             com.meshlink.app.domain.model.Message(
-                id         = packet.messageId,
-                senderId   = packet.originId,
+                id = packet.messageId,
+                senderId = packet.originId,
                 receiverId = localDeviceId,
                 ciphertext = plaintext,
-                timestamp  = packet.timestamp,
-                delivered  = true,
+                timestamp = packet.timestamp,
+                delivered = true,
                 senderName = packet.senderName,
                 routeHistory = packet.routeHistory
             )
         )
 
-        // Update peer's display name from the message if provided
         if (packet.senderName.isNotEmpty()) {
             val existingDevice = deviceRepository.getDeviceById(packet.originId)
             if (existingDevice != null && existingDevice.displayName != packet.senderName) {
@@ -523,59 +825,165 @@ class NearbyRepositoryImpl @Inject constructor(
             }
         }
 
+        messagesReceivedCount.incrementAndGet()
+        refreshDiagnostics()
         _incomingPackets.emit(packet.copy(content = plaintextStr))
     }
 
-
     override fun startAdvertisingAndDiscovery() {
+        desiredAdvertising = true
+        desiredDiscovery = true
         startAdvertisingInternal()
         startDiscoveryInternal()
     }
 
     override fun stopAdvertisingAndDiscovery() {
-        connectionsClient.stopAdvertising()
-        connectionsClient.stopDiscovery()
+        desiredAdvertising = false
+        desiredDiscovery = false
+        nearbyClient.stopAdvertising()
+        nearbyClient.stopDiscovery()
         isAdvertising = false
         isDiscovering = false
+        _isAdvertisingFlow.value = false
+        _isDiscoveringFlow.value = false
         _discoveredDevices.value = emptyList()
         meshtasticTransport.stop()
         sosBeaconAdvertiser.stopScanning()
+        meshLogger.logEvent("ADVERTISING_STOPPED")
+        meshLogger.logEvent("DISCOVERY_STOPPED")
+        refreshDiagnostics()
+    }
+
+    override fun startAdvertisingOnly() {
+        desiredAdvertising = true
+        scanningPaused = false
+        startAdvertisingInternal()
+    }
+
+    override fun stopAdvertisingOnly() {
+        desiredAdvertising = false
+        nearbyClient.stopAdvertising()
+        isAdvertising = false
+        _isAdvertisingFlow.value = false
+        meshLogger.logEvent("ADVERTISING_STOPPED")
+        refreshDiagnostics()
+    }
+
+    override fun startDiscoveryOnly() {
+        desiredDiscovery = true
+        scanningPaused = false
+        startDiscoveryInternal()
+    }
+
+    override fun stopDiscoveryOnly() {
+        desiredDiscovery = false
+        nearbyClient.stopDiscovery()
+        isDiscovering = false
+        _isDiscoveringFlow.value = false
+        _discoveredDevices.value = emptyList()
+        meshLogger.logEvent("DISCOVERY_STOPPED")
+        refreshDiagnostics()
     }
 
     fun disconnectAll() {
-        connectionsClient.stopAllEndpoints()
+        timeoutJobs.values.forEach { it.cancel() }
+        timeoutJobs.clear()
+        nearbyClient.stopAllEndpoints()
         lastSeenTimestamps.clear()
         disconnectedTimestamps.clear()
+        _requestingEndpoints.value = emptySet()
+        _pendingConnections.value = emptyList()
+        _sasTokens.value = emptyMap()
         _connectionStates.value = emptyMap()
         routingTable.clear()
         meshtasticTransport.stop()
         sosBeaconAdvertiser.cleanup()
+        refreshDiagnostics()
     }
 
     override fun restartAdvertisingOnly() {
-        connectionsClient.stopAdvertising()
+        nearbyClient.stopAdvertising()
         isAdvertising = false
+        _isAdvertisingFlow.value = false
+        desiredAdvertising = true
         startAdvertisingInternal()
     }
 
     override fun requestConnection(endpointId: String) {
+        _endpointFailures.update { it - endpointId }
+        _requestingEndpoints.update { it + endpointId }
         _connectionStates.update { it + (endpointId to ConnectionState.CONNECTING) }
-        connectionsClient.requestConnection(userProfileManager.getDisplayName(), endpointId, connectionLifecycleCallback)
-            .addOnSuccessListener { Timber.d("Connection requested to $endpointId") }
-            .addOnFailureListener { e ->
-                Timber.e(e, "requestConnection to $endpointId failed")
+        meshLogger.logEvent("CONNECTION_REQUESTED", "ep=$endpointId")
+        startTimeout(
+            endpointId = endpointId,
+            timeoutMs = CONNECTION_TIMEOUT_MS,
+            code = MeshErrorCode.CONNECTION_TIMEOUT,
+            message = "Connection request timed out. Ensure remote device is advertising."
+        )
+        nearbyClient.requestConnection(
+            name = userProfileManager.getDisplayName(),
+            endpointId = endpointId,
+            lifecycleCallback = connectionLifecycleCallback,
+            onSuccess = { Timber.d("Connection requested to $endpointId") },
+            onFailure = { e ->
+                cancelTimeout(endpointId)
+                _requestingEndpoints.update { it - endpointId }
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(code, userMsg, endpointId, "requestConnection", e)
                 _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
             }
+        )
+        refreshDiagnostics()
     }
 
-    /**
-     * Phase 3 direct send — still used internally by [MeshRouter] results for CHAT packets.
-     * External callers (ChatViewModel) should use [routeToDevice] instead.
-     */
+    override fun acceptConnection(endpointId: String) {
+        _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
+        meshLogger.logEvent("CONNECTION_ACCEPTED", "ep=$endpointId")
+        startTimeout(
+            endpointId = endpointId,
+            timeoutMs = CONNECTION_TIMEOUT_MS,
+            code = MeshErrorCode.CONNECTION_TIMEOUT,
+            message = "Waiting for peer to accept timed out."
+        )
+        nearbyClient.acceptConnection(
+            endpointId = endpointId,
+            payloadCallback = payloadCallback,
+            onSuccess = { Timber.d("Accepted connection $endpointId") },
+            onFailure = { e ->
+                cancelTimeout(endpointId)
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(code, userMsg, endpointId, "acceptConnection", e)
+                _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
+            }
+        )
+        refreshDiagnostics()
+    }
+
+    override fun rejectConnection(endpointId: String) {
+        cancelTimeout(endpointId)
+        _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
+        meshLogger.logEvent("CONNECTION_REJECTED", "ep=$endpointId (local)")
+        nearbyClient.rejectConnection(
+            endpointId = endpointId,
+            onSuccess = {
+                _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
+                refreshDiagnostics()
+            },
+            onFailure = { e ->
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(code, userMsg, endpointId, "rejectConnection", e)
+            }
+        )
+    }
+
+    override fun clearError() {
+        _lastError.value = null
+    }
+
     override fun sendPacket(endpointId: String, packet: MeshPacket) {
         val state = _connectionStates.value[endpointId]
         if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
-            Timber.w("sendPacket: dropping — state=$state for $endpointId (need CONNECTED/AUTHENTICATED)")
+            Timber.w("sendPacket: dropping — state=$state for $endpointId")
             return
         }
         val peerDeviceId = endpointIdToDeviceId[endpointId] ?: run {
@@ -584,80 +992,84 @@ class NearbyRepositoryImpl @Inject constructor(
         }
         scope.launch(Dispatchers.IO) {
             val sessionKey = sessionKeyStore.getSessionKey(endpointId) ?: return@launch
-            val plaintextBytes   = packet.content.toByteArray(Charsets.UTF_8)
-            val encryptedBytes   = encryptionService.encrypt(plaintextBytes, sessionKey)
+            val plaintextBytes = packet.content.toByteArray(Charsets.UTF_8)
+            val encryptedBytes = encryptionService.encrypt(plaintextBytes, sessionKey)
             val encryptedContent = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
             val localDisplayName = userProfileManager.getDisplayName()
-            val securePacket     = packet.copy(
-                content     = encryptedContent,
-                originId    = localDeviceId,
+            val securePacket = packet.copy(
+                content = encryptedContent,
+                originId = localDeviceId,
                 finalDestId = peerDeviceId,
-                senderName  = localDisplayName
+                senderName = localDisplayName
             )
             messageRepository.insertMessage(
                 com.meshlink.app.domain.model.Message(
-                    id         = securePacket.messageId,
-                    senderId   = localDeviceId,
+                    id = securePacket.messageId,
+                    senderId = localDeviceId,
                     receiverId = peerDeviceId,
                     ciphertext = plaintextBytes,
-                    timestamp  = securePacket.timestamp,
-                    delivered  = false,
+                    timestamp = securePacket.timestamp,
+                    delivered = false,
                     senderName = localDisplayName
                 )
             )
-            val msgId = securePacket.messageId
             val payload = Payload.fromBytes(securePacket.toBytes())
-            connectionsClient.sendPayload(endpointId, payload)
-                .addOnFailureListener { e ->
-                    Timber.e(e, "sendPayload to $endpointId failed — disconnecting stale link")
+            nearbyClient.sendPayload(
+                endpointId = endpointId,
+                payload = payload,
+                onSuccess = {
+                    messagesSentCount.incrementAndGet()
+                    refreshDiagnostics()
+                },
+                onFailure = { e ->
+                    val (code, msg) = NearbyErrorMapper.mapException(e)
+                    recordError(code, msg, endpointId, "sendPacket", e)
                     disconnect(endpointId)
-                    isAdvertising = false; isDiscovering = false
+                    isAdvertising = false
+                    isDiscovering = false
+                    _isAdvertisingFlow.value = false
+                    _isDiscoveringFlow.value = false
                     scheduleRestart()
                 }
+            )
         }
     }
 
-    /**
-     * Phase 4 entry point — handles direct CHAT and multi-hop ROUTED_CHAT automatically.
-     * ChatViewModel calls this instead of [sendPacket].
-     */
     override fun routeToDevice(finalDestDeviceId: String, packet: MeshPacket) {
         scope.launch(Dispatchers.IO) {
-            val peers  = getConnectedPeers()
+            val peers = getConnectedPeers()
             val result = meshRouter.buildAndRoute(
                 finalDestDeviceId = finalDestDeviceId,
-                plaintext         = packet.content,
-                connectedPeers    = peers,
-                timestamp         = packet.timestamp
+                plaintext = packet.content,
+                connectedPeers = peers,
+                timestamp = packet.timestamp
             )
             when (result) {
                 is RoutingResult.Processed -> result.forwardTargets.forEach { dispatchTarget(it) }
-                is RoutingResult.Queued    -> Timber.i("Message queued for $finalDestDeviceId")
+                is RoutingResult.Queued -> Timber.i("Message queued for $finalDestDeviceId")
                 is RoutingResult.UnknownDestination -> {
-                    // Persist locally so the message appears in chat UI with a "queued" icon.
-                    // It will be delivered once the peer connects and flushPendingQueue runs.
                     val localDisplayName = userProfileManager.getDisplayName()
                     messageRepository.insertMessage(
                         com.meshlink.app.domain.model.Message(
-                            id         = packet.messageId,
-                            senderId   = localDeviceId,
+                            id = packet.messageId,
+                            senderId = localDeviceId,
                             receiverId = finalDestDeviceId,
                             ciphertext = packet.content.toByteArray(Charsets.UTF_8),
-                            timestamp  = packet.timestamp,
-                            delivered  = false,
+                            timestamp = packet.timestamp,
+                            delivered = false,
                             senderName = localDisplayName
                         )
                     )
                     Timber.w("Cannot route to $finalDestDeviceId — public key unknown, saved locally")
                 }
-                is RoutingResult.Drop      -> { /* no-op */ }
+                is RoutingResult.Drop -> Unit
             }
         }
     }
 
     override fun sendBroadcast(content: String) {
         scope.launch(Dispatchers.IO) {
-            val peers  = getConnectedPeers()
+            val peers = getConnectedPeers()
             val result = meshRouter.buildBroadcast(content, peers)
             if (result is RoutingResult.Processed) {
                 result.forwardTargets.forEach { dispatchTarget(it) }
@@ -700,7 +1112,6 @@ class NearbyRepositoryImpl @Inject constructor(
                             beaconLon = parsedLon
                         }
                     }
-                    // Legacy (0.0, 0.0) policy: treated as unavailable location
                     if (beaconLat == 0.0 && beaconLon == 0.0) {
                         beaconLat = null
                         beaconLon = null
@@ -727,13 +1138,19 @@ class NearbyRepositoryImpl @Inject constructor(
                 }
             }
 
-            val peers  = getConnectedPeers()
+            val peers = getConnectedPeers()
             val result = meshRouter.buildSos(finalContent, peers)
             if (result is RoutingResult.Processed) {
+                if (result.forwardTargets.isEmpty()) {
+                    recordError(
+                        MeshErrorCode.TRANSMISSION_FAILED,
+                        "No connected peer right now — SOS queued for delivery when a peer connects.",
+                        detail = "sendSos_no_peers"
+                    )
+                }
                 result.forwardTargets.forEach { dispatchTarget(it) }
             }
 
-            // Phase 8: Start BLE beacon advertising using authoritative parameters from payload
             val encoded = com.meshlink.app.mesh.transport.SosBeaconCodec.encode(
                 deviceId = localDeviceId,
                 latitude = beaconLat,
@@ -749,12 +1166,14 @@ class NearbyRepositoryImpl @Inject constructor(
 
     override fun cancelSos() {
         sosBeaconAdvertiser.stopAdvertising()
-        // Could also send a cancellation packet here if needed
     }
 
-
     override fun disconnect(endpointId: String) {
-        connectionsClient.disconnectFromEndpoint(endpointId)
+        cancelTimeout(endpointId)
+        _requestingEndpoints.update { it - endpointId }
+        _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
+        _sasTokens.update { it - endpointId }
+        nearbyClient.disconnectFromEndpoint(endpointId)
         handshakeManager.clearSession(endpointId)
         val deviceId = endpointIdToDeviceId.remove(endpointId)
         if (deviceId != null) {
@@ -764,13 +1183,10 @@ class NearbyRepositoryImpl @Inject constructor(
         lastSeenTimestamps.remove(endpointId)
         disconnectedTimestamps[endpointId] = System.currentTimeMillis()
         _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
+        meshLogger.logEvent("DISCONNECTED", "ep=$endpointId (local)")
+        refreshDiagnostics()
     }
 
-    /**
-     * Identifies peers currently in CONNECTED or AUTHENTICATED state that have had no
-     * packet, handshake, or heartbeat activity for longer than [timeoutMs] (default 90s).
-     * Disconnects them cleanly, invalidating stale routing table entries.
-     */
     override fun checkStalePeers(now: Long, timeoutMs: Long): List<String> {
         val staleEndpoints = _connectionStates.value
             .filter { (ep, state) ->
@@ -787,9 +1203,6 @@ class NearbyRepositoryImpl @Inject constructor(
         return staleEndpoints
     }
 
-    /**
-     * Prunes old DISCONNECTED entries from _connectionStates to prevent unbounded memory growth.
-     */
     override fun pruneDisconnectedEntries(now: Long, maxAgeMs: Long) {
         _connectionStates.update { states ->
             states.filter { (ep, state) ->
@@ -818,7 +1231,6 @@ class NearbyRepositoryImpl @Inject constructor(
             .toMap()
     }
 
-
     private fun dispatchTarget(target: ForwardTarget) {
         if (target.transportType == com.meshlink.app.mesh.transport.TransportType.MESHTASTIC || target.endpointId == "meshtastic") {
             scope.launch(Dispatchers.IO) {
@@ -829,11 +1241,6 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
-    /**
-     * Sends a [ForwardTarget]'s packet over Nearby Connections.
-     * No encryption is applied here — the packet's content is already in its final wire form
-     * (AES-GCM or ECIES) as set by [MeshRouter].
-     */
     private fun dispatchToNearby(target: ForwardTarget) {
         val (endpointId, packet) = target
         val state = _connectionStates.value[endpointId]
@@ -841,47 +1248,76 @@ class NearbyRepositoryImpl @Inject constructor(
             Timber.w("dispatchToNearby: skipping $endpointId — state=$state")
             return
         }
-        val payload = Payload.fromBytes(packet.toBytes())
-        connectionsClient.sendPayload(endpointId, payload)
-            .addOnSuccessListener {
-                Timber.d("Forwarded ${packet.type} msgId=${packet.messageId} hop=${packet.hopCount} → $endpointId")
-            }
-            .addOnFailureListener { e ->
-                Timber.e(e, "dispatchToNearby failed for $endpointId — tearing down stale connection")
+
+        val sessionKey = sessionKeyStore.getSessionKey(endpointId)
+        if (sessionKey == null) {
+            recordError(
+                MeshErrorCode.UNAUTHENTICATED_PEER,
+                "Cannot send packet: secure session not established.",
+                endpointId,
+                "type=${packet.type}"
+            )
+            return
+        }
+
+        // Link-layer AES-256-GCM encryption for SOS & ACK packets over Nearby wire
+        val wirePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
+            val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
+            val encryptedBase64 = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
+            packet.copy(content = encryptedBase64)
+        } else {
+            packet
+        }
+
+        val wireBytes = wirePacket.toBytes()
+        if (wireBytes.size > MAX_PACKET_BYTES) {
+            recordError(
+                MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                "Message exceeds Nearby packet size limit (${MAX_PACKET_BYTES} bytes).",
+                endpointId,
+                "size=${wireBytes.size}"
+            )
+            return
+        }
+
+        val payload = Payload.fromBytes(wireBytes)
+        nearbyClient.sendPayload(
+            endpointId = endpointId,
+            payload = payload,
+            onSuccess = {
+                messagesSentCount.incrementAndGet()
+                when (packet.type) {
+                    MeshPacket.PacketType.SOS -> meshLogger.logEvent("SOS_SENT", "ep=$endpointId msgId=${packet.messageId}")
+                    MeshPacket.PacketType.ACK -> meshLogger.logEvent("ACK_SENT", "ep=$endpointId ackFor=${packet.content}")
+                    else -> Timber.d("Forwarded ${packet.type} msgId=${packet.messageId} hop=${packet.hopCount} -> $endpointId")
+                }
+                refreshDiagnostics()
+            },
+            onFailure = { e ->
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(code, userMsg, endpointId, "sendPayload_${packet.type}", e)
                 disconnect(endpointId)
             }
+        )
     }
 
     override fun dispatchRawPacket(endpointId: String, packet: MeshPacket) {
         dispatchTarget(ForwardTarget(endpointId, packet))
     }
 
-
-    /**
-     * Find the best endpoint to route an ACK back to [originDeviceId].
-     * Prefers a direct connection; falls back to the endpoint we received the message from.
-     */
-    private fun findAckRoute(
-        originDeviceId: String,
-        connectedPeers: Map<String, String>,
-        fromEndpointId: String
-    ): String? {
-        // Direct connection to the originator is best
-        val direct = connectedPeers.entries.firstOrNull { it.value == originDeviceId }?.key
-        if (direct != null) return direct
-        // Fall back to the hop we received from (reverse path)
-        return fromEndpointId
-    }
-
     override fun pauseScanning() {
         adaptiveScanController.setManualPause(true)
         if (scanningPaused) return
         scanningPaused = true
-        connectionsClient.stopAdvertising()
-        connectionsClient.stopDiscovery()
+        nearbyClient.stopAdvertising()
+        nearbyClient.stopDiscovery()
         isAdvertising = false
         isDiscovering = false
-        Timber.i("AdaptiveScan: scanning PAUSED (manual or battery)")
+        _isAdvertisingFlow.value = false
+        _isDiscoveringFlow.value = false
+        meshLogger.logEvent("ADVERTISING_STOPPED", "paused")
+        meshLogger.logEvent("DISCOVERY_STOPPED", "paused")
+        refreshDiagnostics()
     }
 
     override fun resumeScanning() {
@@ -889,9 +1325,8 @@ class NearbyRepositoryImpl @Inject constructor(
         if (!scanningPaused) return
         scanningPaused = false
         adaptiveScanController.onUserActive()
-        startAdvertisingInternal()
-        startDiscoveryInternal()
-        Timber.i("AdaptiveScan: scanning RESUMED")
+        if (desiredAdvertising) startAdvertisingInternal()
+        if (desiredDiscovery) startDiscoveryInternal()
     }
 
     override fun setBatteryOptimizationEnabled(enabled: Boolean) {
@@ -901,60 +1336,86 @@ class NearbyRepositoryImpl @Inject constructor(
     override fun onUserActive() {
         adaptiveScanController.onUserActive()
         if (adaptiveScanController.scanStrategy.value != com.meshlink.app.domain.model.ScanStrategy.PAUSED) {
-            startAdvertisingInternal()
-            startDiscoveryInternal()
+            if (desiredAdvertising) startAdvertisingInternal()
+            if (desiredDiscovery) startDiscoveryInternal()
         }
     }
 
     private fun scheduleRestart() {
         scope.launch {
-            adaptiveScanController.onRestartComplete()  // update backoff
+            adaptiveScanController.onRestartComplete()
             val delay = adaptiveScanController.nextRestartDelayMs
             Timber.d("scheduleRestart: waiting ${delay}ms before next scan cycle")
-            
-            connectionsClient.stopAdvertising()
-            connectionsClient.stopDiscovery()
+
+            nearbyClient.stopAdvertising()
+            nearbyClient.stopDiscovery()
             isAdvertising = false
             isDiscovering = false
-            
+            _isAdvertisingFlow.value = false
+            _isDiscoveringFlow.value = false
+
             delay(delay)
             if (!scanningPaused) {
-                startAdvertisingInternal()
-                startDiscoveryInternal()
+                if (desiredAdvertising) startAdvertisingInternal()
+                if (desiredDiscovery) startDiscoveryInternal()
             }
         }
     }
 
     private fun startAdvertisingInternal() {
         if (isAdvertising) return
-        connectionsClient.stopAdvertising() // Clear any stuck state
-        // Read fresh display name each time so profile changes take effect
+        nearbyClient.stopAdvertising()
         val currentName = userProfileManager.getDisplayName()
-        connectionsClient.startAdvertising(
-            currentName, SERVICE_ID, connectionLifecycleCallback,
-            AdvertisingOptions.Builder().setStrategy(STRATEGY).build()
-        ).addOnSuccessListener {
-            Timber.d("Advertising started as '$currentName'")
-            isAdvertising = true
-        }.addOnFailureListener { e ->
-            Timber.e(e, "startAdvertising failed")
-            isAdvertising = false
-        }
+        nearbyClient.startAdvertising(
+            name = currentName,
+            serviceId = SERVICE_ID,
+            lifecycleCallback = connectionLifecycleCallback,
+            options = AdvertisingOptions.Builder().setStrategy(STRATEGY).build(),
+            onSuccess = {
+                isAdvertising = true
+                _isAdvertisingFlow.value = true
+                meshLogger.logEvent("ADVERTISING_STARTED", "name=$currentName strategy=$STRATEGY")
+                refreshDiagnostics()
+            },
+            onFailure = { e ->
+                isAdvertising = false
+                _isAdvertisingFlow.value = false
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(
+                    if (code == MeshErrorCode.UNKNOWN) MeshErrorCode.ADVERTISING_FAILED else code,
+                    userMsg,
+                    detail = "startAdvertising",
+                    throwable = e
+                )
+            }
+        )
     }
 
     private fun startDiscoveryInternal() {
         if (isDiscovering) return
-        connectionsClient.stopDiscovery() // Clear any stuck state
-        connectionsClient.startDiscovery(
-            SERVICE_ID, endpointDiscoveryCallback,
-            DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
-        ).addOnSuccessListener {
-            Timber.d("Discovery started")
-            isDiscovering = true
-        }.addOnFailureListener { e ->
-            Timber.e(e, "startDiscovery failed")
-            isDiscovering = false
-        }
+        nearbyClient.stopDiscovery()
+        nearbyClient.startDiscovery(
+            serviceId = SERVICE_ID,
+            discoveryCallback = endpointDiscoveryCallback,
+            options = DiscoveryOptions.Builder().setStrategy(STRATEGY).build(),
+            onSuccess = {
+                isDiscovering = true
+                _isDiscoveringFlow.value = true
+                meshLogger.logEvent("DISCOVERY_STARTED", "strategy=$STRATEGY")
+                refreshDiagnostics()
+            },
+            onFailure = { e ->
+                isDiscovering = false
+                _isDiscoveringFlow.value = false
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(
+                    if (code == MeshErrorCode.UNKNOWN) MeshErrorCode.DISCOVERY_FAILED else code,
+                    userMsg,
+                    detail = "startDiscovery",
+                    throwable = e
+                )
+            }
+        )
     }
 
     override fun cleanup() {
