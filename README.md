@@ -16,7 +16,7 @@
 ---
 
 > **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Latest local CI checks pass across all tiers (135 backend pytest, 25 frontend Vitest + production Vite build, 415 Android JUnit XML unit tests + lintDebug + assembleDebug, Playwright desktop/mobile E2E with 0.35s live SOS latency & 0 console/page errors, Alembic head `9c3d5e72f4a1`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, physical Android frame-timing/TalkBack screen-reader checks, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md) and [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md).
+> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Latest local CI checks pass across all tiers (142 backend pytest, 25 frontend Vitest + production Vite build, 435 Android JUnit XML unit tests + lintDebug + assembleDebug, Playwright desktop/mobile E2E with 0.35s live SOS latency & 0 console/page errors, Alembic head `d4f1a2b3c4e5`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, physical Android Wi-Fi/Airplane-mode offline map & frame-timing checks on this APK build, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
 
 ---
 
@@ -202,15 +202,15 @@ To execute a complete end-to-end incident coordination walkthrough:
 ## Verification & Quality Gates
 
 ```bash
-# 1. Backend tests (135 passed)
+# 1. Backend tests (142 passed)
 python -m pytest cloud/backend -q
 
-# 2. Frontend tests & production build (21 passed; VITE_API_URL & VITE_WS_URL required)
+# 2. Frontend tests & production build (25 passed; VITE_API_URL & VITE_WS_URL required)
 npm --prefix cloud/frontend test
 VITE_API_URL=https://api.example.com VITE_WS_URL=wss://api.example.com npm --prefix cloud/frontend run build
 
-# 3. Android unit tests, lint, and debug APK
-.\gradlew.bat testDebugUnitTest :core:domain:test lintDebug assembleDebug
+# 3. Android unit tests, lint, and debug APK (435 tests)
+.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleDebug
 ```
 
 ---

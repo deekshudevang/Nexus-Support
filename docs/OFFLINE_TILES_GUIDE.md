@@ -95,3 +95,44 @@ npm run build
 - In the map HUD controls, observe the **`LOCAL OFFLINE`** layer toggle button.
 - Click **`LOCAL OFFLINE`**: the map will immediately render tiles from `VITE_LOCAL_TILE_URL` and the HUD badge will update to **`OFFLINE TILES`** in cyan.
 - If internet connectivity drops while browsing, the system flags the connection state without crashing or freezing.
+
+---
+
+## 4. Android Mobile Offline Vector Maps (5–30 km Privacy Grid Regions)
+
+Nexus Support's Android app (`MeshMapScreen`) uses **osmdroid 6.1.18** + **Mapsforge 0.20.0** (`InternalRenderTheme.OSMARENDER`) to render compact vector `.map` files completely offline without internet access.
+
+### Architecture & Privacy Guarantees
+- **India-Only Geofabrik Extract (`india-latest.osm.pbf`)**: Hosted in a persistent Docker volume (`maps_data`) refreshed monthly via `If-Modified-Since` (`python -m app.cli maps refresh-extract`).
+- **Grid Snapping Privacy**: Before contacting `POST /api/v1/maps/regions`, Android snaps the user's location locally to an `0.08°` (~8.9 km) cell ID (`cell_<latIdx>_<lonIdx>`) with a user-selected radius (`5–30 km`, default `20 km`). Raw GPS coordinates are never transmitted or logged (`extra="forbid"` rejects raw coordinates with HTTP 422).
+- **Resumable Verified Downloads**: `MapDataManager` downloads generated `.map` regions using HTTP `Range` (`206 Partial Content`), verifies `Content-Length`, SHA-256 digest, and the `"mapsforge binary OSM"` binary header before atomic swap into `filesDir/offline_maps/`, and enforces an LRU disk budget.
+- **Generator Tooling & Measured 20 km Baseline** (clipped from Geofabrik `southern-zone-latest.osm.pbf` for Bengaluru `[12.79, 77.41, 13.15, 77.78]` inside non-root `map-generator` container):
+  - `osmium-tool 1.15.0` clip: `6.4s` (`39 MB` clipped `.osm.pbf`)
+  - `osmosis 0.48.3` + `mapsforge-map-writer 0.20.0` (`-Xmx2048m` limit, `cpus: 2.0`, `memory: 2560M`): `2m 06.34s` wall time, peak RSS `~1.36 GB`, output `.map` = `34 MB`
+- **Attribution**: Map data `© OpenStreetMap contributors` (ODbL).
+
+### Pre-Warming & Operations CLI
+```bash
+# Pre-warm a 20 km area for key cities (e.g., Bengaluru, Delhi, Mumbai)
+python -m app.cli maps prewarm --city Bengaluru --radius-km 20
+python -m app.cli maps work-once
+python -m app.cli maps evict
+```
+
+---
+
+## 5. Field Team Side-Loading Guide (`.map` Files via USB / ADB)
+
+When cellular/Wi-Fi backhaul to the backend generator is unavailable before deployment, pre-generated Mapsforge `.map` files can be copied onto Android devices:
+
+```bash
+# 1. Verify the file has a valid Mapsforge v3-v5 binary header
+python -c "assert open('cell_162_969_r20.map','rb').read(20)==b'mapsforge binary OSM'"
+
+# 2. Push into app private storage on a debug build (run-as)
+adb push cell_162_969_r20.map /data/local/tmp/cell_162_969_r20.map
+adb shell "run-as com.meshlink.app mkdir -p files/offline_maps && run-as com.meshlink.app cp /data/local/tmp/cell_162_969_r20.map files/offline_maps/"
+adb shell rm /data/local/tmp/cell_162_969_r20.map
+```
+
+On next open of the **Map** tab, `MeshMapScreen` automatically discovers all valid `.map` files in `files/offline_maps/`, loads them together via `MapsForgeTileSource.createFromFiles(...)`, switches `setUseDataConnection(false)`, and tracks the live GPS dot in Airplane Mode.
