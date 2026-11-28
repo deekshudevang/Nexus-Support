@@ -33,14 +33,20 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.mapsforge.MapsForgeTileSource
 import org.osmdroid.mapsforge.MapsForgeTileProvider
-import org.mapsforge.map.reader.MapFile
 import org.osmdroid.bonuspack.clustering.RadiusMarkerClusterer
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.rendertheme.InternalRenderTheme
+import android.Manifest
+import android.app.Application
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import java.io.File
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.core.content.ContextCompat
+import com.meshlink.app.map.MapDataManager
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
@@ -56,6 +62,8 @@ fun MeshMapScreen(
     val context = LocalContext.current
 
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+    var offlineMapCount by remember { mutableStateOf(0) }
+    var hasCenteredInitialLocation by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val config = Configuration.getInstance()
@@ -66,6 +74,13 @@ fun MeshMapScreen(
         config.tileFileSystemCacheMaxBytes = 50L * 1024 * 1024 // Limit cache to 50MB
         config.tileFileSystemCacheTrimBytes = 40L * 1024 * 1024 // Trim to 40MB when limit reached
         config.osmdroidTileCache = File(context.cacheDir, "osmdroid_tiles")
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            (mapViewRef?.tag as? MyLocationNewOverlay)?.disableMyLocation()
+            mapViewRef?.onDetach()
+        }
     }
 
     Scaffold(
@@ -103,40 +118,99 @@ fun MeshMapScreen(
                     factory = { ctx ->
                         MapView(ctx).apply {
                             mapViewRef = this
-                            // Check if local mapsforge file exists (simulated location)
+                            val app = ctx.applicationContext as? Application
+                            if (app != null) {
+                                runCatching {
+                                    MapsForgeTileSource.createInstance(app)
+                                    AndroidGraphicFactory.createInstance(app)
+                                }
+                            }
+
                             val mapDir = File(ctx.filesDir, "offline_maps")
-                            val mapFiles = mapDir.listFiles { _, name -> name.endsWith(".map") }
-                            if (mapFiles != null && mapFiles.isNotEmpty()) {
+                            val mapFiles = mapDir.listFiles { file ->
+                                file.name.endsWith(".map") && MapDataManager.isValidMapsforgeFile(file)
+                            } ?: emptyArray()
+
+                            var offlineBoundsCenter: GeoPoint? = null
+                            if (mapFiles.isNotEmpty()) {
                                 try {
-                                    val mapFile = mapFiles[0] // Load the first available regional map for now
-                                    val map = MapFile(mapFile)
-                                    val forge = MapsForgeTileSource.createFromFiles(arrayOf(mapFile))
+                                    val forge = MapsForgeTileSource.createFromFiles(
+                                        mapFiles,
+                                        InternalRenderTheme.OSMARENDER,
+                                        "osmarender"
+                                    )
                                     val provider = MapsForgeTileProvider(
                                         org.osmdroid.tileprovider.util.SimpleRegisterReceiver(ctx),
                                         forge,
                                         null
                                     )
                                     setTileProvider(provider)
+                                    setTileSource(forge)
                                     setUseDataConnection(false)
-                                } catch (e: Exception) {
+                                    offlineMapCount = mapFiles.size
+                                    offlineBoundsCenter = forge.boundsOsmdroid?.centerWithDateLine
+                                } catch (_: Exception) {
+                                    offlineMapCount = 0
                                     setTileSource(TileSourceFactory.MAPNIK)
                                     setUseDataConnection(true)
                                 }
                             } else {
+                                offlineMapCount = 0
                                 setTileSource(TileSourceFactory.MAPNIK)
-                                setUseDataConnection(true) // Allow loading online map tiles as fallback
+                                setUseDataConnection(true)
                             }
-                            
+
                             setMultiTouchControls(true)
-                            controller.setZoom(15.0)
+
+                            // Persistent MyLocationNewOverlay kept across Compose recompositions (works offline via GPS/PASSIVE in Airplane Mode)
+                            val locProvider = GpsMyLocationProvider(ctx).apply {
+                                addLocationSource(LocationManager.GPS_PROVIDER)
+                                addLocationSource(LocationManager.PASSIVE_PROVIDER)
+                                addLocationSource(LocationManager.NETWORK_PROVIDER)
+                                locationUpdateMinTime = 2000L
+                                locationUpdateMinDistance = 2f
+                            }
+                            val myLocationOverlay = MyLocationNewOverlay(locProvider, this).apply {
+                                isDrawAccuracyEnabled = true
+                                enableMyLocation()
+                                runOnFirstFix {
+                                    post {
+                                        val fix = myLocation
+                                        if (fix != null && !hasCenteredInitialLocation) {
+                                            hasCenteredInitialLocation = true
+                                            controller.animateTo(fix)
+                                            if (zoomLevelDouble < 15.0) controller.setZoom(16.0)
+                                        }
+                                    }
+                                }
+                            }
+                            tag = myLocationOverlay
+
+                            val lastKnownPoint = getLastKnownGeoPoint(ctx)
+                            when {
+                                lastKnownPoint != null -> {
+                                    hasCenteredInitialLocation = true
+                                    controller.setZoom(16.0)
+                                    controller.setCenter(lastKnownPoint)
+                                }
+                                offlineBoundsCenter != null -> {
+                                    controller.setZoom(7.0)
+                                    controller.setCenter(offlineBoundsCenter)
+                                }
+                                else -> {
+                                    controller.setZoom(5.5)
+                                    controller.setCenter(GeoPoint(20.5937, 78.9629)) // India center fallback
+                                }
+                            }
                         }
                     },
                     update = { mapView ->
+                        val myLocationOverlay = mapView.tag as? MyLocationNewOverlay
                         mapView.overlays.clear()
-                        
+
                         val validNodes = uiState.nodes.filter { it.latitude != null && it.longitude != null }
                         val nodePoints = mutableMapOf<String, GeoPoint>()
-                        
+
                         // Create a RadiusMarkerClusterer
                         val clusterer = RadiusMarkerClusterer(mapView.context)
                         // Create a default cluster icon (blue circle)
@@ -148,24 +222,24 @@ fun MeshMapScreen(
                         }
                         canvas.drawCircle(40f, 40f, 40f, paint)
                         clusterer.setIcon(clusterIcon)
-                        
+
                         for (node in validNodes) {
                             val point = GeoPoint(node.latitude!!, node.longitude!!)
                             nodePoints[node.id] = point
-                            
+
                             val marker = Marker(mapView)
                             marker.position = point
                             marker.title = node.name
                             marker.snippet = "Battery: ${node.batteryLevel}% | Hops: ${node.hopCount}"
-                            marker.setOnMarkerClickListener { m, _ ->
+                            marker.setOnMarkerClickListener { _, _ ->
                                 selectedNode = node
                                 true
                             }
                             clusterer.add(marker)
                         }
-                        
+
                         mapView.overlays.add(clusterer)
-                        
+
                         // Draw edges
                         for (edge in uiState.edges) {
                             val startPoint = nodePoints[edge.sourceId]
@@ -174,39 +248,49 @@ fun MeshMapScreen(
                                 val line = Polyline(mapView)
                                 line.addPoint(startPoint)
                                 line.addPoint(endPoint)
-                                line.outlinePaint.color = AndroidColor.argb(128, 255, 69, 0) // Semi-transparent Neon Orange
+                                line.outlinePaint.color = AndroidColor.argb(128, 255, 69, 0)
                                 line.outlinePaint.strokeWidth = 5f
                                 mapView.overlays.add(line)
                             }
                         }
-                        
-                        // Auto-center on first available node if zoom is default
-                        if (validNodes.isNotEmpty() && mapView.zoomLevelDouble < 10.0) {
-                            mapView.controller.setCenter(nodePoints[validNodes.first().id])
-                        }
-                        
-                        
-                        // Add MyLocation overlay
-                        val myLocationOverlay = MyLocationNewOverlay(GpsMyLocationProvider(mapView.context), mapView)
-                        myLocationOverlay.enableMyLocation()
-                        
-                        // Automatically center on user when location is first found
-                        myLocationOverlay.runOnFirstFix {
-                            mapView.post {
-                                mapView.controller.animateTo(myLocationOverlay.myLocation)
-                                mapView.controller.setZoom(17.0)
+
+                        // Re-attach persistent MyLocation overlay without tearing down GPS listener
+                        if (myLocationOverlay != null) {
+                            if (!myLocationOverlay.isMyLocationEnabled) {
+                                myLocationOverlay.enableMyLocation()
                             }
+                            mapView.overlays.add(myLocationOverlay)
                         }
-                        
-                        mapView.overlays.add(myLocationOverlay)
-                        
-                        // Store the overlay in tag so we can use it from FAB if needed
-                        mapView.tag = myLocationOverlay
-                        
+
                         mapView.invalidate()
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Offline vs Online tile indicator pill
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (offlineMapCount > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = if (offlineMapCount > 0) {
+                            "OFFLINE INDIA MAP ($offlineMapCount)"
+                        } else {
+                            "ONLINE MAPNIK (Tap Download)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (offlineMapCount > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
                 
                 // My Location FAB
                 FloatingActionButton(
@@ -394,4 +478,30 @@ fun MeshMapScreen(
             }
         }
     }
+}
+
+private fun getLastKnownGeoPoint(context: Context): GeoPoint? {
+    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) return null
+
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER,
+        LocationManager.NETWORK_PROVIDER
+    )
+    var bestLocation: android.location.Location? = null
+    for (provider in providers) {
+        val loc = runCatching {
+            @Suppress("MissingPermission")
+            lm.getLastKnownLocation(provider)
+        }.getOrNull() ?: continue
+        if (bestLocation == null || loc.time > bestLocation.time) {
+            bestLocation = loc
+        }
+    }
+    return bestLocation?.let { GeoPoint(it.latitude, it.longitude) }
 }

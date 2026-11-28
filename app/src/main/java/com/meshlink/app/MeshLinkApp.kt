@@ -12,6 +12,8 @@ import com.meshlink.app.worker.CloudSyncWorker
 import com.meshlink.app.worker.MeshCleanupWorker
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.launch
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.osmdroid.mapsforge.MapsForgeTileSource
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -52,6 +54,12 @@ class MeshLinkApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching {
+            MapsForgeTileSource.createInstance(this)
+            AndroidGraphicFactory.createInstance(this)
+        }.onFailure { t ->
+            Timber.w(t, "Failed to initialize Mapsforge graphics engine at startup")
+        }
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
         }
