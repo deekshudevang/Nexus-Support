@@ -191,6 +191,53 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            val themeMode by viewModel.themeMode.collectAsState()
+            Text(
+                text = "Display & Contrast Theme",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            NexusCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Choose a theme suited to ambient visibility. Sunlight mode enforces high-contrast outdoors legibility.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.meshlink.app.domain.model.ThemeMode.entries.forEach { mode ->
+                            val selected = themeMode == mode
+                            val label = when (mode) {
+                                com.meshlink.app.domain.model.ThemeMode.DARK -> "Dark"
+                                com.meshlink.app.domain.model.ThemeMode.LIGHT -> "Light"
+                                com.meshlink.app.domain.model.ThemeMode.SUNLIGHT -> "Sunlight"
+                            }
+                            if (selected) {
+                                Button(
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text(label, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             val isAiEnabled by viewModel.isAiEnabled.collectAsState()
             val aiState by viewModel.aiState.collectAsState()
 

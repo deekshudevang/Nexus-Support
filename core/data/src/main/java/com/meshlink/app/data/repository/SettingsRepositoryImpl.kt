@@ -14,6 +14,7 @@ import com.meshlink.app.data.BuildConfig
 import com.meshlink.app.data.security.GatewaySecretStore
 import com.meshlink.app.data.security.TinkGatewaySecretStore
 import com.meshlink.app.domain.model.SyncTelemetry
+import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +79,7 @@ class SettingsRepositoryImpl(
         val KEY_USE_MESHTASTIC = booleanPreferencesKey("use_meshtastic")
         val KEY_BATTERY_OPTIMIZATION = booleanPreferencesKey("battery_optimization")
         val KEY_CRASH_REPORTING_OPT_IN = booleanPreferencesKey("crash_reporting_opt_in")
+        val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_BACKEND_BASE_URL = stringPreferencesKey("backend_base_url")
         val KEY_SYNC_LAST_ATTEMPT_MS = longPreferencesKey("sync_last_attempt_ms")
         val KEY_SYNC_LAST_SUCCESS_MS = longPreferencesKey("sync_last_success_ms")
@@ -112,6 +114,7 @@ class SettingsRepositoryImpl(
     override val useMeshtastic: Flow<Boolean> = safeData.map { it[KEY_USE_MESHTASTIC] ?: false }
     override val batteryOptimization: Flow<Boolean> = safeData.map { it[KEY_BATTERY_OPTIMIZATION] ?: true }
     override val crashReportingOptIn: Flow<Boolean> = safeData.map { it[KEY_CRASH_REPORTING_OPT_IN] ?: false }
+    override val themeMode: Flow<ThemeMode> = safeData.map { ThemeMode.fromString(it[KEY_THEME_MODE]) }
 
     override val backendBaseUrl: Flow<String> = safeData.map { prefs ->
         val raw = prefs[KEY_BACKEND_BASE_URL]?.trim()
@@ -149,6 +152,10 @@ class SettingsRepositoryImpl(
 
     override suspend fun setCrashReportingOptIn(enabled: Boolean) {
         dataStore.edit { it[KEY_CRASH_REPORTING_OPT_IN] = enabled }
+    }
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        dataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
 
     override suspend fun setBackendBaseUrl(url: String) {

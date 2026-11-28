@@ -602,7 +602,7 @@ private fun ActiveChannelRow(
                 text     = conversation.lastMessage,
                 style    = MaterialTheme.typography.bodySmall,
                 color    = if (isOnline) MaterialTheme.colorScheme.onSurfaceVariant
-                           else MaterialTheme.colorScheme.outline,
+                           else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

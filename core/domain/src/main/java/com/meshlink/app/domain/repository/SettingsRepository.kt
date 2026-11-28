@@ -1,6 +1,7 @@
 package com.meshlink.app.domain.repository
 
 import com.meshlink.app.domain.model.SyncTelemetry
+import com.meshlink.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -11,6 +12,8 @@ interface SettingsRepository {
     val useMeshtastic: Flow<Boolean>
     val batteryOptimization: Flow<Boolean>
     val crashReportingOptIn: Flow<Boolean>
+    val themeMode: Flow<ThemeMode>
+        get() = kotlinx.coroutines.flow.flowOf(ThemeMode.DARK)
 
     val backendBaseUrl: Flow<String>
     val gatewayKey: Flow<String>
@@ -23,6 +26,7 @@ interface SettingsRepository {
     suspend fun setUseMeshtastic(enabled: Boolean)
     suspend fun setBatteryOptimization(enabled: Boolean)
     suspend fun setCrashReportingOptIn(enabled: Boolean)
+    suspend fun setThemeMode(mode: ThemeMode) {}
 
     suspend fun setBackendBaseUrl(url: String)
     suspend fun setGatewayKey(key: String)

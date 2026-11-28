@@ -9,6 +9,7 @@ import com.meshlink.app.data.BuildConfig as DataBuildConfig
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.remote.MeshBackendService
 import com.meshlink.app.domain.model.SyncTelemetry
+import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
@@ -68,6 +69,15 @@ class SettingsViewModel @Inject constructor(
 
     val crashReportingOptIn: StateFlow<Boolean> = settingsRepository.crashReportingOptIn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.DARK)
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(mode)
+        }
+    }
 
     val backendBaseUrl: StateFlow<String> = settingsRepository.backendBaseUrl
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DataBuildConfig.BACKEND_BASE_URL)

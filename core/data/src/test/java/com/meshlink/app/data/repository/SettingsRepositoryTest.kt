@@ -65,6 +65,9 @@ class SettingsRepositoryTest {
 
         repository.setCrashReportingOptIn(true)
         assertTrue(repository.crashReportingOptIn.first())
+
+        repository.setThemeMode(com.meshlink.app.domain.model.ThemeMode.SUNLIGHT)
+        assertEquals(com.meshlink.app.domain.model.ThemeMode.SUNLIGHT, repository.themeMode.first())
     }
 
     @Test
@@ -78,6 +81,7 @@ class SettingsRepositoryTest {
         repo1.setUseMeshtastic(true)
         repo1.setBatteryOptimization(false)
         repo1.setCrashReportingOptIn(true)
+        repo1.setThemeMode(com.meshlink.app.domain.model.ThemeMode.SUNLIGHT)
 
         // Cancel scope1 to release DataStore lock before opening reloadFile in a new store
         scope1.cancel()
@@ -90,6 +94,11 @@ class SettingsRepositoryTest {
         assertTrue("Persisted useMeshtastic should be true", repo2.useMeshtastic.first())
         assertFalse("Persisted batteryOptimization should be false", repo2.batteryOptimization.first())
         assertTrue("Persisted crashReportingOptIn should be true", repo2.crashReportingOptIn.first())
+        assertEquals(
+            "Persisted themeMode should be SUNLIGHT",
+            com.meshlink.app.domain.model.ThemeMode.SUNLIGHT,
+            repo2.themeMode.first()
+        )
 
         scope2.cancel()
     }

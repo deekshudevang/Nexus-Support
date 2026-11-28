@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldAlert,
   Radio,
@@ -18,6 +18,38 @@ import {
   FileText,
   Layers,
 } from 'lucide-react';
+
+function CountUpNumber({ value = 0 }) {
+  const numeric = Number(value) || 0;
+  const [display, setDisplay] = useState(numeric);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || display === numeric) {
+      setDisplay(numeric);
+      return;
+    }
+    const start = display;
+    const diff = numeric - start;
+    const steps = 6;
+    let frame = 0;
+    const timer = setInterval(() => {
+      frame += 1;
+      if (frame >= steps) {
+        setDisplay(numeric);
+        clearInterval(timer);
+      } else {
+        setDisplay(Math.round(start + (diff * frame) / steps));
+      }
+    }, 30);
+    return () => clearInterval(timer);
+  }, [numeric]);
+
+  return <>{display}</>;
+}
 
 export default function TopHUD({
   wsStatus,
@@ -126,14 +158,18 @@ export default function TopHUD({
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 min-h-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs">
             <AlertTriangle className="w-3.5 h-3.5 text-[var(--accent-sos)]" aria-hidden="true" />
             <span className="text-[var(--text-dim)]">ACTIVE:</span>
-            <span className="font-mono font-bold text-[var(--text-main)]">{activeIncidentCount}</span>
+            <span className="font-mono font-bold text-[var(--text-main)] tabular-nums">
+              <CountUpNumber value={activeIncidentCount} />
+            </span>
           </div>
 
           {/* Nodes Online */}
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 min-h-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs">
             <Users className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
             <span className="text-[var(--text-dim)]">NODES:</span>
-            <span className="font-mono font-bold text-[var(--text-main)]">{activeNodesCount}/{totalNodesCount}</span>
+            <span className="font-mono font-bold text-[var(--text-main)] tabular-nums">
+              <CountUpNumber value={activeNodesCount} />/<CountUpNumber value={totalNodesCount} />
+            </span>
           </div>
 
           {/* WebSocket Live Indicator */}

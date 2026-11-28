@@ -38,6 +38,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import com.meshlink.app.domain.model.ThemeMode
+import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.service.NearbyService
 import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.MeshBottomNavBar
@@ -45,9 +47,14 @@ import com.meshlink.app.ui.navigation.bottomNavItems
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
 
     private var permissionsGranted by mutableStateOf(false)
     private var hasPermanentlyDenied by mutableStateOf(false)
@@ -88,7 +95,8 @@ class MainActivity : ComponentActivity() {
         refreshPermissionsAndService()
 
         setContent {
-            MeshLinkTheme {
+            val themeMode by settingsRepository.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
+            MeshLinkTheme(themeMode = themeMode) {
                 if (permissionsGranted) {
                     val navController = rememberNavController()
                     val navBackStack  by navController.currentBackStackEntryAsState()

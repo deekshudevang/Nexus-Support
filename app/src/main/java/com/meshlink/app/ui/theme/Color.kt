@@ -30,8 +30,8 @@ val SurfaceVariant     = Color(0xFF1E293B)   // Secondary slate panels, input fi
 val SurfaceBright      = Color(0xFF243046)   // Focused/elevated field elements
 
 val TextPrimary        = Color(0xFFF8FAFC)   // Primary High-Contrast Text (100% legibility outdoors)
-val TextSecondary      = Color(0xFF94A3B8)   // Secondary Telemetry & metadata text
-val TextMuted          = Color(0xFF64748B)   // Disabled/de-emphasized label text
+val TextSecondary      = Color(0xFFCBD5E1)   // Secondary Telemetry & metadata text (WCAG AA on dark slate)
+val TextMuted          = Color(0xFF94A3B8)   // Readable muted label text (WCAG AA >= 4.5:1 on slate)
 val TextOnPrimary      = Color(0xFFFFFFFF)   // White text on primary buttons
 val TextOnPrimaryWhite = Color(0xFFFFFFFF)   // White text on primary buttons
 
@@ -66,10 +66,14 @@ val DarkBackground        = AppBackground
 val DarkSurface           = CardSurface
 val DarkSurfaceElevated   = SurfaceVariant
 val DarkBorder            = Outline
-val LightBackground       = AppBackground
-val LightSurface          = CardSurface
-val LightSurfaceVariant   = SurfaceVariant
-val LightBorder           = Outline
+val LightBackground       = Color(0xFFF8FAFC)
+val LightSurface          = Color(0xFFFFFFFF)
+val LightSurfaceVariant   = Color(0xFFE2E8F0)
+val LightBorder           = Color(0xFF94A3B8)
+val SunlightBackground    = Color(0xFFFFFFFF)
+val SunlightSurface       = Color(0xFFFFFFFF)
+val SunlightSurfaceVar    = Color(0xFFF1F5F9)
+val SunlightBorder        = Color(0xFF0F172A)
 val TextOnDark            = TextPrimary
 val TextOnDarkDim         = TextSecondary
 val TextOnDarkMuted       = TextMuted
