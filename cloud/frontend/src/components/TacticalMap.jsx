@@ -1,126 +1,117 @@
-import React, { useEffect, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
+import React, { useEffect, useState, useMemo } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
-  Layers,
-  Compass,
+  Crosshair,
   AlertTriangle,
-  Send,
-  Radio,
-  MapPin,
-  ChevronDown,
-  ChevronUp,
-  Crosshair
+  WifiOff,
+  MapPinOff,
+  Navigation,
+  Layers,
+  X,
 } from 'lucide-react';
 
-// Custom Marker Icons for Leaflet
-const createSosMarker = (sev = 9) =>
-  L.divIcon({
-    className: 'custom-sos-marker',
-    html: `<div class="marker-pin-sos ${sev >= 8 ? 'sos-pulsing' : ''}" style="background: ${
-      sev >= 8 ? '#dc2626' : '#d97706'
-    };">
-            <span style="font-size: 10px; font-weight: 800; color: #fff;">SOS</span>
-           </div>`,
-    iconSize: [32, 32],
-    iconAnchor: [16, 16],
-  });
+function MapAutoFocus({ targetLatLon }) {
+  const map = useMap();
+  const targetLat = targetLatLon?.[0];
+  const targetLon = targetLatLon?.[1];
 
-const createNodeMarker = (role = 'RELAY') =>
-  L.divIcon({
-    className: 'custom-node-marker',
-    html: `<div class="marker-pin-node" style="background: ${
-      role === 'GATEWAY' ? '#0284c7' : '#16a34a'
-    };">
-            <span style="font-size: 9px; font-weight: 800; color: #ffffff;">${role === 'GATEWAY' ? 'GW' : 'N'}</span>
-           </div>`,
+  useEffect(() => {
+    const container = map?.getContainer?.();
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (container.clientWidth > 0 && container.clientHeight > 0) {
+        map.invalidateSize({ animate: false });
+      }
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [map]);
+
+  useEffect(() => {
+    if (!Number.isFinite(targetLat) || !Number.isFinite(targetLon)) return;
+    const container = map?.getContainer?.();
+    if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
+    try {
+      map.invalidateSize({ animate: false });
+      map.flyTo([targetLat, targetLon], 14, { animate: true, duration: 0.75 });
+    } catch {
+      // Guard Leaflet projection during container unmount/resize
+    }
+  }, [targetLat, targetLon, map]);
+  return null;
+}
+
+const createSosIcon = (severity) => {
+  const s = Number(severity) || 0;
+  const bg = s >= 8 ? '#dc2626' : s >= 5 ? '#d97706' : '#0284c7';
+  return L.divIcon({
+    className: 'custom-sos-pin',
+    html: `<div style="background:${bg}; width:30px; height:30px; border-radius:50%; border:2px solid #fff; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:12px; box-shadow: 0 0 10px ${bg};">${s}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  });
+};
+
+const createNodeIcon = (needsHelp) => {
+  const bg = needsHelp ? '#ef4444' : '#16a34a';
+  return L.divIcon({
+    className: 'custom-node-pin',
+    html: `<div style="background:${bg}; width:20px; height:20px; border-radius:4px; border:2px solid #fff; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:10px; box-shadow: 0 2px 5px rgba(0,0,0,0.5);">N</div>`,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+  });
+};
+
+const createResponderIcon = (availability) => {
+  const avail = String(availability || '').toUpperCase();
+  const bg = avail === 'AVAILABLE' ? '#059669' : avail === 'ASSIGNED' ? '#2563eb' : '#9333ea';
+  return L.divIcon({
+    className: 'custom-responder-pin',
+    html: `<div style="background:${bg}; width:24px; height:24px; border-radius:6px; border:2px solid #fff; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:900; font-size:11px; box-shadow: 0 2px 8px rgba(0,0,0,0.6);">R</div>`,
     iconSize: [24, 24],
     iconAnchor: [12, 12],
   });
-
-const createResponderMarker = (availability = 'AVAILABLE') => {
-  const isAvail = availability === 'AVAILABLE';
-  const isAssigned = availability === 'ASSIGNED' || availability === 'ACTIVE';
-  const bg = isAvail ? '#10b981' : isAssigned ? '#f59e0b' : '#64748b';
-  return L.divIcon({
-    className: 'custom-responder-marker',
-    html: `<div class="marker-pin-responder" style="background: ${bg}; border: 2px solid #ffffff; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 8px ${bg}aa;">
-            <span style="font-size: 8px; font-weight: 800; color: #ffffff; line-height: 24px; text-align: center;">SAR</span>
-           </div>`,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14],
-  });
 };
 
-const BASE_TILE_LAYERS = {
+const hasValidGps = (lat, lon) => {
+  if (lat === null || lat === undefined || lon === null || lon === undefined || lat === '' || lon === '') {
+    return false;
+  }
+  const nLat = Number(lat);
+  const nLon = Number(lon);
+  return (
+    Number.isFinite(nLat) &&
+    Number.isFinite(nLon) &&
+    nLat >= -90 &&
+    nLat <= 90 &&
+    nLon >= -180 &&
+    nLon <= 180 &&
+    (nLat !== 0 || nLon !== 0)
+  );
+};
+
+const TILE_PRESETS = {
   RF_MESH: {
-    name: 'RF MESH',
+    id: 'RF_MESH',
+    label: 'RF MESH',
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19,
-    isOffline: false,
+    attribution: '&copy; OpenStreetMap',
   },
-  THERMAL: {
-    name: 'TERRAIN / TOPO',
+  TERRAIN: {
+    id: 'TERRAIN',
+    label: 'TERRAIN / TOPO',
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap (CC-BY-SA)',
-    maxZoom: 17,
-    isOffline: false,
+    attribution: '&copy; OpenTopoMap',
   },
-  SAT: {
-    name: 'SATELLITE',
+  SATELLITE: {
+    id: 'SATELLITE',
+    label: 'SATELLITE',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, USGS, NOAA',
-    maxZoom: 18,
-    isOffline: false,
+    attribution: '&copy; Esri',
   },
 };
-
-// Map Controller for smooth flyTo + safe resize sync when toggled from hidden mobile tabs
-function MapFlyController({ targetCoords }) {
-  const map = useMap();
-
-  useEffect(() => {
-    const flyIfVisible = () => {
-      if (
-        !targetCoords ||
-        !Number.isFinite(targetCoords[0]) ||
-        !Number.isFinite(targetCoords[1])
-      ) {
-        return;
-      }
-      const size = map.getSize?.();
-      if (!size || size.x <= 0 || size.y <= 0) {
-        return;
-      }
-      try {
-        map.flyTo(targetCoords, 14, { duration: 1.2 });
-      } catch {
-        // Ignore transient Leaflet layout errors when container is mid-transition
-      }
-    };
-
-    flyIfVisible();
-
-    const container = map.getContainer?.();
-    if (!container || typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect && rect.width > 0 && rect.height > 0) {
-        map.invalidateSize?.(false);
-        flyIfVisible();
-      }
-    });
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [targetCoords, map]);
-
-  return null;
-}
 
 export default function TacticalMap({
   incidents = [],
@@ -128,446 +119,314 @@ export default function TacticalMap({
   responders = [],
   selectedIncident,
   onSelectIncident,
-  onOpenDispatch,
-  localTileUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_LOCAL_TILE_URL) || null,
+  onClearSelection,
+  onDispatchClick,
+  localTileUrl = null,
 }) {
-  const effectiveTileLayers = {
-    ...(localTileUrl
-      ? {
-          OFFLINE_LOCAL: {
-            name: 'LOCAL OFFLINE',
-            url: localTileUrl,
-            attribution: 'Local Offline Tile Server',
-            maxZoom: 18,
-            isOffline: true,
-          },
-        }
-      : {}),
-    ...BASE_TILE_LAYERS,
-  };
+  const [mapCenter, setMapCenter] = useState([37.7749, -122.4194]);
+  const [flyTarget, setFlyTarget] = useState(null);
+  const [tileMode, setTileMode] = useState('RF_MESH');
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [tileLoadError, setTileLoadError] = useState(false);
+  const [showUnmappedDrawer, setShowUnmappedDrawer] = useState(false);
 
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
-      ? navigator.onLine
-      : true
+  const validIncidents = useMemo(() => incidents.filter((i) => hasValidGps(i.latitude, i.longitude)), [incidents]);
+  const unmappedIncidents = useMemo(() => incidents.filter((i) => !hasValidGps(i.latitude, i.longitude)), [incidents]);
+  const validNodes = useMemo(() => nodes.filter((n) => hasValidGps(n.latitude, n.longitude)), [nodes]);
+  const validResponders = useMemo(
+    () =>
+      responders
+        .map((r) => ({ ...r, lat: r.last_latitude ?? r.latitude, lon: r.last_longitude ?? r.longitude }))
+        .filter((r) => hasValidGps(r.lat, r.lon)),
+    [responders]
   );
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
+    const handleOnline = () => {
+      setIsOnline(true);
+      setTileLoadError(false);
+    };
     const handleOffline = () => setIsOnline(false);
-
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  const [activeLayer, setActiveLayer] = useState(() => {
-    if (localTileUrl && !isOnline) {
-      return 'OFFLINE_LOCAL';
+  const selectedLat = selectedIncident?.latitude;
+  const selectedLon = selectedIncident?.longitude;
+  const firstIncLat = validIncidents[0]?.latitude;
+  const firstIncLon = validIncidents[0]?.longitude;
+
+  useEffect(() => {
+    if (hasValidGps(selectedLat, selectedLon)) {
+      const nextLat = Number(selectedLat);
+      const nextLon = Number(selectedLon);
+      setFlyTarget((prev) =>
+        prev && prev[0] === nextLat && prev[1] === nextLon ? prev : [nextLat, nextLon]
+      );
+    } else if (hasValidGps(firstIncLat, firstIncLon)) {
+      const cLat = Number(firstIncLat);
+      const cLon = Number(firstIncLon);
+      setMapCenter((prev) => (prev[0] === cLat && prev[1] === cLon ? prev : [cLat, cLon]));
     }
-    return 'RF_MESH';
-  });
-  const [showUnmappedDrawer, setShowUnmappedDrawer] = useState(false);
+  }, [selectedLat, selectedLon, firstIncLat, firstIncLon]);
 
-  const currentLayerObj = effectiveTileLayers[activeLayer] || effectiveTileLayers.RF_MESH;
-  const isCurrentLayerOffline = Boolean(currentLayerObj?.isOffline);
+  const activePreset = useMemo(() => {
+    if (tileMode === 'LOCAL' && localTileUrl) {
+      return { id: 'LOCAL', label: 'LOCAL OFFLINE', url: localTileUrl, attribution: 'Local Offline Tiles' };
+    }
+    return TILE_PRESETS[tileMode] || TILE_PRESETS.RF_MESH;
+  }, [tileMode, localTileUrl]);
 
-  let tileBadgeText = 'ONLINE TILES';
-  let tileBadgeClass = 'text-[#10b981] border-[#10b981]/40 bg-[#10b981]/10';
+  const tileSourceStatus = useMemo(() => {
+    if (tileMode === 'LOCAL' && localTileUrl) return 'OFFLINE TILES';
+    if (!isOnline || tileLoadError) return 'NO MAP TILES';
+    return 'ONLINE TILES';
+  }, [tileMode, localTileUrl, isOnline, tileLoadError]);
 
-  if (isCurrentLayerOffline) {
-    tileBadgeText = 'OFFLINE TILES';
-    tileBadgeClass = 'text-[#38bdf8] border-[#38bdf8]/40 bg-[#38bdf8]/10';
-  } else if (!isOnline) {
-    tileBadgeText = 'NO MAP TILES';
-    tileBadgeClass = 'text-[#ef4444] border-[#ef4444]/40 bg-[#ef4444]/10';
-  }
-
-  // Separate mapped and unmapped incidents (ZERO GPS FABRICATION)
-  const mappedIncidents = incidents.filter(
-    (inc) =>
-      inc.latitude !== null &&
-      inc.latitude !== undefined &&
-      inc.longitude !== null &&
-      inc.longitude !== undefined &&
-      Number.isFinite(inc.latitude) &&
-      Number.isFinite(inc.longitude) &&
-      (inc.latitude !== 0 || inc.longitude !== 0) // Explicit 0,0 check
-  );
-
-  const unmappedIncidents = incidents.filter(
-    (inc) =>
-      inc.latitude === null ||
-      inc.latitude === undefined ||
-      inc.longitude === null ||
-      inc.longitude === undefined ||
-      !Number.isFinite(inc.latitude) ||
-      !Number.isFinite(inc.longitude) ||
-      (inc.latitude === 0 && inc.longitude === 0)
-  );
-
-  // Separate mapped responders with valid coordinates (Zero GPS Fabrication)
-  const mappedResponders = (responders || []).filter((r) => {
-    const lat = r.last_latitude ?? r.latitude;
-    const lng = r.last_longitude ?? r.longitude;
-    return (
-      lat !== null &&
-      lat !== undefined &&
-      lng !== null &&
-      lng !== undefined &&
-      Number.isFinite(lat) &&
-      Number.isFinite(lng) &&
-      (lat !== 0 || lng !== 0)
-    );
-  });
-
-  // Selected coords for flyTo
-  const targetCoords =
-    selectedIncident &&
-    selectedIncident.latitude !== null &&
-    selectedIncident.longitude !== null &&
-    Number.isFinite(selectedIncident.latitude) &&
-    Number.isFinite(selectedIncident.longitude) &&
-    (selectedIncident.latitude !== 0 || selectedIncident.longitude !== 0)
-      ? [selectedIncident.latitude, selectedIncident.longitude]
-      : mappedIncidents.length > 0
-      ? [mappedIncidents[0].latitude, mappedIncidents[0].longitude]
-      : [37.7749, -122.4194];
+  const meshEdges = useMemo(() => {
+    const edges = [];
+    const points = [
+      ...validNodes.map((n) => [n.latitude, n.longitude]),
+      ...validIncidents.map((i) => [i.latitude, i.longitude]),
+    ];
+    if (points.length >= 2) {
+      for (let i = 0; i < points.length - 1; i++) {
+        edges.push([points[i], points[i + 1]]);
+      }
+    }
+    return edges;
+  }, [validNodes, validIncidents]);
 
   return (
-    <main className="flex-1 relative flex flex-col bg-[#0b0f19] overflow-hidden select-none">
-      {/* Top Floating Map Controls HUD */}
-      <div className="absolute top-2 left-2 right-2 z-30 flex items-center justify-between pointer-events-none">
-        {/* Layer Toggles */}
-        <div className="flex items-center gap-1 pointer-events-auto bg-[#111827]/95 backdrop-blur-sm border border-[#334155] rounded p-1 shadow">
-          <span className="text-[10px] font-sans font-semibold text-[#94a3b8] px-1.5 border-r border-[#334155]">
-            MAP LAYERS:
+    <main className="relative flex-1 h-full tactical-map-container overflow-hidden">
+      {/* Top Wrapping Map Control Bar (Zero mobile overflow at 390px) */}
+      <div className="absolute top-2.5 left-2.5 right-2.5 z-30 flex items-center justify-between gap-2 flex-wrap pointer-events-none">
+        <div className="pointer-events-auto flex items-center gap-1 flex-wrap bg-[var(--bg-surface)]/95 border border-[var(--border-tactical)] p-1 rounded shadow-lg">
+          <span className="px-2 text-[11px] font-mono text-[var(--text-muted)] font-bold hidden md:flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
+            <span>LAYER:</span>
           </span>
+          {Object.values(TILE_PRESETS).map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setTileMode(preset.id)}
+              className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold ${
+                tileMode === preset.id
+                  ? 'bg-[var(--accent-blue)] text-white'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-panel)]'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
           {localTileUrl && (
             <button
-              onClick={() => setActiveLayer('OFFLINE_LOCAL')}
-              className={`font-sans text-[11px] font-medium px-2 py-0.5 rounded transition-colors ${
-                activeLayer === 'OFFLINE_LOCAL'
-                  ? 'bg-[#0284c7] text-white'
-                  : 'text-[#94a3b8] hover:text-white hover:bg-[#1e293b]'
+              type="button"
+              onClick={() => setTileMode('LOCAL')}
+              className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold ${
+                tileMode === 'LOCAL'
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-panel)]'
               }`}
             >
               LOCAL OFFLINE
             </button>
           )}
-          <button
-            onClick={() => setActiveLayer('RF_MESH')}
-            className={`font-sans text-[11px] font-medium px-2 py-0.5 rounded transition-colors ${
-              activeLayer === 'RF_MESH'
-                ? 'bg-[#2563eb] text-white'
-                : 'text-[#94a3b8] hover:text-white hover:bg-[#1e293b]'
-            }`}
-          >
-            RF MESH
-          </button>
-          <button
-            onClick={() => setActiveLayer('THERMAL')}
-            className={`font-sans text-[11px] font-medium px-2 py-0.5 rounded transition-colors ${
-              activeLayer === 'THERMAL'
-                ? 'bg-[#2563eb] text-white'
-                : 'text-[#94a3b8] hover:text-white hover:bg-[#1e293b]'
-            }`}
-          >
-            TERRAIN / TOPO
-          </button>
-          <button
-            onClick={() => setActiveLayer('SAT')}
-            className={`font-sans text-[11px] font-medium px-2 py-0.5 rounded transition-colors ${
-              activeLayer === 'SAT'
-                ? 'bg-[#2563eb] text-white'
-                : 'text-[#94a3b8] hover:text-white hover:bg-[#1e293b]'
-            }`}
-          >
-            SATELLITE
-          </button>
         </div>
 
-        {/* Tile Source / Offline Status Badge */}
-        <div
-          data-testid="tile-source-badge"
-          className={`flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-mono border backdrop-blur-sm shadow pointer-events-auto ${tileBadgeClass}`}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              tileBadgeText === 'ONLINE TILES'
-                ? 'bg-[#10b981]'
-                : tileBadgeText === 'OFFLINE TILES'
-                ? 'bg-[#38bdf8]'
-                : 'bg-[#ef4444] animate-pulse'
+        <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
+          <div
+            data-testid="tile-source-badge"
+            className={`min-h-[44px] px-2.5 py-1 rounded border text-[11px] font-mono font-bold flex items-center gap-1.5 shadow ${
+              tileSourceStatus === 'ONLINE TILES'
+                ? 'bg-[var(--bg-surface)]/95 text-[var(--accent-healthy)] border-[var(--border-tactical)]'
+                : tileSourceStatus === 'OFFLINE TILES'
+                ? 'bg-[var(--bg-surface)]/95 text-[var(--accent-cyan)] border-[var(--accent-cyan)]'
+                : 'bg-red-950/95 text-red-100 border-red-500'
             }`}
-          />
-          <span className="font-semibold">{tileBadgeText}</span>
-        </div>
-
-        {/* Responders Count Badge */}
-        <div className="flex items-center gap-1.5 px-2 py-1 bg-[#111827]/95 backdrop-blur-sm border border-[#334155] rounded text-[11px] font-mono text-[#94a3b8] shadow pointer-events-auto">
-          <span className="w-2 h-2 rounded-full bg-[#10b981]"></span>
-          <span>FIELD UNITS: {mappedResponders.length}</span>
-        </div>
-
-        {/* Unmapped Incidents Alert Badge (Zero-Fabrication) */}
-        {unmappedIncidents.length > 0 && (
-          <div className="pointer-events-auto">
-            <button
-              onClick={() => setShowUnmappedDrawer(!showUnmappedDrawer)}
-              className="flex items-center gap-1.5 bg-[#7f1d1d] hover:bg-[#991b1b] text-white border border-[#dc2626] rounded px-3 py-1 text-xs font-semibold shadow transition-colors"
-            >
-              <AlertTriangle className="w-3.5 h-3.5 text-[#fca5a5]" />
-              <span>AWAITING GPS FIX ({unmappedIncidents.length})</span>
-              {showUnmappedDrawer ? (
-                <ChevronUp className="w-3 h-3" />
-              ) : (
-                <ChevronDown className="w-3 h-3" />
-              )}
-            </button>
+          >
+            {tileSourceStatus === 'NO MAP TILES' && <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />}
+            <span>{tileSourceStatus}</span>
           </div>
-        )}
+
+          <div className="min-h-[44px] bg-[var(--bg-surface)]/95 border border-[var(--border-tactical)] px-2.5 py-1 rounded text-[11px] font-mono text-[var(--text-main)] flex items-center gap-1.5 shadow">
+            <Navigation className="w-3.5 h-3.5 text-[var(--accent-healthy)]" aria-hidden="true" />
+            <span>FIELD UNITS: {validResponders.length}</span>
+          </div>
+
+          {unmappedIncidents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowUnmappedDrawer(!showUnmappedDrawer)}
+              className="min-h-[44px] px-2.5 py-1 bg-amber-950/95 hover:bg-amber-900 border border-amber-500 text-amber-100 rounded text-[11px] font-bold flex items-center gap-1.5 shadow"
+            >
+              <MapPinOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>AWAITING GPS FIX ({unmappedIncidents.length})</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Unmapped Incidents Flyout Drawer (Zero-Fabrication) */}
-      {showUnmappedDrawer && unmappedIncidents.length > 0 && (
-        <div className="absolute top-12 right-2 w-80 bg-[#111827]/98 backdrop-blur-md border border-[#dc2626] rounded-lg p-3 z-40 shadow-2xl text-xs">
-          <div className="flex items-center justify-between border-b border-[#334155] pb-2 mb-2">
-            <span className="font-bold text-[#fecaca] text-xs flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-[#ef4444]" />
-              UNMAPPED INCIDENTS (NO GPS FIX)
-            </span>
-            <button
-              onClick={() => setShowUnmappedDrawer(false)}
-              className="text-[#94a3b8] hover:text-white text-xs font-semibold"
-            >
-              [CLOSE]
-            </button>
-          </div>
-          <p className="text-[11px] text-[#94a3b8] mb-2 leading-relaxed">
-            These nodes transmitted distress beacons without GPS coordinate locks. Coordinates are NOT fabricated.
-          </p>
-          <div className="max-h-48 overflow-y-auto space-y-1.5">
-            {unmappedIncidents.map((inc) => (
-              <div
-                key={inc.uuid || inc.id}
-                onClick={() => {
-                  onSelectIncident(inc);
-                  setShowUnmappedDrawer(false);
-                }}
-                className="p-2 bg-[#1e293b] border border-[#334155] hover:border-[#dc2626] rounded cursor-pointer transition-colors"
-              >
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-[#ef4444] font-bold">
-                    {inc.emergencyType || 'SOS'}
-                  </span>
-                  <span className="text-[#94a3b8] font-mono text-[11px]">
-                    {inc.senderName || inc.senderId || 'NODE'}
-                  </span>
-                </div>
-                <p className="text-[#f8fafc] text-xs line-clamp-1 mt-1">
-                  {inc.message || 'Distress message awaiting fix'}
-                </p>
-              </div>
-            ))}
-          </div>
+      {/* Offline / Missing Tiles Warning Banner */}
+      {tileSourceStatus === 'NO MAP TILES' && (
+        <div
+          data-testid="no-tiles-warning"
+          role="status"
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-lg px-4 py-2 bg-red-950/95 border border-red-500 text-red-100 rounded text-xs font-mono flex items-center gap-2 shadow-xl"
+        >
+          <AlertTriangle className="w-4 h-4 text-red-300 shrink-0" aria-hidden="true" />
+          <span>Offline map fallback: basemap tiles unavailable; live GPS markers & mesh topology remain active.</span>
         </div>
       )}
 
-      {/* Real Map Canvas via React-Leaflet */}
-      <div className="w-full h-full relative tactical-map-container">
-        {tileBadgeText === 'NO MAP TILES' && (
-          <div
-            data-testid="no-tiles-warning"
-            className="absolute top-12 left-2 z-30 bg-[#7f1d1d]/90 border border-[#dc2626] text-white text-xs px-3 py-1.5 rounded shadow flex items-center gap-2 pointer-events-auto"
-          >
-            <AlertTriangle className="w-4 h-4 text-[#fca5a5]" />
-            <span>NO MAP TILES: Internet disconnected and no local tile server configured. Set VITE_LOCAL_TILE_URL for offline maps.</span>
-          </div>
-        )}
-
-        <MapContainer
-          center={targetCoords}
-          zoom={13}
-          style={{ height: '100%', width: '100%' }}
-          zoomControl={false}
-        >
-          <TileLayer
-            key={activeLayer}
-            attribution={currentLayerObj?.attribution || BASE_TILE_LAYERS.RF_MESH.attribution}
-            url={currentLayerObj?.url || BASE_TILE_LAYERS.RF_MESH.url}
-            maxZoom={currentLayerObj?.maxZoom || 19}
-          />
-
-          <MapFlyController targetCoords={targetCoords} />
-
-          {/* Plot Active Field Responders */}
-          {mappedResponders.map((resp) => {
-            const lat = resp.last_latitude ?? resp.latitude;
-            const lng = resp.last_longitude ?? resp.longitude;
-            const status = resp.availability || resp.status || 'AVAILABLE';
-            return (
-              <Marker
-                key={resp.id || resp.callsign}
-                position={[lat, lng]}
-                icon={createResponderMarker(status)}
-              >
-                <Popup>
-                  <div className="font-mono text-xs p-1 text-[#dee2ec] bg-[#171c23]">
-                    <div className="font-bold text-[#10b981] mb-1">
-                      {resp.callsign || resp.name || 'SAR RESPONDER'}
-                    </div>
-                    <div className="text-[10px] text-[#94a3b8]">
-                      Type: {resp.responder_type || 'SAR'} | Status: {status}
-                    </div>
-                    {resp.skills && resp.skills.length > 0 && (
-                      <div className="text-[10px] text-[#cbd5e1] mt-1">
-                        Skills: {Array.isArray(resp.skills) ? resp.skills.join(', ') : resp.skills}
-                      </div>
-                    )}
-                    {resp.device_id && (
-                      <div className="text-[9px] text-[#64748b] mt-0.5">
-                        Device: {resp.device_id}
-                      </div>
-                    )}
-                  </div>
-                </Popup>
-              </Marker>
-            );
-          })}
-
-          {/* Plot Mapped SOS Incidents */}
-          {mappedIncidents.map((inc) => (
-            <Marker
-              key={inc.uuid || inc.id}
-              position={[inc.latitude, inc.longitude]}
-              icon={createSosMarker(inc.severity)}
-              eventHandlers={{
-                click: () => onSelectIncident(inc),
-              }}
-            >
-              <Popup>
-                <div className="font-mono text-xs p-1 text-[#dee2ec] bg-[#171c23]">
-                  <div className="font-bold text-[#ef4444] mb-1">
-                    SOS: {inc.emergencyType || 'EMERGENCY'}
-                  </div>
-                  <div className="text-[11px] mb-1 text-[#dee2ec]">
-                    {inc.message}
-                  </div>
-                  <div className="text-[10px] text-[#8b949e]">
-                    Node: {inc.senderName || inc.senderId} | Hop: {inc.hopCount || 0}
-                  </div>
-                  <button
-                    onClick={() => onOpenDispatch(inc)}
-                    className="mt-2 w-full py-1 bg-[#ff5625] text-black font-bold text-[10px] tracking-wider"
-                  >
-                    DISPATCH UNIT
-                  </button>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
-
-          {/* Plot Mesh Relays / Nodes */}
-          {nodes
-            .filter((n) => n.latitude && n.longitude && Number.isFinite(n.latitude) && Number.isFinite(n.longitude))
-            .map((node) => (
-              <Marker
-                key={node.deviceId || node.id}
-                position={[node.latitude, node.longitude]}
-                icon={createNodeMarker(node.role)}
-              >
-                <Popup>
-                  <div className="font-mono text-xs p-1 text-[#dee2ec] bg-[#171c23]">
-                    <div className="font-bold text-[#00e3fd]">
-                      {node.displayName || node.deviceId}
-                    </div>
-                    <div className="text-[10px] text-[#8b949e]">
-                      Role: {node.role || 'RELAY'} | Battery: {node.batteryLevel || 100}%
-                    </div>
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
-        </MapContainer>
-
-        {/* Radar HUD Graphic Overlay (Non-blocking Pointer Events) */}
-        <div className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-hidden">
-          {/* Circular Radar Rings */}
-          <div className="w-[500px] h-[500px] rounded-full border border-[#00e3fd]/20 flex items-center justify-center relative">
-            <div className="w-[340px] h-[340px] rounded-full border border-[#00e3fd]/15 flex items-center justify-center">
-              <div className="w-[180px] h-[180px] rounded-full border border-[#00e3fd]/10"></div>
-            </div>
-            {/* Degree Cardinal Ticks */}
-            <span className="absolute top-1 text-[9px] font-mono text-[#8b949e]">000° N</span>
-            <span className="absolute bottom-1 text-[9px] font-mono text-[#8b949e]">180° S</span>
-            <span className="absolute left-1 text-[9px] font-mono text-[#8b949e]">270° W</span>
-            <span className="absolute right-1 text-[9px] font-mono text-[#8b949e]">090° E</span>
-          </div>
-
-          {/* Crosshair Lines */}
-          <div className="absolute inset-x-0 h-px bg-[#30353d]/30"></div>
-          <div className="absolute inset-y-0 w-px bg-[#30353d]/30"></div>
-        </div>
-
-        {/* Selected Incident Tactical Flyout Card (Bottom Right) */}
-        {selectedIncident && (
-          <div className="absolute bottom-3 right-3 w-88 md:w-96 bg-[#171c23]/95 backdrop-blur-md border border-[#00e3fd] p-3 shadow-2xl z-30 font-mono text-xs">
-            <div className="flex items-center justify-between border-b border-[#30353d] pb-1.5 mb-2">
-              <div className="flex items-center gap-1.5">
-                <Crosshair className="w-4 h-4 text-[#ef4444]" />
-                <span className="font-bold text-[#dee2ec] tracking-wide">
-                  ACTIVE TARGET LOCK
-                </span>
-              </div>
-              <span
-                className={`text-[10px] font-bold px-1.5 py-0.5 ${
-                  selectedIncident.severity >= 8 || selectedIncident.priority === 'CRITICAL'
-                    ? 'bg-[#93000a] text-white'
-                    : 'bg-[#3b2d00] text-[#ffddb8]'
-                }`}
-              >
-                {selectedIncident.emergencyType || 'INCIDENT'}
-              </span>
-            </div>
-
-            <p className="text-[#dee2ec] font-sans text-xs mb-2">
-              {selectedIncident.message || 'Beacon signal without text notes.'}
-            </p>
-
-            <div className="grid grid-cols-2 gap-1 bg-[#090f15] p-1.5 border border-[#30353d] text-[10px] mb-2.5">
-              <div>
-                <span className="text-[#8b949e] block text-[9px]">SENDER NODE:</span>
-                <span className="text-[#9cf0ff]">
-                  {selectedIncident.senderName || selectedIncident.senderId || 'UNKNOWN'}
-                </span>
-              </div>
-              <div>
-                <span className="text-[#8b949e] block text-[9px]">COORDINATES:</span>
-                {selectedIncident.latitude !== null && selectedIncident.longitude !== null ? (
-                  <span className="text-[#4edea3]">
-                    {selectedIncident.latitude.toFixed(4)}°, {selectedIncident.longitude.toFixed(4)}°
-                  </span>
-                ) : (
-                  <span className="text-[#ff9500] font-bold">UNAVAILABLE</span>
-                )}
-              </div>
-            </div>
-
+      {/* Unmapped Drawer */}
+      {showUnmappedDrawer && unmappedIncidents.length > 0 && (
+        <div className="absolute top-16 right-3 z-40 w-[calc(100%-1.5rem)] sm:w-80 max-h-64 overflow-y-auto bg-[var(--bg-surface)]/95 border border-amber-500 rounded-lg shadow-2xl p-3 space-y-2">
+          <div className="flex items-center justify-between border-b border-[var(--border-tactical)] pb-1.5">
+            <span className="text-xs font-bold text-amber-300">UNMAPPED SOS (NO GPS FIX)</span>
             <button
-              onClick={() => onOpenDispatch(selectedIncident)}
-              className="w-full bg-[#ff5625] hover:bg-[#b12d00] text-[#090f15] font-bold py-1.5 tracking-wider flex items-center justify-center gap-1 transition-colors"
+              type="button"
+              onClick={() => setShowUnmappedDrawer(false)}
+              aria-label="Close unmapped SOS drawer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-[var(--bg-panel)]"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>DISPATCH REINFORCEMENTS</span>
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-        )}
-      </div>
+          {unmappedIncidents.map((u) => (
+            <button
+              key={u.uuid}
+              type="button"
+              onClick={() => onSelectIncident && onSelectIncident(u)}
+              className="w-full text-left p-2.5 rounded bg-[var(--bg-void)] border border-[var(--border-tactical)] text-xs space-y-1 hover:border-amber-400"
+            >
+              <div className="flex justify-between font-mono text-[var(--accent-sos)] font-bold">
+                <span>{u.emergencyType} (SEV {u.severity})</span>
+                <span>{u.senderName || u.senderId}</span>
+              </div>
+              <p className="text-[var(--text-main)] truncate">{u.message}</p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Leaflet Canvas */}
+      <MapContainer center={mapCenter} zoom={13} className="w-full h-full z-10" zoomControl={false}>
+        <TileLayer
+          url={activePreset.url}
+          attribution={activePreset.attribution}
+          eventHandlers={{
+            tileerror: () => {
+              if (tileMode !== 'LOCAL') setTileLoadError(true);
+            },
+            load: () => setTileLoadError(false),
+          }}
+        />
+        <MapAutoFocus targetLatLon={flyTarget} />
+
+        {meshEdges.map((edge, idx) => (
+          <Polyline key={`edge-${idx}`} positions={edge} color="#0ea5e9" weight={1.5} dashArray="4 4" opacity={0.65} />
+        ))}
+
+        {validNodes.map((node) => (
+          <Marker key={node.deviceId} position={[Number(node.latitude), Number(node.longitude)]} icon={createNodeIcon(node.needsHelp)}>
+            <Popup>
+              <div className="text-xs space-y-1 min-w-[160px]">
+                <div className="font-bold border-b border-[var(--border-tactical)] pb-1">{node.displayName || node.deviceId}</div>
+                <div className="text-[11px]">Role: {node.role || 'NODE'} | Bat: {node.batteryLevel ?? '—'}%</div>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+
+        {validResponders.map((resp) => (
+          <Marker key={resp.id} position={[Number(resp.lat), Number(resp.lon)]} icon={createResponderIcon(resp.availability)}>
+            <Popup>
+              <div className="text-xs space-y-1 min-w-[170px]">
+                <div className="font-bold border-b border-[var(--border-tactical)] pb-1">{resp.callsign || resp.name}</div>
+                <div className="text-[11px] font-mono">Status: {resp.availability || 'AVAILABLE'}</div>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+
+        {validIncidents.map((inc) => (
+          <Marker
+            key={inc.uuid}
+            position={[Number(inc.latitude), Number(inc.longitude)]}
+            icon={createSosIcon(inc.severity)}
+            eventHandlers={{ click: () => onSelectIncident && onSelectIncident(inc) }}
+          >
+            <Popup>
+              <div className="text-xs space-y-1.5 min-w-[200px]">
+                <div className="font-bold text-red-500 border-b border-[var(--border-tactical)] pb-1">
+                  {inc.emergencyType} (SEV {inc.severity})
+                </div>
+                <p className="text-[11px] leading-snug">{inc.message}</p>
+                {onDispatchClick && (
+                  <button
+                    type="button"
+                    onClick={() => onDispatchClick(inc, 'assign')}
+                    className="w-full min-h-[44px] bg-[var(--accent-blue)] text-white font-bold rounded text-xs"
+                  >
+                    DISPATCH ASSET
+                  </button>
+                )}
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+      </MapContainer>
+
+      {/* Selected Incident Floating Inspector with explicit Close button & mobile safe width */}
+      {selectedIncident && (
+        <div
+          data-testid="map-selected-flyout"
+          className="absolute bottom-3 left-3 right-3 sm:left-auto sm:w-88 bg-[var(--bg-surface)]/95 border border-[var(--border-tactical)] rounded-lg shadow-2xl p-3 z-30 space-y-2 text-xs"
+        >
+          <div className="flex items-start justify-between gap-2 border-b border-[var(--border-tactical)] pb-2">
+            <div>
+              <span className="font-bold text-[var(--accent-sos)] uppercase block">
+                {selectedIncident.emergencyType} // SEV {selectedIncident.severity}
+              </span>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                From: {selectedIncident.senderName || selectedIncident.senderId}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClearSelection}
+              aria-label="Close selected incident card"
+              className="min-h-[44px] min-w-[44px] -mt-1 -mr-1 flex items-center justify-center rounded hover:bg-[var(--bg-panel)]"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="text-xs text-[var(--text-main)]">{selectedIncident.message}</p>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-1">
+              <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+              {hasValidGps(selectedIncident.latitude, selectedIncident.longitude)
+                ? `${selectedIncident.latitude.toFixed(4)}, ${selectedIncident.longitude.toFixed(4)}`
+                : 'NO GPS FIX'}
+            </span>
+            {onDispatchClick && (
+              <button
+                type="button"
+                onClick={() => onDispatchClick(selectedIncident, 'assign')}
+                className="min-h-[44px] px-3 rounded bg-[var(--accent-blue)] text-white text-xs font-bold"
+              >
+                DISPATCH
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

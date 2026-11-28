@@ -1,177 +1,241 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   ShieldAlert,
-  Clock,
-  Volume2,
-  VolumeX,
+  Radio,
+  Users,
+  AlertTriangle,
+  Wifi,
+  WifiOff,
   LogOut,
   RefreshCw,
+  Volume2,
+  VolumeX,
+  Sun,
+  Moon,
+  Bell,
   Activity,
-  Radio,
-  AlertTriangle
+  ServerCog,
+  FileText,
+  Layers,
 } from 'lucide-react';
 
 export default function TopHUD({
   wsStatus,
-  wsRetryInfo = null,
-  soundEnabled,
-  setSoundEnabled,
-  onLogout,
+  activeIncidentCount,
+  unreadSosCount = 0,
+  onClearUnread,
+  activeNodesCount,
+  totalNodesCount,
   onRefresh,
-  activeNodesCount = 142,
-  totalNodesCount = 144,
+  onLogout,
+  soundEnabled,
+  onToggleSound,
+  theme = 'dark',
+  onToggleTheme,
+  activeWorkspace = 'OPS',
+  onSelectWorkspace,
+  actor = null,
+  adminHealth = null,
+  isSyncing = false,
 }) {
-  const [zuluTime, setZuluTime] = useState('');
+  const isLive = wsStatus === 'LIVE';
+  const dbHealthy = !adminHealth || adminHealth.database_status === 'ok';
+  const roleLabel = (actor?.role || 'commander').toUpperCase();
+  const perms = new Set(actor?.permissions || []);
+  const canViewAdmin = !actor || perms.has('responder:manage') || perms.has('user:manage') || actor.role === 'admin' || actor.role === 'commander';
+  const canViewAudit = !actor || perms.has('audit:read') || actor.role === 'admin' || actor.role === 'commander';
 
-  useEffect(() => {
-    const updateZulu = () => {
-      const now = new Date();
-      setZuluTime(now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC');
-    };
-    updateZulu();
-    const interval = setInterval(updateZulu, 1000);
-    return () => clearInterval(interval);
-  }, []);
+  const statusText = !isLive
+    ? 'STATUS: CONNECTION LOST (RECONNECTING)'
+    : !dbHealthy
+    ? 'STATUS: DATABASE DEGRADED'
+    : 'STATUS: OPERATIONAL';
+
+  const workspaceTabs = [
+    { id: 'OPS', label: 'OPERATIONS', icon: Layers, visible: true },
+    { id: 'HEALTH', label: 'HEALTH', icon: Activity, visible: true },
+    { id: 'ADMIN', label: 'DEVICES & USERS', icon: ServerCog, visible: canViewAdmin },
+    { id: 'AUDIT', label: 'AUDIT LOG', icon: FileText, visible: canViewAudit },
+  ].filter((t) => t.visible);
 
   return (
-    <>
-      {/* Top HUD Primary Navigation & System Bar */}
-      <header className="bg-[#111827] border-b border-[#334155] flex justify-between items-center w-full px-3 h-12 z-50 shrink-0 select-none">
-        {/* Brand Anchor & Region */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-[#dc2626]" />
-            <span className="font-bold tracking-tight text-[#f8fafc] text-sm md:text-base uppercase font-sans">
-              MESHLINK COMMAND // INCIDENT DISPATCH
-            </span>
+    <header className="flex flex-col bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 z-40">
+      {/* Main Command Bar */}
+      <div className="min-h-12 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 flex-wrap">
+        {/* Brand & Title */}
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="p-1.5 bg-[var(--accent-sos)]/15 border border-[var(--accent-sos)]/50 rounded flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-5 h-5 text-[var(--accent-sos)]" aria-hidden="true" />
           </div>
-          <div className="h-4 w-px bg-[#334155] hidden sm:block"></div>
-          <span className="text-[11px] font-medium text-[#94a3b8] bg-[#1e293b] px-2 py-0.5 rounded border border-[#334155] hidden md:inline-block">
-            GATEWAY LINK // LIVE DISPATCH HUD
-          </span>
+          <div className="min-w-0">
+            <h1 className="font-bold text-xs sm:text-sm tracking-wide text-[var(--text-main)] truncate">
+              MESHLINK COMMAND // INCIDENT DISPATCH
+            </h1>
+            <div className="text-[11px] text-[var(--text-dim)] font-mono flex items-center gap-2">
+              <span className="truncate">ROLE: {roleLabel}</span>
+              <span className="hidden md:inline">| STREAM: {wsStatus}</span>
+            </div>
+          </div>
+
+          {/* Desktop Workspace Navigation */}
+          {onSelectWorkspace && (
+            <nav aria-label="Primary console views" className="hidden lg:flex items-center gap-1 ml-2 bg-[var(--bg-void)] p-1 rounded border border-[var(--border-tactical)]">
+              {workspaceTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeWorkspace === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`nav-tab-${tab.id.toLowerCase()}`}
+                    onClick={() => onSelectWorkspace(tab.id)}
+                    className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                      active
+                        ? 'bg-[var(--accent-blue)] text-white'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-panel)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
-        {/* Tactical Telemetry Readouts */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Node & Network Link Telemetry */}
-          <div className="hidden lg:flex items-center gap-2 text-[#94a3b8] font-sans text-xs bg-[#1e293b] px-2.5 py-1 rounded border border-[#334155]">
-            <span className="flex items-center gap-1.5 text-[#16a34a] font-medium">
-              <Activity className="w-3.5 h-3.5" />
-              <span>NODES: {activeNodesCount}/{totalNodesCount} ONLINE</span>
-            </span>
-            <span className="text-[#475569]">|</span>
-            <span className="flex items-center gap-1 text-[#38bdf8] font-medium">
-              <Radio className="w-3.5 h-3.5" />
-              <span>MESH NETWORK: ACTIVE</span>
-            </span>
-          </div>
-
-          {/* Connection Status Badge */}
-          <div
-            data-testid="ws-status-badge"
-            className={`flex items-center gap-1.5 px-2 py-0.5 font-mono text-[11px] font-semibold rounded border ${
-              wsStatus === 'OPEN'
-                ? 'bg-[#064e3b] text-[#a7f3d0] border-[#059669]'
-                : wsStatus === 'CONNECTING'
-                ? 'bg-[#451a03] text-[#fde68a] border-[#b45309]'
-                : 'bg-[#450a0a] text-[#fecaca] border-[#dc2626]'
+        {/* Metrics & Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+          {/* Unread SOS Alert Counter */}
+          <button
+            type="button"
+            data-testid="unread-sos-badge"
+            onClick={onClearUnread}
+            aria-label={`Unread SOS alerts: ${unreadSosCount}. Click to mark as read.`}
+            className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono font-bold flex items-center gap-1.5 ${
+              unreadSosCount > 0
+                ? 'bg-[var(--accent-sos)] text-white border-red-400 sos-pulsing'
+                : 'bg-[var(--bg-panel)] text-[var(--text-muted)] border-[var(--border-tactical)]'
             }`}
           >
-            <span
-              className={`w-2 h-2 rounded-full inline-block ${
-                wsStatus === 'OPEN'
-                  ? 'bg-[#10b981]'
-                  : wsStatus === 'CONNECTING'
-                  ? 'bg-[#f59e0b] animate-pulse'
-                  : 'bg-[#ef4444]'
-              }`}
-            ></span>
-            <span>
-              {wsStatus === 'OPEN'
-                ? 'WSS LIVE'
-                : wsStatus === 'CONNECTING'
-                ? 'WSS SYNCING'
-                : wsRetryInfo?.delayMs
-                ? `WSS OFFLINE (RETRY ${Math.ceil(wsRetryInfo.delayMs / 1000)}S)`
-                : 'WSS OFFLINE'}
-            </span>
-          </div>
-
-          {/* Audio Mute/Unmute */}
-          <button
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            className="p-1.5 bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] rounded border border-[#334155] transition-colors"
-            title={soundEnabled ? 'Mute Alert Sirens' : 'Enable Alert Sirens'}
-            aria-label="Toggle siren audio"
-          >
-            {soundEnabled ? (
-              <Volume2 className="w-4 h-4 text-[#38bdf8]" />
-            ) : (
-              <VolumeX className="w-4 h-4 text-[#64748b]" />
-            )}
+            <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>NEW: {unreadSosCount}</span>
           </button>
 
-          {/* Manual Refresh Sync */}
-          {onRefresh && (
-            <button
-              onClick={onRefresh}
-              className="p-1.5 bg-[#1e293b] hover:bg-[#334155] text-[#f8fafc] rounded border border-[#334155] transition-colors"
-              title="Force Roster & Incident Sync"
-              aria-label="Sync roster"
-            >
-              <RefreshCw className="w-4 h-4 text-[#38bdf8]" />
-            </button>
-          )}
+          {/* Active SOS */}
+          <div className="hidden xl:flex items-center gap-1.5 px-2.5 min-h-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs">
+            <AlertTriangle className="w-3.5 h-3.5 text-[var(--accent-sos)]" aria-hidden="true" />
+            <span className="text-[var(--text-dim)]">ACTIVE:</span>
+            <span className="font-mono font-bold text-[var(--text-main)]">{activeIncidentCount}</span>
+          </div>
 
-          {/* Operator Logout */}
+          {/* Nodes Online */}
+          <div className="hidden xl:flex items-center gap-1.5 px-2.5 min-h-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs">
+            <Users className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
+            <span className="text-[var(--text-dim)]">NODES:</span>
+            <span className="font-mono font-bold text-[var(--text-main)]">{activeNodesCount}/{totalNodesCount}</span>
+          </div>
+
+          {/* WebSocket Live Indicator */}
+          <div
+            data-testid="ws-status-badge"
+            className={`min-h-[44px] flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-mono font-semibold ${
+              isLive
+                ? 'bg-[var(--accent-healthy)]/15 text-[var(--accent-healthy)] border-[var(--accent-healthy)]/40'
+                : 'bg-[var(--accent-sos)]/15 text-[var(--accent-sos)] border-[var(--accent-sos)]/40'
+            }`}
+          >
+            {isLive ? <Wifi className="w-3.5 h-3.5" aria-hidden="true" /> : <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />}
+            <span>{isLive ? 'WSS LIVE' : wsStatus}</span>
+          </div>
+
+          {/* Sunlight Contrast Toggle */}
           <button
+            type="button"
+            data-testid="theme-toggle"
+            onClick={onToggleTheme}
+            aria-label={theme === 'sunlight' ? 'Switch to dark tactical theme' : 'Switch to high-contrast sunlight theme'}
+            title={theme === 'sunlight' ? 'Dark Mode' : 'Sunlight High-Contrast Mode'}
+            className="min-h-[44px] min-w-[44px] px-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] flex items-center justify-center gap-1.5 text-xs font-semibold"
+          >
+            {theme === 'sunlight' ? <Moon className="w-4 h-4" aria-hidden="true" /> : <Sun className="w-4 h-4" aria-hidden="true" />}
+            <span className="hidden sm:inline">{theme === 'sunlight' ? 'DARK' : 'SUNLIGHT'}</span>
+          </button>
+
+          {/* Audio Toggle */}
+          <button
+            type="button"
+            data-testid="audio-toggle"
+            onClick={onToggleSound}
+            aria-label={soundEnabled ? 'Mute audio alerts' : 'Enable audio alerts'}
+            className="min-h-[44px] min-w-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] flex items-center justify-center"
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--accent-healthy)]" aria-hidden="true" /> : <VolumeX className="w-4 h-4 text-[var(--text-dim)]" aria-hidden="true" />}
+          </button>
+
+          {/* Refresh */}
+          <button
+            type="button"
+            data-testid="refresh-button"
+            onClick={onRefresh}
+            aria-label="Refresh incidents, responders, and health telemetry"
+            className="min-h-[44px] min-w-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] flex items-center justify-center"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </button>
+
+          {/* Logout */}
+          <button
+            type="button"
             data-testid="logout-button"
             onClick={onLogout}
-            className="flex items-center gap-1.5 bg-[#1e293b] hover:bg-[#991b1b] text-[#f8fafc] px-2.5 py-1 rounded font-medium text-xs border border-[#334155] hover:border-[#dc2626] transition-colors"
-            title="Terminate Tactical Session"
+            aria-label="Sign out of dispatch console"
+            className="min-h-[44px] px-3 rounded border border-[var(--accent-sos)]/60 bg-[var(--accent-sos)]/15 hover:bg-[var(--accent-sos)]/25 text-[var(--accent-sos)] text-xs font-bold flex items-center gap-1.5"
           >
-            <LogOut className="w-3.5 h-3.5 text-[#ef4444]" />
-            <span className="hidden sm:inline font-semibold">SIGN OUT</span>
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">EXIT</span>
           </button>
         </div>
-      </header>
+      </div>
 
-      {/* Emergency Operational Status Bar */}
-      <section className="bg-[#0f172a] border-b border-[#334155] px-3 py-1 flex items-center justify-between text-xs font-sans shrink-0 select-none">
-        {/* Status Indicator */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 bg-[#1e293b] text-[#f8fafc] rounded border border-[#475569]">
-            <span className="w-2 h-2 rounded-full bg-[#10b981] inline-block"></span>
-            <span className="text-[10px] tracking-wider font-bold uppercase">
-              STATUS: OPERATIONAL
-            </span>
-          </div>
-          <span className="text-[#94a3b8] font-medium hidden md:inline text-xs">
-            EMERGENCY INCIDENT MONITORING ACTIVE
-          </span>
-        </div>
-
-        {/* High-Visibility Emergency Broadcast Ticker */}
-        <div className="flex-1 mx-3 overflow-hidden bg-[#0b0f19] px-2.5 py-0.5 rounded border border-[#334155] flex items-center text-xs">
-          <div className="flex items-center gap-1 text-[#d97706] font-semibold whitespace-nowrap">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>MESH STATUS:</span>
-          </div>
-          <div className="overflow-hidden whitespace-nowrap w-full pl-2 text-[#cbd5e1] font-mono text-[11px]">
+      {/* Prominent Connection Lost Banner */}
+      {(!isLive || !dbHealthy) && (
+        <div
+          data-testid="connection-lost-banner"
+          role="status"
+          aria-live="assertive"
+          className="px-4 py-2 bg-[#7f1d1d] border-t border-red-500 text-white text-xs font-bold flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2">
+            <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
-              RADIO RELAYS ACTIVE // P2P BLE & LORA MESH READY // MONITORING INCOMING SOS BEACONS
+              {!isLive
+                ? 'CONNECTION LOST: Live WebSocket stream disconnected. Backfilling missed SOS packets on reconnect.'
+                : 'BACKEND DATABASE DEGRADED: Inspect System Health panel immediately.'}
             </span>
           </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="min-h-[36px] px-3 rounded bg-white text-[#7f1d1d] font-extrabold text-[11px] uppercase shrink-0"
+          >
+            RETRY SYNC
+          </button>
         </div>
+      )}
 
-        {/* Real-time Zulu UTC Clock */}
-        <div className="hidden xl:flex items-center gap-1.5 text-[#94a3b8] font-mono">
-          <Clock className="w-3.5 h-3.5 text-[#38bdf8]" />
-          <span className="text-[#e2e8f0] font-semibold text-xs">
-            {zuluTime}
+      {/* Telemetry Ticker */}
+      <div className="h-7 px-4 bg-[var(--bg-void)] border-t border-[var(--border-tactical)] flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
+        <div className="flex items-center gap-2 truncate">
+          <Radio className={`w-3.5 h-3.5 shrink-0 ${isLive ? 'text-[var(--accent-healthy)]' : 'text-[var(--accent-sos)]'}`} aria-hidden="true" />
+          <span className="truncate">
+            SECTOR: REGION-1 | OUTBOX QUEUE: {adminHealth?.outbox_queue_size ?? 0} | WS CLIENTS: {adminHealth?.websocket_subscribers ?? (isLive ? 1 : 0)}
           </span>
         </div>
-      </section>
-    </>
+        <span className={`font-semibold shrink-0 ${isLive && dbHealthy ? 'text-[var(--accent-healthy)]' : 'text-[var(--accent-sos)]'}`}>
+          {statusText}
+        </span>
+      </div>
+    </header>
   );
 }

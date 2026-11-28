@@ -7,19 +7,19 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  /* Public Safety CAD & Emergency Operations Palette */
+  /* Public Safety CAD & Emergency Operations Palette (Dark Tactical) */
   --bg-void: #0b0f19;
   --bg-surface: #111827;
   --bg-panel: #1e293b;
   --bg-panel-hover: #334155;
   --border-tactical: #334155;
-  --border-light: rgba(148, 163, 184, 0.15);
+  --border-light: rgba(148, 163, 184, 0.22);
 
   --text-main: #f8fafc;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  --text-muted: #cbd5e1;
+  --text-dim: #94a3b8;
 
-  /* Functional Safety Accents */
+  /* Functional Safety Accents (WCAG AA compliant) */
   --accent-sos: #dc2626;
   --accent-sos-glow: rgba(220, 38, 38, 0.25);
   --accent-healthy: #16a34a;
@@ -30,6 +30,27 @@
 
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* High-Contrast Daylight / Sunlight Theme (WCAG AAA >= 7:1 primary text) */
+[data-theme="sunlight"] {
+  color-scheme: light;
+  --bg-void: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-panel: #f1f5f9;
+  --bg-panel-hover: #e2e8f0;
+  --border-tactical: #94a3b8;
+  --border-light: rgba(15, 23, 42, 0.16);
+
+  --text-main: #0f172a;
+  --text-muted: #1e293b;
+  --text-dim: #334155;
+
+  --accent-sos: #b91c1c;
+  --accent-healthy: #15803d;
+  --accent-warning: #b45309;
+  --accent-cyan: #0369a1;
+  --accent-blue: #1d4ed8;
 }
 
 @layer base {
@@ -51,9 +72,9 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
 
-  button:focus-visible, input:focus-visible, select:focus-visible {
+  button:focus-visible, input:focus-visible, select:focus-visible, [role="button"]:focus-visible {
     outline: 2px solid var(--accent-blue);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 }
 
@@ -76,7 +97,7 @@
 /* Alert Affordances */
 @keyframes pulse-sos {
   0% { transform: scale(1); opacity: 0.95; }
-  50% { transform: scale(1.05); opacity: 1; }
+  50% { transform: scale(1.04); opacity: 1; }
   100% { transform: scale(1); opacity: 0.95; }
 }
 
@@ -84,25 +105,35 @@
   animation: pulse-sos 2s infinite ease-in-out;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .sos-pulsing {
+    animation: none;
+  }
+}
+
 /* High-Contrast Tactical Map */
-.tactical-map-container .leaflet-tile-pane {
+:root:not([data-theme="sunlight"]) .tactical-map-container .leaflet-tile-pane {
   filter: brightness(0.75) invert(1) contrast(2.2) hue-rotate(200deg) saturate(0.2) brightness(0.7);
 }
 
+[data-theme="sunlight"] .tactical-map-container .leaflet-tile-pane {
+  filter: contrast(1.15) saturate(1.1);
+}
+
 .leaflet-container {
-  background-color: #0d131f !important;
+  background-color: var(--bg-void) !important;
 }
 
 .leaflet-popup-content-wrapper {
-  background: var(--bg-panel) !important;
+  background: var(--bg-surface) !important;
   color: var(--text-main) !important;
   border: 1px solid var(--border-tactical) !important;
   border-radius: 6px !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
 }
 
 .leaflet-popup-tip {
-  background: var(--bg-panel) !important;
+  background: var(--bg-surface) !important;
 }
 
 /* Map Markers: High Contrast & Tactical Legibility */
@@ -137,7 +168,11 @@
   cursor: pointer;
 }
 
-/* Tabular & Coordinate Monospace */
 .font-mono {
   font-family: var(--font-mono);
+}
+
+.touch-target-44 {
+  min-height: 44px;
+  min-width: 44px;
 }

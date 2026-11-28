@@ -101,8 +101,20 @@ export async function requestWsTicket(token) {
   return data.ticket;
 }
 
-export async function loginOperator(password) {
+export async function loginOperator(password, username = 'operator') {
   const baseUrl = getApiBaseUrl();
+  // Prefer canonical v1 auth when non-default username is supplied, fall back to legacy operator token endpoint
+  if (username && username.trim() && username.trim() !== 'operator') {
+    const v1Resp = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ username: username.trim(), password }),
+    });
+    if (v1Resp.ok) {
+      const data = await v1Resp.json();
+      return { access_token: data.token, token: data.token, role: data.role, username: data.username };
+    }
+  }
   const response = await fetch(`${baseUrl}/api/auth/token`, {
     method: 'POST',
     headers: {
@@ -110,7 +122,7 @@ export async function loginOperator(password) {
       Accept: 'application/json',
     },
     body: JSON.stringify({
-      username: 'operator',
+      username: username || 'operator',
       password: password,
     }),
   });
@@ -232,4 +244,94 @@ export async function fetchV1Replay(token, sinceSeq = 0, limit = 50) {
   }
 
   return response.json();
+}
+
+async function authJsonFetch(token, path, options = {}) {
+  const baseUrl = getApiBaseUrl();
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw buildHttpError(response, errorBody, `Request failed: ${path}`);
+  }
+  return response.json();
+}
+
+export const fetchCurrentActor = (token) => authJsonFetch(token, '/api/v1/auth/me');
+export const fetchAdminHealth = (token) => authJsonFetch(token, '/api/v1/admin/health');
+export const fetchIncidentStatusChain = (token, incidentId) =>
+  authJsonFetch(token, `/api/v1/admin/incidents/${encodeURIComponent(incidentId)}/status-chain`);
+
+export const reassignV1Assignment = (token, incidentId, data) =>
+  authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/reassign`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+
+export const escalateIncident = (token, incidentId, reason) =>
+  authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/escalate`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason || null }),
+  });
+
+export const closeIncidentWithNotes = (token, incidentId, notes, targetStatus = 'RESOLVED') =>
+  authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/close`, {
+    method: 'POST',
+    body: JSON.stringify({ notes, target_status: targetStatus }),
+  });
+
+export const checkUnacknowledgedEscalations = (token, timeoutSec = 300) =>
+  authJsonFetch(token, '/api/v1/admin/escalations/check', {
+    method: 'POST',
+    body: JSON.stringify({ timeout_sec: timeoutSec }),
+  });
+
+export const fetchV1Devices = (token) => authJsonFetch(token, '/api/v1/devices');
+export const updateDeviceStatus = (token, deviceId, status) =>
+  authJsonFetch(token, `/api/v1/devices/${encodeURIComponent(deviceId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+export const revokeV1Device = (token, deviceId) =>
+  authJsonFetch(token, `/api/v1/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+
+export const fetchAdminUsers = (token) => authJsonFetch(token, '/api/v1/admin/users');
+export const createAdminUser = (token, userData) =>
+  authJsonFetch(token, '/api/v1/admin/users', { method: 'POST', body: JSON.stringify(userData) });
+export const updateAdminUser = (token, userId, patch) =>
+  authJsonFetch(token, `/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+
+export const fetchAuditLogs = (token, filters = {}) => {
+  const qs = new URLSearchParams();
+  if (filters.event_type) qs.set('event_type', filters.event_type);
+  if (filters.actor_id) qs.set('actor_id', filters.actor_id);
+  if (filters.target_type) qs.set('target_type', filters.target_type);
+  if (filters.limit) qs.set('limit', String(filters.limit));
+  const query = qs.toString();
+  return authJsonFetch(token, `/api/v1/admin/audit-logs${query ? `?${query}` : ''}`);
+};
+
+export async function exportAuditLogsCsv(token, filters = {}) {
+  const baseUrl = getApiBaseUrl();
+  const url = new URL(`${baseUrl}/api/v1/admin/audit-logs/export`);
+  if (filters.event_type) url.searchParams.set('event_type', filters.event_type);
+  if (filters.actor_id) url.searchParams.set('actor_id', filters.actor_id);
+  if (filters.target_type) url.searchParams.set('target_type', filters.target_type);
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'text/csv' },
+  });
+  if (!response.ok) {
+    throw new Error(`Audit CSV export failed (${response.status})`);
+  }
+  return response.text();
 }

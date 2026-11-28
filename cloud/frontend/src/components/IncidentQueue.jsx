@@ -1,320 +1,416 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Flame,
-  HeartPulse,
-  Waves,
-  ShieldAlert,
   Search,
-  Users,
-  MapPin,
-  Clock,
-  Radio,
-  Send,
+  AlertOctagon,
   AlertTriangle,
-  Copy,
-  ChevronRight
+  Info,
+  Clock,
+  Navigation,
+  UserCheck,
+  CheckCircle2,
+  Radio,
+  ArrowUpRight,
+  GitBranch,
+  RefreshCw,
 } from 'lucide-react';
+
+function normalizeTimestampMs(ts) {
+  if (!ts) return 0;
+  return ts < 1e12 ? ts * 1000 : ts;
+}
+
+function getSeverityMeta(severity) {
+  const s = Number(severity) || 0;
+  if (s >= 8) {
+    return {
+      label: `CRITICAL P0 (${s})`,
+      Icon: AlertOctagon,
+      badgeClass: 'bg-red-950/90 text-red-100 border-red-500',
+      borderClass: 'border-l-4 border-l-red-600',
+    };
+  }
+  if (s >= 5) {
+    return {
+      label: `URGENT P1 (${s})`,
+      Icon: AlertTriangle,
+      badgeClass: 'bg-amber-950/90 text-amber-100 border-amber-500',
+      borderClass: 'border-l-4 border-l-amber-500',
+    };
+  }
+  return {
+    label: `MONITORING P2 (${s || 1})`,
+    Icon: Info,
+    badgeClass: 'bg-sky-950/90 text-sky-100 border-sky-500',
+    borderClass: 'border-l-4 border-l-sky-600',
+  };
+}
 
 export default function IncidentQueue({
   incidents = [],
-  selectedIncident,
-  onSelectIncident,
-  onOpenDispatch,
+  selectedId,
+  onSelect,
+  onDispatchClick,
+  onEscalateClick,
+  onCloseClick,
+  onLoadStatusChain,
+  statusChains = {},
+  unreadIds = new Set(),
+  isLoading = false,
+  loadError = null,
+  onRetry,
+  actor = null,
 }) {
-  const [filterSeverity, setFilterSeverity] = useState('ALL'); // 'ALL' | 'CRITICAL' | 'URGENT' | 'LOW' | 'RESOLVED'
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterSeverity, setFilterSeverity] = useState('ALL');
+  const [sortBy, setSortBy] = useState('TIME_DESC');
+  const [expandedChainId, setExpandedChainId] = useState(null);
 
-  // Priority / Severity icon mapper
-  const getEmergencyIcon = (type = '') => {
-    const t = (type || '').toUpperCase();
-    if (t.includes('FIRE') || t.includes('SMOKE')) return <Flame className="w-4 h-4 text-[#ef4444]" />;
-    if (t.includes('MED') || t.includes('TRAUMA')) return <HeartPulse className="w-4 h-4 text-[#ef4444]" />;
-    if (t.includes('FLOOD') || t.includes('WATER')) return <Waves className="w-4 h-4 text-[#38bdf8]" />;
-    return <ShieldAlert className="w-4 h-4 text-[#cbd5e1]" />;
-  };
+  const perms = new Set(actor?.permissions || []);
+  const role = (actor?.role || 'commander').toLowerCase();
+  const canDispatch = !actor || perms.has('assignment:dispatch') || role === 'admin' || role === 'commander' || role === 'dispatcher';
+  const canTriage = !actor || perms.has('incident:triage') || role === 'admin' || role === 'commander' || role === 'dispatcher';
+  const canClose = !actor || perms.has('incident:close') || role === 'admin' || role === 'commander';
 
-  // Filter and search logic
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter((inc) => {
-      const sev = inc.severity !== undefined ? inc.severity : 5;
-      const status = (inc.status || 'ACTIVE').toUpperCase();
+  const filteredAndSorted = useMemo(() => {
+    const filtered = incidents.filter((inc) => {
+      if (filterSeverity === 'CRITICAL' && (inc.severity || 0) < 8) return false;
+      if (filterSeverity === 'URGENT' && ((inc.severity || 0) < 5 || (inc.severity || 0) >= 8)) return false;
+      if (filterSeverity === 'LOW' && (inc.severity || 0) >= 5) return false;
+      if (filterSeverity === 'RESOLVED' && !['RESOLVED', 'CLOSED'].includes((inc.status || '').toUpperCase())) return false;
 
-      // Severity / Status filter
-      if (filterSeverity === 'CRITICAL') {
-        if (sev < 8 && inc.priority !== 'CRITICAL') return false;
-      } else if (filterSeverity === 'URGENT') {
-        if ((sev < 5 || sev >= 8) && inc.priority !== 'HIGH') return false;
-      } else if (filterSeverity === 'LOW') {
-        if (sev >= 5 && inc.priority !== 'LOW' && inc.priority !== 'MEDIUM') return false;
-      } else if (filterSeverity === 'RESOLVED') {
-        if (status !== 'RESOLVED' && status !== 'CLOSED') return false;
-      }
-
-      // Query filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const msg = (inc.message || '').toLowerCase();
-        const sender = (inc.senderName || inc.senderId || '').toLowerCase();
         const type = (inc.emergencyType || '').toLowerCase();
-        const id = (inc.uuid || inc.id || '').toLowerCase();
-        const assigned = (inc.assignedTo || '').toLowerCase();
-        if (
-          !msg.includes(q) &&
-          !sender.includes(q) &&
-          !type.includes(q) &&
-          !id.includes(q) &&
-          !assigned.includes(q)
-        ) {
-          return false;
-        }
+        const sender = (inc.senderName || inc.senderId || '').toLowerCase();
+        const gw = (inc.gatewayDeviceId || inc.relayDeviceId || '').toLowerCase();
+        if (!msg.includes(q) && !type.includes(q) && !sender.includes(q) && !gw.includes(q)) return false;
       }
-
       return true;
     });
-  }, [incidents, filterSeverity, searchQuery]);
 
-  // Counts for tabs
-  const criticalCount = useMemo(() => {
-    return incidents.filter(i => (i.severity >= 8 || i.priority === 'CRITICAL')).length;
-  }, [incidents]);
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'SEVERITY_DESC') {
+        return (b.severity || 0) - (a.severity || 0) || normalizeTimestampMs(b.timestamp) - normalizeTimestampMs(a.timestamp);
+      }
+      if (sortBy === 'STATUS') {
+        return String(a.status || '').localeCompare(String(b.status || ''));
+      }
+      return normalizeTimestampMs(b.timestamp) - normalizeTimestampMs(a.timestamp);
+    });
+  }, [incidents, filterSeverity, searchQuery, sortBy]);
 
-  const urgentCount = useMemo(() => {
-    return incidents.filter(i => (i.severity >= 5 && i.severity < 8) || i.priority === 'HIGH').length;
-  }, [incidents]);
+  const formatTime = (ts) => {
+    if (!ts) return 'Unknown time';
+    return new Date(normalizeTimestampMs(ts)).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  };
 
-  const lowCount = useMemo(() => {
-    return incidents.filter(i => (i.severity < 5 || i.priority === 'LOW' || i.priority === 'MEDIUM')).length;
-  }, [incidents]);
+  const toggleChain = (uuid) => {
+    const next = expandedChainId === uuid ? null : uuid;
+    setExpandedChainId(next);
+    if (next && onLoadStatusChain) {
+      onLoadStatusChain(uuid);
+    }
+  };
 
   return (
-    <aside className="w-full md:w-88 xl:w-96 flex flex-col bg-[#0b0f19] border-r border-[#334155] shrink-0 z-20 select-none">
-      {/* Panel Header */}
-      <div className="p-2.5 bg-[#111827] border-b border-[#334155] flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-[#38bdf8]" />
-          <h2 className="font-bold text-xs uppercase tracking-wider text-[#f8fafc]">
-            INCIDENT QUEUE
-          </h2>
-          <span className="bg-[#1e293b] text-[#cbd5e1] text-[10px] font-mono font-semibold px-2 py-0.5 rounded border border-[#334155]">
-            {incidents.length} TOTAL
-          </span>
+    <aside className="flex flex-col h-full bg-[var(--bg-surface)] border-r border-[var(--border-tactical)] overflow-hidden">
+      {/* Header & Search */}
+      <div className="p-3 bg-[var(--bg-void)] border-b border-[var(--border-tactical)] space-y-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)]">
+              ACTIVE SOS QUEUE
+            </h2>
+            <span className="px-2 py-0.5 rounded bg-[var(--bg-panel)] text-[var(--text-main)] text-[11px] font-mono font-bold border border-[var(--border-tactical)]">
+              {filteredAndSorted.length}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="queue-sort" className="sr-only">Sort incidents</label>
+            <select
+              id="queue-sort"
+              data-testid="queue-sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="min-h-[44px] px-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-[var(--text-main)] text-xs font-semibold"
+            >
+              <option value="TIME_DESC">Newest First</option>
+              <option value="SEVERITY_DESC">Highest Severity</option>
+              <option value="STATUS">By Status</option>
+            </select>
+          </div>
         </div>
-        <button
-          onClick={() => {
-            if (filteredIncidents.length > 0) {
-              onOpenDispatch(filteredIncidents[0]);
-            }
-          }}
-          className="bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-semibold px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors shadow-sm"
-        >
-          <Send className="w-3 h-3" />
-          <span>NEW DISPATCH</span>
-        </button>
-      </div>
 
-      {/* Filter Tabs */}
-      <div className="grid grid-cols-4 bg-[#111827] border-b border-[#334155] text-center font-sans text-xs font-semibold">
-        <button
-          onClick={() => setFilterSeverity('ALL')}
-          className={`py-1.5 transition-colors border-b-2 ${
-            filterSeverity === 'ALL'
-              ? 'bg-[#1e293b] text-[#f8fafc] border-[#2563eb]'
-              : 'text-[#94a3b8] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          ALL ({incidents.length})
-        </button>
-        <button
-          data-testid="filter-critical"
-          onClick={() => setFilterSeverity('CRITICAL')}
-          className={`py-1.5 flex items-center justify-center gap-1 transition-colors border-b-2 ${
-            filterSeverity === 'CRITICAL'
-              ? 'bg-[#1e293b] text-[#fca5a5] border-[#ef4444]'
-              : 'text-[#ef4444] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444]"></span>
-          CRIT ({criticalCount})
-        </button>
-        <button
-          onClick={() => setFilterSeverity('URGENT')}
-          className={`py-1.5 transition-colors border-b-2 ${
-            filterSeverity === 'URGENT'
-              ? 'bg-[#1e293b] text-[#fde68a] border-[#f59e0b]'
-              : 'text-[#f59e0b] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          URG ({urgentCount})
-        </button>
-        <button
-          data-testid="filter-low"
-          onClick={() => setFilterSeverity('LOW')}
-          className={`py-1.5 transition-colors border-b-2 ${
-            filterSeverity === 'LOW'
-              ? 'bg-[#1e293b] text-[#a7f3d0] border-[#10b981]'
-              : 'text-[#10b981] hover:bg-[#1e293b]/50 border-transparent'
-          }`}
-        >
-          LOW ({lowCount})
-        </button>
-      </div>
-
-      {/* Search Input Bar */}
-      <div className="p-2 bg-[#111827] border-b border-[#334155] flex gap-1.5">
-        <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-2.5" />
+        <div className="relative">
+          <Search className="w-4 h-4 text-[var(--text-dim)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
             data-testid="search-input"
+            aria-label="Search SOS packets by sender, type, gateway, or message"
             type="text"
-            placeholder="Search by callsign, message, ID..."
+            placeholder="Filter by name, type, gateway, message..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#0b0f19] border border-[#334155] rounded text-[#f8fafc] text-xs pl-8 pr-2.5 py-1.5 focus:border-[#38bdf8] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-surface)] border border-[var(--border-tactical)] rounded text-xs pl-9 pr-3 py-2 text-[var(--text-main)] placeholder-[var(--text-dim)] focus:border-[var(--accent-blue)] outline-none"
           />
         </div>
-        {searchQuery && (
-          <button
-            onClick={() => setSearchQuery('')}
-            className="px-2.5 py-1 bg-[#1e293b] text-[#94a3b8] hover:text-white rounded text-xs border border-[#334155]"
-          >
-            CLEAR
-          </button>
-        )}
+
+        {/* Accessible Filter Tabs (>= 44px height, icon + text) */}
+        <div className="grid grid-cols-5 gap-1">
+          {[
+            { id: 'ALL', label: 'ALL', Icon: null, testId: 'filter-all' },
+            { id: 'CRITICAL', label: 'CRIT', Icon: AlertOctagon, testId: 'filter-critical' },
+            { id: 'URGENT', label: 'URG', Icon: AlertTriangle, testId: 'filter-urgent' },
+            { id: 'LOW', label: 'LOW', Icon: Info, testId: 'filter-low' },
+            { id: 'RESOLVED', label: 'DONE', Icon: CheckCircle2, testId: 'filter-resolved' },
+          ].map(({ id, label, Icon, testId }) => {
+            const active = filterSeverity === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-testid={testId}
+                aria-pressed={active}
+                onClick={() => setFilterSeverity(id)}
+                className={`min-h-[44px] px-1 rounded border text-[11px] font-bold flex items-center justify-center gap-1 transition-colors ${
+                  active
+                    ? 'bg-[var(--accent-blue)] text-white border-blue-400'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-tactical)] hover:bg-[var(--bg-panel)]'
+                }`}
+              >
+                {Icon && <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Scrollable Incident Cards Stream */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-2">
-        {filteredIncidents.length === 0 ? (
-          <div className="p-6 text-center text-[#64748b] text-xs border border-dashed border-[#334155] rounded m-2">
-            NO INCIDENTS MATCHING CRITERIA
+      {/* States: Loading / Error / Empty / List */}
+      <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+        {isLoading && incidents.length === 0 ? (
+          <div data-testid="queue-loading" className="p-6 text-center text-xs text-[var(--text-muted)] space-y-2">
+            <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[var(--accent-cyan)]" aria-hidden="true" />
+            <p>Loading emergency telemetry queue...</p>
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="p-4 rounded border border-red-500 bg-red-950/60 text-red-100 text-xs space-y-2">
+            <p className="font-bold">Failed to load SOS queue: {loadError}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="min-h-[44px] px-3 rounded bg-white text-red-900 font-bold text-xs"
+              >
+                RETRY LOAD
+              </button>
+            )}
+          </div>
+        ) : filteredAndSorted.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center text-center p-4 text-[var(--text-muted)]">
+            <CheckCircle2 className="w-8 h-8 text-[var(--accent-healthy)] mb-2" aria-hidden="true" />
+            <p className="text-xs font-bold uppercase text-[var(--text-main)]">Queue Clear</p>
+            <p className="text-xs text-[var(--text-muted)] mt-1">
+              No SOS distress alerts match current search or severity filter.
+            </p>
           </div>
         ) : (
-          filteredIncidents.map((inc) => {
-            const isSelected = selectedIncident && (selectedIncident.uuid === inc.uuid || selectedIncident.id === inc.id);
-            const sev = inc.severity !== undefined ? inc.severity : 5;
-            const isCritical = sev >= 8 || inc.priority === 'CRITICAL';
-            const hopCount = inc.hopCount !== undefined ? inc.hopCount : 0;
-            const hasGps =
+          filteredAndSorted.map((inc, index) => {
+            const keyId = inc.uuid || `${inc.senderId || 'sos'}-${inc.timestamp || index}`;
+            const isSelected = selectedId === inc.uuid;
+            const isUnread = inc.uuid && unreadIds.has(inc.uuid);
+            const isResolved = ['RESOLVED', 'CLOSED'].includes((inc.status || '').toUpperCase());
+            const sevMeta = getSeverityMeta(inc.severity);
+            const SevIcon = sevMeta.Icon;
+            const hasCoords =
               inc.latitude !== null &&
               inc.latitude !== undefined &&
               inc.longitude !== null &&
               inc.longitude !== undefined &&
-              Number.isFinite(inc.latitude) &&
-              Number.isFinite(inc.longitude);
+              (inc.latitude !== 0 || inc.longitude !== 0);
+            const hopCount = inc.hopCount || 0;
+            const originChannel = inc.originChannel || (hopCount > 0 ? 'MESH_RELAY' : 'DIRECT_CLOUD');
+            const relayLabel = inc.relayDeviceId || inc.gatewayDeviceId;
+            const chain = statusChains[inc.uuid];
+            const showChain = expandedChainId === inc.uuid;
 
             return (
-              <div
-                key={inc.uuid || inc.id || Math.random()}
-                onClick={() => onSelectIncident(inc)}
-                className={`relative p-3 rounded transition-all cursor-pointer border ${
+              <article
+                key={keyId}
+                data-testid={`incident-card-${inc.uuid || index}`}
+                className={`rounded border transition-all ${sevMeta.borderClass} ${
                   isSelected
-                    ? 'bg-[#1e293b] border-[#38bdf8] shadow'
-                    : 'bg-[#111827] border-[#334155] hover:border-[#475569] hover:bg-[#172033]'
-                } ${isCritical ? 'border-l-4 border-l-[#dc2626]' : 'border-l-4 border-l-[#2563eb]'}`}
+                    ? 'bg-[var(--bg-panel)] border-[var(--accent-blue)] ring-1 ring-[var(--accent-blue)]'
+                    : isUnread
+                    ? 'bg-[var(--bg-panel)]/70 border-red-500'
+                    : 'bg-[var(--bg-void)] border-[var(--border-tactical)]'
+                }`}
               >
-                {/* Header: Priority Badge & Hop Badge */}
-                <div className="flex items-center justify-between gap-1 mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded border flex items-center gap-1 ${
-                        isCritical
-                          ? 'bg-[#450a0a] text-[#fecaca] border-[#dc2626]'
-                          : sev >= 5
-                          ? 'bg-[#451a03] text-[#fde68a] border-[#b45309]'
-                          : 'bg-[#064e3b] text-[#a7f3d0] border-[#059669]'
-                      }`}
-                    >
-                      {isCritical && (
-                        <span className="w-1.5 h-1.5 bg-[#ef4444] rounded-full inline-block"></span>
-                      )}
-                      <span>
-                        {isCritical ? 'CRITICAL P0' : sev >= 5 ? 'URGENT P1' : 'MONITORING P2'}
+                <button
+                  type="button"
+                  onClick={() => onSelect && onSelect(inc)}
+                  className="w-full text-left p-3 space-y-2 focus:outline-none"
+                >
+                  {/* Top Row */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`px-2 py-0.5 text-[11px] font-bold rounded border inline-flex items-center gap-1 ${sevMeta.badgeClass}`}>
+                        <SevIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{sevMeta.label}</span>
                       </span>
-                    </span>
+                      {isUnread && (
+                        <span className="px-1.5 py-0.5 text-[11px] font-extrabold rounded bg-red-600 text-white">
+                          NEW
+                        </span>
+                      )}
+                      <span className="text-[11px] font-mono font-bold text-[var(--text-main)] uppercase">
+                        {inc.emergencyType || 'SOS'}
+                      </span>
+                    </div>
 
-                    {/* Hop Count Badge */}
-                    <span
-                      data-testid="hop-badge"
-                      className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0b0f19] text-[#94a3b8] border border-[#334155]"
-                    >
-                      {hopCount === 0 ? 'DIRECT RF' : `HOP: ${hopCount}`}
-                    </span>
+                    <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] font-mono shrink-0">
+                      <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{formatTime(inc.timestamp)}</span>
+                    </div>
                   </div>
 
-                  {/* Relative / Timestamp */}
-                  <span className="font-mono text-[10px] text-[#64748b]">
-                    {inc.timestamp
-                      ? new Date(inc.timestamp > 1e12 ? inc.timestamp : inc.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                      : 'LIVE'}
-                  </span>
-                </div>
+                  {/* Message */}
+                  <p className="text-xs text-[var(--text-main)] font-medium leading-snug">
+                    {inc.message || 'Distress signal triggered without voice message.'}
+                  </p>
 
-                {/* Emergency Type & Sender */}
-                <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8fafc]">
-                    {getEmergencyIcon(inc.emergencyType)}
-                    <span className="uppercase tracking-wide">
-                      {inc.emergencyType || 'EMERGENCY BEACON'}
-                    </span>
+                  {/* Sender & Provenance Row */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                    <div className="flex items-center gap-1 text-[var(--text-muted)] font-mono truncate">
+                      <UserCheck className="w-3.5 h-3.5 text-[var(--accent-cyan)] shrink-0" aria-hidden="true" />
+                      <span className="truncate font-semibold">
+                        {inc.senderName || inc.senderId || 'Unknown Node'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        data-testid="hop-badge"
+                        className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold border ${
+                          hopCount > 0
+                            ? 'bg-sky-950/80 text-sky-100 border-sky-500'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-main)] border-[var(--border-tactical)]'
+                        }`}
+                      >
+                        {hopCount > 0 ? `HOP: ${hopCount}` : 'DIRECT RF'}
+                      </span>
+                      <span
+                        data-testid="provenance-badge"
+                        className="px-2 py-0.5 rounded text-[11px] font-mono border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-[var(--text-muted)] inline-flex items-center gap-1"
+                      >
+                        <Radio className="w-3 h-3 text-[var(--accent-cyan)]" aria-hidden="true" />
+                        <span>
+                          {originChannel === 'MESH_RELAY'
+                            ? `MESH RELAY${relayLabel ? ` (${relayLabel.slice(0, 10)})` : ''}`
+                            : 'DIRECT CLOUD'}
+                        </span>
+                      </span>
+                    </div>
                   </div>
-                  <span className="font-mono text-xs text-[#38bdf8] font-medium">
-                    {inc.senderName || inc.senderId || 'UNKNOWN NODE'}
-                  </span>
-                </div>
 
-                {/* Distress Message */}
-                <p className="text-xs text-[#cbd5e1] leading-relaxed mb-2.5 line-clamp-2">
-                  {inc.message || 'Distress signal received without payload notes.'}
-                </p>
-
-                {/* Metadata Bento Bar: GPS (Honest!), Casualties, Duplicate */}
-                <div className="grid grid-cols-2 gap-1.5 bg-[#0b0f19] p-2 rounded border border-[#334155] text-[11px] mb-2">
-                  <div>
-                    <span className="text-[#64748b] block text-[9px] font-bold">LOCATION:</span>
-                    {hasGps ? (
-                      <span className="text-[#e2e8f0] font-mono text-[10px] font-medium">
-                        {inc.latitude.toFixed(4)}°, {inc.longitude.toFixed(4)}°
+                  {/* Location & Status Row */}
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-tactical)] text-[11px] font-mono">
+                    {hasCoords ? (
+                      <span className="text-[var(--accent-healthy)] inline-flex items-center gap-1 font-semibold">
+                        <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{inc.latitude.toFixed(4)}, {inc.longitude.toFixed(4)}</span>
                       </span>
                     ) : (
-                      <span className="text-[#f59e0b] font-medium flex items-center gap-1 text-[10px]">
-                        <AlertTriangle className="w-2.5 h-2.5 text-[#f59e0b]" />
+                      <span className="text-amber-400 inline-flex items-center gap-1 font-semibold">
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>LOCATION UNAVAILABLE</span>
                       </span>
                     )}
-                  </div>
-                  <div>
-                    <span className="text-[#64748b] block text-[9px] font-bold">ASSIGNMENT:</span>
-                    <span className={`text-[10px] font-medium ${inc.assignedTo ? 'text-[#10b981]' : 'text-[#64748b]'}`}>
-                      {inc.assignedTo || 'UNASSIGNED'}
+                    <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-tactical)] text-[var(--text-main)] font-bold uppercase">
+                      {inc.status || 'REPORTED'}
                     </span>
                   </div>
-                </div>
+                </button>
 
-                {/* Footer Actions */}
-                <div className="flex items-center justify-between pt-1.5 border-t border-[#334155]">
-                  {inc.duplicate_count ? (
-                    <span className="text-[10px] text-[#f59e0b] flex items-center gap-1 font-medium">
-                      <Copy className="w-3 h-3" />
-                      <span>{inc.duplicate_count} LINKED REPORTS</span>
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[10px] text-[#64748b]">
-                      ID: {(inc.uuid || inc.id || 'N/A').substring(0, 10)}...
-                    </span>
+                {/* Action Bar (>= 44px touch targets) */}
+                <div className="px-3 pb-2.5 flex items-center gap-1.5 flex-wrap">
+                  {canDispatch && !isResolved && (
+                    <button
+                      type="button"
+                      onClick={() => onDispatchClick && onDispatchClick(inc, 'assign')}
+                      className="min-h-[44px] px-3 py-1 bg-[var(--accent-blue)] hover:opacity-95 text-white rounded text-xs font-bold"
+                    >
+                      DISPATCH
+                    </button>
                   )}
-
                   <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenDispatch(inc);
-                    }}
-                    className="bg-[#1e293b] hover:bg-[#2563eb] text-[#f8fafc] text-[11px] font-semibold px-2.5 py-0.5 rounded border border-[#334155] hover:border-[#3b82f6] transition-colors flex items-center gap-1"
+                    type="button"
+                    data-testid={`chain-btn-${inc.uuid || index}`}
+                    onClick={() => toggleChain(inc.uuid)}
+                    className="min-h-[44px] px-2.5 py-1 bg-[var(--bg-surface)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] border border-[var(--border-tactical)] rounded text-xs font-semibold inline-flex items-center gap-1"
                   >
-                    <span>DISPATCH</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>CHAIN</span>
                   </button>
+                  {canTriage && !isResolved && onEscalateClick && (
+                    <button
+                      type="button"
+                      onClick={() => onEscalateClick(inc)}
+                      className="min-h-[44px] px-2.5 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>ESCALATE</span>
+                    </button>
+                  )}
+                  {canClose && !isResolved && onCloseClick && (
+                    <button
+                      type="button"
+                      onClick={() => onDispatchClick && onDispatchClick(inc, 'close')}
+                      className="min-h-[44px] px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs font-bold"
+                    >
+                      CLOSE
+                    </button>
+                  )}
                 </div>
-              </div>
+
+                {/* Expandable 6-Step Incident Status Chain */}
+                {showChain && (
+                  <div
+                    data-testid={`status-chain-${inc.uuid}`}
+                    className="mx-3 mb-3 p-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-xs space-y-2"
+                  >
+                    <div className="font-bold text-[11px] uppercase tracking-wider text-[var(--accent-cyan)]">
+                      INCIDENT LIFECYCLE CHAIN
+                    </div>
+                    {!chain ? (
+                      <div className="text-[11px] text-[var(--text-muted)]">Loading status chain...</div>
+                    ) : (
+                      <ol className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {(chain.steps || []).map((step) => (
+                          <li
+                            key={step.key}
+                            className={`p-2 rounded border text-[11px] ${
+                              step.completed
+                                ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-100'
+                                : 'border-[var(--border-tactical)] bg-[var(--bg-void)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            <div className="font-bold">{step.label}</div>
+                            <div className="font-mono text-[10px]">
+                              {step.timestamp ? formatTime(step.timestamp) : 'Pending'}
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
+              </article>
             );
           })
         )}

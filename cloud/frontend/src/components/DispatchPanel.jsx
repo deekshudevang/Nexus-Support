@@ -1,363 +1,397 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  Users,
-  Activity,
-  Heart,
+  Truck,
+  HeartPulse,
+  BatteryCharging,
   Radio,
-  Battery,
   Shield,
   Send,
-  AlertTriangle,
   X,
-  CheckCircle,
-  Clock
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
-import { createV1Assignment } from '../api';
 
 export default function DispatchPanel({
   responders = [],
   teams = [],
-  dispatchIncident,
-  onCloseDispatchModal,
-  onAssignmentSuccess,
-  token,
+  selectedIncident = null,
+  isModalOpen = false,
+  modalMode = 'assign',
+  onCloseModal,
+  onDispatchSubmit,
+  onReassignSubmit,
+  onCloseIncidentSubmit,
+  actor = null,
 }) {
   const [selectedResponderId, setSelectedResponderId] = useState('');
-  const [assignedRole, setAssignedRole] = useState('LEAD');
-  const [operationalNotes, setOperationalNotes] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [dispatchError, setDispatchError] = useState(null);
+  const [selectedTeamId, setSelectedTeamId] = useState('');
+  const [actionMode, setActionMode] = useState(modalMode || 'assign');
+  const [notes, setNotes] = useState('');
+  const [isDispatching, setIsDispatching] = useState(false);
   const [dispatchSuccess, setDispatchSuccess] = useState(null);
+  const [dispatchError, setDispatchError] = useState(null);
+  const closeBtnRef = useRef(null);
 
-  // Real responders loaded from API or mesh backhaul (Zero-Fabrication: no demo fallbacks)
-  const displayResponders = Array.isArray(responders) ? responders : [];
+  const perms = new Set(actor?.permissions || []);
+  const role = (actor?.role || 'commander').toLowerCase();
+  const canClose = !actor || perms.has('incident:close') || role === 'admin' || role === 'commander';
 
-  const deployedCount = displayResponders.filter(
-    (r) => (r.availability || r.status) === 'ON_SCENE' || (r.availability || r.status) === 'ACTIVE'
-  ).length;
-  const inTransitCount = displayResponders.filter(
-    (r) => (r.availability || r.status) === 'EN_ROUTE' || (r.availability || r.status) === 'ASSIGNED'
-  ).length;
-  const availableCount = displayResponders.filter(
-    (r) => (r.availability || r.status) === 'AVAILABLE'
-  ).length;
-
-  const handleConfirmDispatch = async () => {
-    if (!dispatchIncident || !selectedResponderId) {
-      setDispatchError('Select a field responder to dispatch.');
-      return;
+  useEffect(() => {
+    setActionMode(modalMode || 'assign');
+    setDispatchError(null);
+    setDispatchSuccess(null);
+    if (isModalOpen && closeBtnRef.current) {
+      closeBtnRef.current.focus();
     }
+  }, [isModalOpen, modalMode, selectedIncident?.uuid]);
 
-    setIsSubmitting(true);
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && onCloseModal) {
+        onCloseModal();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isModalOpen, onCloseModal]);
+
+  const handleDispatch = async (e) => {
+    e.preventDefault();
+    if (!selectedIncident) return;
+    setIsDispatching(true);
     setDispatchError(null);
     setDispatchSuccess(null);
 
-    const targetIncidentId = dispatchIncident.id || dispatchIncident.uuid;
-
     try {
-      if (token) {
-        await createV1Assignment(token, {
-          incident_id: targetIncidentId,
-          responder_id: selectedResponderId,
-          role: assignedRole,
-          notes: operationalNotes || `Dispatched to ${dispatchIncident.emergencyType || 'incident'}`,
-        });
-      }
-
-      setDispatchSuccess('Tactical assignment successfully committed and relayed to field mesh.');
-      setTimeout(() => {
-        if (onAssignmentSuccess) {
-          onAssignmentSuccess({
-            incidentId: targetIncidentId,
-            responderId: selectedResponderId,
-            role: assignedRole,
+      if (actionMode === 'close') {
+        if (!notes.trim()) {
+          throw new Error('Closing resolution notes are required.');
+        }
+        if (onCloseIncidentSubmit) {
+          await onCloseIncidentSubmit({
+            incident_id: selectedIncident.uuid,
+            notes: notes.trim(),
+            target_status: 'RESOLVED',
           });
         }
-        onCloseDispatchModal();
+        setDispatchSuccess('Incident resolved and archived with operator notes.');
+      } else if (actionMode === 'reassign') {
+        if (!selectedResponderId) return;
+        if (onReassignSubmit) {
+          await onReassignSubmit({
+            incident_id: selectedIncident.uuid,
+            responder_id: selectedResponderId,
+            team_id: selectedTeamId || null,
+            reason: notes.trim() || 'Dispatcher reassignment',
+          });
+        }
+        setDispatchSuccess('Incident reassigned cleanly to replacement field responder.');
+      } else {
+        if (!selectedResponderId) return;
+        if (onDispatchSubmit) {
+          await onDispatchSubmit({
+            incident_id: selectedIncident.uuid,
+            responder_id: selectedResponderId,
+            team_id: selectedTeamId || null,
+          });
+        }
+        setDispatchSuccess('Tactical assignment successfully committed and relayed to field mesh.');
+      }
+      setTimeout(() => {
+        setDispatchSuccess(null);
+        setSelectedResponderId('');
+        setSelectedTeamId('');
+        setNotes('');
+        if (onCloseModal) onCloseModal();
       }, 1000);
     } catch (err) {
-      if (err.status === 409 || (err.message && err.message.includes('409'))) {
-        setDispatchError(
-          'CONCURRENCY CONFLICT (HTTP 409): Responder is already committed to an active incident. Select an available unit.'
-        );
+      if (err.status === 409) {
+        setDispatchError(`CONCURRENCY CONFLICT (HTTP 409): ${err.detail || err.message}`);
+      } else if (err.status === 403) {
+        setDispatchError(`ACCESS DENIED (HTTP 403): ${err.detail || err.message}`);
       } else {
-        setDispatchError(err.message || 'Dispatch operation failed. Check mesh gateway status.');
+        setDispatchError(err.message || 'Action failed');
       }
     } finally {
-      setIsSubmitting(false);
+      setIsDispatching(false);
     }
   };
 
   return (
-    <>
-      {/* Right Column: Field Responders Telemetry */}
-      <aside className="w-full md:w-88 xl:w-96 flex flex-col bg-[#0b0f19] border-l border-[#334155] shrink-0 z-20 select-none">
-        {/* Panel Header & Statistics */}
-        <div className="p-2.5 bg-[#111827] border-b border-[#334155]">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-sky-400" />
-              <h2 className="font-bold text-xs uppercase tracking-wider text-slate-100">
-                FIELD ASSET TELEMETRY
-              </h2>
-            </div>
-            <Radio className="w-3.5 h-3.5 text-emerald-400" />
-          </div>
-
-          {/* Quick Metrics */}
-          <div className="grid grid-cols-3 gap-1 bg-[#0b0f19] p-1.5 border border-[#334155] text-center font-mono rounded">
-            <div>
-              <span className="text-emerald-400 font-bold text-sm block">
-                {deployedCount}
-              </span>
-              <span className="text-slate-400 text-[9px] block">DEPLOYED</span>
-            </div>
-            <div>
-              <span className="text-sky-400 font-bold text-sm block">
-                {inTransitCount}
-              </span>
-              <span className="text-slate-400 text-[9px] block">IN TRANSIT</span>
-            </div>
-            <div>
-              <span className="text-slate-200 font-bold text-sm block">
-                {availableCount}
-              </span>
-              <span className="text-slate-400 text-[9px] block">AVAILABLE</span>
-            </div>
-          </div>
+    <aside className="flex flex-col h-full bg-[var(--bg-surface)] border-l border-[var(--border-tactical)] overflow-hidden">
+      <div className="p-3 bg-[var(--bg-void)] border-b border-[var(--border-tactical)] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2">
+          <Truck className="w-4 h-4 text-[var(--accent-cyan)]" aria-hidden="true" />
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)]">
+            RESPONDER TELEMETRY & DISPATCH
+          </h2>
         </div>
+        <span className="text-[11px] font-mono px-2 py-0.5 bg-[var(--bg-panel)] text-[var(--accent-healthy)] border border-[var(--border-tactical)] rounded">
+          {responders.filter((r) => (r.availability || r.status) === 'AVAILABLE').length} READY
+        </span>
+      </div>
 
-        {/* Responders Cards Stream */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-2">
-          {displayResponders.length === 0 ? (
-            <div
-              data-testid="empty-responders"
-              className="flex flex-col items-center justify-center p-6 text-center text-slate-500 font-mono text-xs border border-dashed border-[#334155] rounded-lg mt-4"
-            >
-              <Users className="w-8 h-8 text-slate-600 mb-2" />
-              <span className="font-semibold text-slate-300">NO FIELD ASSETS ONLINE</span>
-              <span className="text-[10px] text-slate-500 mt-1">
-                Zero-Fabrication active. Connect field radios or register SAR personnel to populate live telemetry.
-              </span>
-            </div>
-          ) : (
-            displayResponders.map((resp) => {
-              const status = resp.availability || resp.status || 'AVAILABLE';
-              const isAvail = status === 'AVAILABLE';
-              const isOnScene = status === 'ON_SCENE' || status === 'ACTIVE';
-
-              return (
-                <div
-                  key={resp.id}
-                  className="bg-[#111827] border border-[#334155] rounded p-2.5 hover:border-slate-500 transition-colors"
-                >
-                  {/* Header: Callsign & Status */}
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div>
-                      <span className="font-bold text-xs text-slate-100 block">
-                        {resp.callsign || resp.name}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-400">
-                        {resp.name || resp.callsign} // {resp.team || resp.responder_type || 'SAR SQUAD'}
-                      </span>
-                    </div>
-                    <span
-                      className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                        isOnScene
-                          ? 'bg-emerald-950/60 text-emerald-400 border-emerald-600/50'
-                          : isAvail
-                          ? 'bg-sky-950/60 text-sky-400 border-sky-600/50'
-                          : 'bg-amber-950/60 text-amber-400 border-amber-600/50'
-                      }`}
-                    >
-                      {status}
+      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+        {responders.length === 0 ? (
+          <div
+            data-testid="empty-responders"
+            className="h-44 flex flex-col items-center justify-center text-center p-4 bg-[var(--bg-void)] border border-dashed border-[var(--border-tactical)] rounded text-[var(--text-muted)]"
+          >
+            <Shield className="w-8 h-8 text-[var(--text-dim)] mb-2" aria-hidden="true" />
+            <p className="text-xs font-bold uppercase text-[var(--text-main)]">NO FIELD ASSETS ONLINE</p>
+            <p className="text-xs text-[var(--text-muted)] mt-1">
+              Zero-Fabrication active: connect a responder handset or enroll assets to display verified units.
+            </p>
+          </div>
+        ) : (
+          responders.map((resp) => {
+            const avail = (resp.availability || resp.status || 'UNKNOWN').toUpperCase();
+            const isAvailable = avail === 'AVAILABLE';
+            return (
+              <div
+                key={resp.id}
+                className="p-3 rounded bg-[var(--bg-void)] border border-[var(--border-tactical)] space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-[var(--text-main)] text-xs block">{resp.callsign || resp.name}</span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                      {resp.responder_type || resp.team || 'RESCUE UNIT'}
                     </span>
                   </div>
+                  <span
+                    className={`px-2 py-0.5 text-[11px] font-mono font-bold rounded border ${
+                      isAvailable
+                        ? 'bg-emerald-950/90 text-emerald-100 border-emerald-500'
+                        : 'bg-sky-950/90 text-sky-100 border-sky-500'
+                    }`}
+                  >
+                    {avail}
+                  </span>
+                </div>
 
-                  {/* Vitals Telemetry Grid */}
-                  <div className="grid grid-cols-2 gap-1 bg-[#0b0f19] p-2 border border-[#334155] rounded font-mono text-[10px] my-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">HR:</span>
-                      <span className="text-red-400 font-bold flex items-center gap-0.5">
-                        <Heart className="w-2.5 h-2.5 text-red-500" />
-                        {resp.heartRate || 78} BPM
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">O2:</span>
-                      <span className="text-sky-400 font-bold">
-                        {resp.o2Level || 98}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">BAT:</span>
-                      <span className="text-emerald-400 font-bold">
-                        {resp.battery || 85}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">SIG:</span>
-                      <span className="text-slate-300">
-                        {resp.rssi || -68} dBm
-                      </span>
-                    </div>
+                {/* Only render real reported telemetry (Zero-Fabrication fallback) */}
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono text-[var(--text-muted)] pt-1 border-t border-[var(--border-tactical)]">
+                  <div className="flex items-center gap-1.5">
+                    <HeartPulse className="w-3.5 h-3.5 text-[var(--accent-sos)]" aria-hidden="true" />
+                    <span>{resp.heartRate != null ? `${resp.heartRate} BPM` : 'HR: N/A'}</span>
                   </div>
-
-                  {/* Location telemetry if available */}
-                  {(resp.last_latitude !== undefined && resp.last_latitude !== null) && (
-                    <div className="text-[10px] font-mono text-slate-400 pb-1 flex items-center justify-between">
-                      <span>POS: {resp.last_latitude.toFixed(4)}, {resp.last_longitude?.toFixed(4)}</span>
-                      {resp.device_id && <span className="text-[9px] text-slate-500">{resp.device_id}</span>}
-                    </div>
-                  )}
-
-                  {/* Action footer */}
-                  <div className="flex items-center justify-between text-[10px] font-mono pt-1.5 border-t border-[#334155]">
-                    <span className="text-slate-400">FREQ: 433.850 MHz</span>
-                    <span className="text-sky-400 cursor-pointer hover:underline">
-                      PTT READY
-                    </span>
+                  <div className="flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
+                    <span>{resp.o2Level != null ? `${resp.o2Level}% SpO2` : 'SpO2: N/A'}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <BatteryCharging className="w-3.5 h-3.5 text-[var(--accent-healthy)]" aria-hidden="true" />
+                    <span>{resp.battery != null ? `${resp.battery}%` : 'Bat: N/A'}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                    <span>{resp.rssi != null ? `${resp.rssi} dBm` : 'RSSI: N/A'}</span>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </aside>
+              </div>
+            );
+          })
+        )}
+      </div>
 
-      {/* Tactical Dispatch Modal Dialog */}
-      {dispatchIncident && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 select-none">
-          <div className="w-full max-w-lg bg-[#111827] border border-slate-700 rounded-lg shadow-2xl p-5 font-mono text-xs">
-            {/* Modal Title */}
-            <div className="flex items-center justify-between border-b border-[#334155] pb-3 mb-3">
+      {/* Accessible Dispatch / Reassign / Close Modal (z-[60] above TopHUD z-40) */}
+      {isModalOpen && selectedIncident && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dispatch-modal-title"
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-tactical)] rounded-lg shadow-2xl overflow-hidden text-[var(--text-main)]">
+            <div className="p-3 bg-[var(--bg-void)] border-b border-[var(--border-tactical)] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Send className="w-4 h-4 text-red-500" />
-                <h3 className="font-bold text-sm text-slate-100 tracking-wider uppercase">
+                <Send className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
+                <h3 id="dispatch-modal-title" className="text-xs font-bold uppercase tracking-wider">
                   DISPATCH ASSIGNMENT // COMMAND OVERRIDE
                 </h3>
               </div>
               <button
-                onClick={onCloseDispatchModal}
-                className="text-slate-400 hover:text-white"
+                ref={closeBtnRef}
+                type="button"
+                onClick={onCloseModal}
+                aria-label="Close dispatch modal"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-[var(--bg-panel)]"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Target Incident Context */}
-            <div className="bg-[#0b0f19] border border-[#334155] rounded p-3 mb-3">
-              <div className="flex justify-between items-center mb-1">
-                <span className="text-red-400 font-bold">
-                  INCIDENT: {dispatchIncident.emergencyType || 'EMERGENCY BEACON'}
-                </span>
-                <span className="text-slate-400 text-[10px]">
-                  ID: {(dispatchIncident.uuid || dispatchIncident.id || 'N/A').substring(0, 16)}
-                </span>
+            <form onSubmit={handleDispatch} className="p-4 space-y-4">
+              <div className="p-3 rounded bg-[var(--bg-void)] border border-[var(--border-tactical)] space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--accent-sos)]">
+                    INCIDENT #{selectedIncident.uuid?.substring(0, 8)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[var(--bg-panel)] text-[11px] font-mono">
+                    SEV {selectedIncident.severity} // {selectedIncident.emergencyType}
+                  </span>
+                </div>
+                <p className="text-[var(--text-main)]">{selectedIncident.message}</p>
               </div>
-              <p className="font-sans text-xs text-slate-300 line-clamp-2">
-                {dispatchIncident.message || 'Distress signal received without payload notes.'}
-              </p>
-            </div>
 
-            {/* Error / Conflict Banner */}
-            {dispatchError && (
-              <div className="mb-3 p-2.5 bg-red-950/70 border border-red-700 text-red-200 text-xs flex items-center gap-2 rounded">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-                <span>{dispatchError}</span>
-              </div>
-            )}
-
-            {/* Success Banner */}
-            {dispatchSuccess && (
-              <div className="mb-3 p-2.5 bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs flex items-center gap-2 rounded">
-                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{dispatchSuccess}</span>
-              </div>
-            )}
-
-            {/* Unit Selection */}
-            <div className="space-y-3 mb-4">
-              <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">
-                  SELECT FIELD UNIT / RESPONDER:
-                </label>
-                <select
-                  data-testid="responder-select"
-                  value={selectedResponderId}
-                  onChange={(e) => setSelectedResponderId(e.target.value)}
-                  className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs px-2.5 py-2 focus:border-sky-500 outline-none"
+              {/* Action Mode Tabs */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActionMode('assign')}
+                  className={`min-h-[44px] rounded border text-xs font-bold ${
+                    actionMode === 'assign'
+                      ? 'bg-[var(--accent-blue)] text-white border-blue-400'
+                      : 'bg-[var(--bg-void)] text-[var(--text-muted)] border-[var(--border-tactical)]'
+                  }`}
                 >
-                  <option value="">-- CHOOSE FIELD RESPONDER --</option>
-                  {displayResponders.length === 0 ? (
-                    <option disabled value="">No field responders online</option>
-                  ) : (
-                    displayResponders.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.callsign || r.name} ({r.availability || r.status}) - {r.team || r.responder_type || 'Field Team'}
-                      </option>
-                    ))
+                  ASSIGN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActionMode('reassign')}
+                  className={`min-h-[44px] rounded border text-xs font-bold flex items-center justify-center gap-1 ${
+                    actionMode === 'reassign'
+                      ? 'bg-amber-600 text-white border-amber-400'
+                      : 'bg-[var(--bg-void)] text-[var(--text-muted)] border-[var(--border-tactical)]'
+                  }`}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>REASSIGN</span>
+                </button>
+                {canClose && (
+                  <button
+                    type="button"
+                    onClick={() => setActionMode('close')}
+                    className={`min-h-[44px] rounded border text-xs font-bold ${
+                      actionMode === 'close'
+                        ? 'bg-emerald-700 text-white border-emerald-400'
+                        : 'bg-[var(--bg-void)] text-[var(--text-muted)] border-[var(--border-tactical)]'
+                    }`}
+                  >
+                    CLOSE
+                  </button>
+                )}
+              </div>
+
+              {actionMode !== 'close' && (
+                <>
+                  <div>
+                    <label htmlFor="dispatch-responder-select" className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5">
+                      Select Field Responder
+                    </label>
+                    <select
+                      id="dispatch-responder-select"
+                      data-testid="responder-select"
+                      value={selectedResponderId}
+                      onChange={(e) => setSelectedResponderId(e.target.value)}
+                      required
+                      className="w-full min-h-[44px] bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-xs px-3 py-2 text-[var(--text-main)]"
+                    >
+                      <option value="">-- Choose Responder --</option>
+                      {responders.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.callsign || r.name} [{r.availability || r.status || 'UNKNOWN'}]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {teams.length > 0 && (
+                    <div>
+                      <label htmlFor="dispatch-team-select" className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5">
+                        Assign Team (optional)
+                      </label>
+                      <select
+                        id="dispatch-team-select"
+                        data-testid="team-select"
+                        value={selectedTeamId}
+                        onChange={(e) => setSelectedTeamId(e.target.value)}
+                        className="w-full min-h-[44px] bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-xs px-3 py-2 text-[var(--text-main)]"
+                      >
+                        <option value="">-- Individual Unit Only --</option>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.callsign} - {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   )}
-                </select>
-              </div>
+                </>
+              )}
 
-              <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">
-                  TACTICAL MISSION ROLE:
-                </label>
-                <select
-                  value={assignedRole}
-                  onChange={(e) => setAssignedRole(e.target.value)}
-                  className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs px-2.5 py-2 focus:border-sky-500 outline-none"
+              {(actionMode === 'close' || actionMode === 'reassign') && (
+                <div>
+                  <label htmlFor="dispatch-notes-input" className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5">
+                    {actionMode === 'close' ? 'Resolution Notes (required)' : 'Reassignment Reason'}
+                  </label>
+                  <textarea
+                    id="dispatch-notes-input"
+                    data-testid="dispatch-notes-input"
+                    rows={2}
+                    required={actionMode === 'close'}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder={actionMode === 'close' ? 'Enter verified outcome & handoff summary...' : 'Reason for switching assigned unit...'}
+                    className="w-full bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-xs p-2.5 text-[var(--text-main)]"
+                  />
+                </div>
+              )}
+
+              {dispatchError && (
+                <div role="alert" className="p-2.5 bg-red-950/90 border border-red-500 text-red-100 rounded text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{dispatchError}</span>
+                </div>
+              )}
+
+              {dispatchSuccess && (
+                <div role="status" className="p-2.5 bg-emerald-950/90 border border-emerald-500 text-emerald-100 rounded text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{dispatchSuccess}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onCloseModal}
+                  className="min-h-[44px] px-4 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs font-bold"
                 >
-                  <option value="LEAD">LEAD (Primary Incident Commander)</option>
-                  <option value="MEDIC">MEDIC (Triage & Stabilization)</option>
-                  <option value="RESCUE">RESCUE (Extraction / Search)</option>
-                  <option value="HAZMAT">HAZMAT (Containment & Neutralization)</option>
-                  <option value="SUPPORT">SUPPORT (Comms & Perimeter)</option>
-                </select>
+                  CANCEL
+                </button>
+                <button
+                  data-testid="confirm-dispatch-btn"
+                  type="submit"
+                  disabled={isDispatching || (actionMode !== 'close' && !selectedResponderId)}
+                  className={`min-h-[44px] px-4 rounded text-xs font-bold flex items-center gap-1.5 ${
+                    isDispatching || (actionMode !== 'close' && !selectedResponderId)
+                      ? 'bg-[var(--bg-panel)] text-[var(--text-dim)] cursor-not-allowed'
+                      : actionMode === 'close'
+                      ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                      : 'bg-[var(--accent-blue)] hover:opacity-95 text-white'
+                  }`}
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {isDispatching
+                      ? 'COMMITTING...'
+                      : actionMode === 'close'
+                      ? 'CLOSE INCIDENT'
+                      : actionMode === 'reassign'
+                      ? 'CONFIRM REASSIGN'
+                      : 'CONFIRM DISPATCH'}
+                  </span>
+                </button>
               </div>
-
-              <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">
-                  OPERATIONAL DIRECTIVE & LOADOUT NOTES:
-                </label>
-                <textarea
-                  rows={2}
-                  value={operationalNotes}
-                  onChange={(e) => setOperationalNotes(e.target.value)}
-                  placeholder="Specify entry vector, radio channel, and equipment requirements..."
-                  className="w-full bg-[#0b0f19] border border-[#334155] rounded text-slate-200 font-mono text-xs p-2.5 focus:border-sky-500 outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#334155]">
-              <button
-                onClick={onCloseDispatchModal}
-                disabled={isSubmitting}
-                className="px-3.5 py-1.5 bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-bold text-xs border border-[#334155] rounded"
-              >
-                CANCEL / STANDBY
-              </button>
-              <button
-                data-testid="confirm-dispatch-btn"
-                onClick={handleConfirmDispatch}
-                disabled={isSubmitting || !selectedResponderId}
-                className={`px-4 py-1.5 font-bold text-xs tracking-wider rounded border flex items-center gap-1.5 ${
-                  isSubmitting || !selectedResponderId
-                    ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
-                    : 'bg-red-600 hover:bg-red-700 text-white border-red-500'
-                }`}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{isSubmitting ? 'DISPATCHING...' : 'CONFIRM DISPATCH'}</span>
-              </button>
-            </div>
+            </form>
           </div>
         </div>
       )}
-    </>
+    </aside>
   );
 }

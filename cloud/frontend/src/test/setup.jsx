@@ -14,6 +14,9 @@ vi.mock('react-leaflet', () => ({
     </div>
   ),
   Popup: ({ children }) => <div data-testid="popup">{children}</div>,
+  Polyline: ({ positions }) => (
+    <div data-testid="polyline" data-positions={JSON.stringify(positions)} />
+  ),
   useMap: () => ({
     flyTo: vi.fn(),
     setView: vi.fn(),
