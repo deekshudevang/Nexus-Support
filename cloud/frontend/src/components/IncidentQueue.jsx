@@ -13,6 +13,7 @@ import {
   GitBranch,
   RefreshCw,
 } from 'lucide-react';
+import { formatIncidentMessage } from '../utils/payloadFormatter';
 
 function normalizeTimestampMs(ts) {
   if (!ts) return 0;
@@ -243,7 +244,7 @@ export default function IncidentQueue({
               <article
                 key={keyId}
                 data-testid={`incident-card-${inc.uuid || index}`}
-                className={`rounded border transition-all ${sevMeta.borderClass} ${
+                className={`incident-card-enter rounded border transition-all ${sevMeta.borderClass} ${
                   isSelected
                     ? 'bg-[var(--bg-panel)] border-[var(--accent-blue)] ring-1 ring-[var(--accent-blue)]'
                     : isUnread
@@ -281,7 +282,7 @@ export default function IncidentQueue({
 
                   {/* Message */}
                   <p className="text-xs text-[var(--text-main)] font-medium leading-snug">
-                    {inc.message || 'Distress signal triggered without voice message.'}
+                    {formatIncidentMessage(inc.message)}
                   </p>
 
                   {/* Sender & Provenance Row */}

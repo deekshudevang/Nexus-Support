@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
+import { formatIncidentMessage } from '../utils/payloadFormatter';
 
 export default function DispatchPanel({
   responders = [],
@@ -234,7 +235,7 @@ export default function DispatchPanel({
                     SEV {selectedIncident.severity} // {selectedIncident.emergencyType}
                   </span>
                 </div>
-                <p className="text-[var(--text-main)]">{selectedIncident.message}</p>
+                <p className="text-[var(--text-main)]">{formatIncidentMessage(selectedIncident.message)}</p>
               </div>
 
               {/* Action Mode Tabs */}
