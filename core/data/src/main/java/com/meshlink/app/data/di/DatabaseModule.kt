@@ -67,7 +67,8 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_12_13,
                 AppDatabase.MIGRATION_13_14,
                 AppDatabase.MIGRATION_14_15,
-                AppDatabase.MIGRATION_15_16
+                AppDatabase.MIGRATION_15_16,
+                AppDatabase.MIGRATION_16_17
             ).apply {
                 if (BuildConfig.DEBUG) {
                     fallbackToDestructiveMigration()
@@ -93,6 +94,9 @@ object DatabaseModule {
 
     @Provides
     fun provideProcessedEventDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.ProcessedEventDao = appDatabase.processedEventDao()
+
+    @Provides
+    fun provideOfflineMapRegionDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.OfflineMapRegionDao = appDatabase.offlineMapRegionDao()
 
     @Provides
     fun provideSosPacketDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.SosPacketDao = appDatabase.sosPacketDao()

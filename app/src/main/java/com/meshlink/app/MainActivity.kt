@@ -40,6 +40,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
+import android.Manifest
+import com.meshlink.app.map.OfflineMapSyncWorker
 import com.meshlink.app.service.NearbyService
 import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.MeshBottomNavBar
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var hasPermanentlyDenied by mutableStateOf(false)
     private var missingPermissionNames by mutableStateOf<List<String>>(emptyList())
     private var hasRequestedPermissionsOnce = false
+    private var hasScheduledMapAutoSync = false
 
     private val requiredPermissions: Array<String>
         get() = MeshEnvironmentChecker.requiredNearbyPermissionsForApi(Build.VERSION.SDK_INT).toTypedArray()
@@ -86,6 +89,12 @@ class MainActivity : ComponentActivity() {
         }
         if (permissionsGranted) {
             NearbyService.start(this)
+        }
+        val hasLocationPermission = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasLocationPermission && !hasScheduledMapAutoSync) {
+            hasScheduledMapAutoSync = true
+            OfflineMapSyncWorker.enqueueOneTime(this, manualTrigger = false)
         }
     }
 

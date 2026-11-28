@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.meshlink.app.map.OfflineMapSyncWorker
 import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.worker.CloudSyncWorker
 import com.meshlink.app.worker.MeshCleanupWorker
@@ -67,6 +68,7 @@ class MeshLinkApp : Application(), Configuration.Provider {
         scheduleCleanupWork()
         scheduleCloudSyncWork()
         scheduleGatewaySyncWork()
+        OfflineMapSyncWorker.schedulePeriodicRefresh(this)
     }
 
     /**

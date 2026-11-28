@@ -34,6 +34,7 @@ fun SettingsScreen(
     onDiagnosticsClick: () -> Unit,
     onDebugDashboardClick: () -> Unit = {},
     onAdminDashboardClick: () -> Unit = {},
+    onOfflineMapsClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val useMeshtastic by viewModel.useMeshtastic.collectAsState()
@@ -186,6 +187,42 @@ fun SettingsScreen(
                         checked = isMasterPaused,
                         onCheckedChange = { viewModel.toggleMasterScanning(it) }
                     )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Offline Maps & Regions",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+
+            NexusCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "20 km Local Area Maps",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Configure download radius (5-30 km), Wi-Fi only, auto-download, and cached storage.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOfflineMapsClick,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Manage")
+                    }
                 }
             }
 

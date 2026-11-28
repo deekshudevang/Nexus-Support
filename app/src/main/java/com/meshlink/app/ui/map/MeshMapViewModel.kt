@@ -1,18 +1,28 @@
 package com.meshlink.app.ui.map
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
+import com.meshlink.app.domain.map.MapBoundingBox
+import com.meshlink.app.domain.map.MapGridSnapper
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
-import com.meshlink.app.domain.model.DomainRouteEntry
+import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.domain.repository.UserProfileManager
+import com.meshlink.app.map.DownloadState
+import com.meshlink.app.map.MapDataManager
+import com.meshlink.app.map.OfflineMapSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class MeshNode(
@@ -43,8 +53,52 @@ class MeshMapViewModel @Inject constructor(
     private val nearbyRepository: NearbyRepository,
     private val deviceRepository: DeviceRepository,
     private val pendingMessageRepository: PendingMessageRepository,
-    private val userProfileManager: UserProfileManager
+    private val userProfileManager: UserProfileManager,
+    private val mapDataManager: MapDataManager,
+    private val settingsRepository: SettingsRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    private var lastAutoCheckMs: Long = 0L
+
+    val readyRegions: StateFlow<List<OfflineMapRegionEntity>> = mapDataManager.regionsFlow
+        .map { list -> list.filter { it.status == "READY" } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadStates: StateFlow<Map<String, DownloadState>> = mapDataManager.downloadStates
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    fun touchRegionsAccessed(regions: List<OfflineMapRegionEntity>) {
+        if (regions.isEmpty()) return
+        viewModelScope.launch {
+            regions.forEach { mapDataManager.touchRegionAccessed(it.id) }
+        }
+    }
+
+    fun checkAutoDownloadForLocation(lat: Double, lon: Double) {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoCheckMs < 60_000L) return
+        lastAutoCheckMs = now
+        viewModelScope.launch {
+            val ready = mapDataManager.getReadyRegionRecords().map {
+                Triple(
+                    it.id,
+                    MapBoundingBox(it.bboxMinLat, it.bboxMinLon, it.bboxMaxLat, it.bboxMaxLon),
+                    it.dataVersion
+                )
+            }
+            if (MapGridSnapper.shouldAutoDownloadForLocation(lat, lon, ready)) {
+                runCatching {
+                    OfflineMapSyncWorker.enqueueOneTime(
+                        context = context,
+                        manualTrigger = false,
+                        lat = lat,
+                        lon = lon
+                    )
+                }
+            }
+        }
+    }
 
     private val myDeviceId = "ME"
     private val myName = userProfileManager.getDisplayName()

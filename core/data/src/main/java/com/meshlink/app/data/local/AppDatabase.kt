@@ -7,12 +7,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.MessageDao
+import com.meshlink.app.data.local.dao.OfflineMapRegionDao
 import com.meshlink.app.data.local.dao.PendingMessageDao
 import com.meshlink.app.data.local.entity.AssignmentEntity
 import com.meshlink.app.data.local.entity.KnownDeviceEntity
 import com.meshlink.app.data.local.entity.LocationEventEntity
 import com.meshlink.app.data.local.entity.LocationSyncQueueEntity
 import com.meshlink.app.data.local.entity.MessageEntity
+import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
 import com.meshlink.app.data.local.entity.PendingMessageEntity
 import com.meshlink.app.data.local.entity.ProcessedEventEntity
 import com.meshlink.app.data.local.entity.SosPacketEntity
@@ -26,9 +28,10 @@ import com.meshlink.app.data.local.entity.SosPacketEntity
         LocationSyncQueueEntity::class,
         ProcessedEventEntity::class,
         SosPacketEntity::class,
-        AssignmentEntity::class
+        AssignmentEntity::class,
+        OfflineMapRegionEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +43,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun processedEventDao(): com.meshlink.app.data.local.dao.ProcessedEventDao
     abstract fun sosPacketDao(): com.meshlink.app.data.local.dao.SosPacketDao
     abstract fun assignmentDao(): AssignmentDao
+    abstract fun offlineMapRegionDao(): OfflineMapRegionDao
 
     companion object {
         /**
@@ -268,6 +272,42 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE sos_packets ADD COLUMN cloudSynced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v16 → v17: adds offline_map_regions table for 5-30 km per-cell map downloads & LRU eviction
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS offline_map_regions (
+                        id              TEXT    NOT NULL PRIMARY KEY,
+                        cellId          TEXT    NOT NULL,
+                        displayName     TEXT    NOT NULL,
+                        radiusKm        INTEGER NOT NULL,
+                        status          TEXT    NOT NULL,
+                        bboxMinLat      REAL    NOT NULL,
+                        bboxMinLon      REAL    NOT NULL,
+                        bboxMaxLat      REAL    NOT NULL,
+                        bboxMaxLon      REAL    NOT NULL,
+                        fileName        TEXT    NOT NULL,
+                        sizeBytes       INTEGER NOT NULL DEFAULT 0,
+                        downloadedBytes INTEGER NOT NULL DEFAULT 0,
+                        sha256          TEXT,
+                        etag            TEXT,
+                        dataVersion     TEXT    NOT NULL,
+                        createdAt       INTEGER NOT NULL,
+                        updatedAt       INTEGER NOT NULL,
+                        lastAccessedAt  INTEGER NOT NULL,
+                        expiresAt       INTEGER,
+                        errorMessage    TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_offline_map_regions_status ON offline_map_regions (status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_offline_map_regions_lastAccessedAt ON offline_map_regions (lastAccessedAt)")
             }
         }
     }

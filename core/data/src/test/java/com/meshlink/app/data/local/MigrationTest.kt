@@ -7,6 +7,7 @@ import org.robolectric.RobolectricTestRunner
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -412,6 +413,37 @@ class MigrationTest {
         assertEquals("sos15", cursor.getString(0))
         assertEquals("ACKNOWLEDGED", cursor.getString(1))
         assertEquals(0, cursor.getInt(2))
+        cursor.close()
+        db.close()
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate16To17() {
+        helper.createDatabase(TEST_DB, 16).apply {
+            execSQL(
+                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, latitude, longitude, message, timestamp, hopCount, status, cloudSynced) " +
+                "VALUES ('sos16', 'node16', 'Bob', 'FIRE', 4, 12.97, 77.59, 'Smoke', 1700000000, 0, 'SENT', 1)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB,
+            17,
+            true,
+            AppDatabase.MIGRATION_16_17
+        )
+
+        db.execSQL(
+            "INSERT INTO offline_map_regions (id, cellId, displayName, radiusKm, status, bboxMinLat, bboxMinLon, bboxMaxLat, bboxMaxLon, fileName, sizeBytes, downloadedBytes, dataVersion, createdAt, updatedAt, lastAccessedAt) " +
+            "VALUES ('cell_162_969_r20', 'cell_162_969', 'My Area (20 km)', 20, 'READY', 12.76, 77.32, 13.23, 77.88, 'cell_162_969_r20.map', 1024, 1024, 'india-2026-11', 1000, 1000, 1000)"
+        )
+        val cursor = db.query("SELECT id, radiusKm, status FROM offline_map_regions WHERE id = 'cell_162_969_r20'")
+        assertTrue(cursor.moveToFirst())
+        assertEquals("cell_162_969_r20", cursor.getString(0))
+        assertEquals(20, cursor.getInt(1))
+        assertEquals("READY", cursor.getString(2))
         cursor.close()
         db.close()
     }

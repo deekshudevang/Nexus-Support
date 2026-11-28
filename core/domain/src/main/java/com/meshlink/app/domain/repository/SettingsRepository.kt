@@ -14,6 +14,14 @@ interface SettingsRepository {
     val crashReportingOptIn: Flow<Boolean>
     val themeMode: Flow<ThemeMode>
         get() = kotlinx.coroutines.flow.flowOf(ThemeMode.DARK)
+    val autoDownloadOfflineMaps: Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(true)
+    val offlineMapWifiOnly: Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(true)
+    val offlineMapRadiusKm: Flow<Int>
+        get() = kotlinx.coroutines.flow.flowOf(20)
+    val offlineMapCacheMaxMb: Flow<Int>
+        get() = kotlinx.coroutines.flow.flowOf(512)
 
     val backendBaseUrl: Flow<String>
     val gatewayKey: Flow<String>
@@ -27,6 +35,10 @@ interface SettingsRepository {
     suspend fun setBatteryOptimization(enabled: Boolean)
     suspend fun setCrashReportingOptIn(enabled: Boolean)
     suspend fun setThemeMode(mode: ThemeMode) {}
+    suspend fun setAutoDownloadOfflineMaps(enabled: Boolean) {}
+    suspend fun setOfflineMapWifiOnly(wifiOnly: Boolean) {}
+    suspend fun setOfflineMapRadiusKm(radiusKm: Int) {}
+    suspend fun setOfflineMapCacheMaxMb(maxMb: Int) {}
 
     suspend fun setBackendBaseUrl(url: String)
     suspend fun setGatewayKey(key: String)

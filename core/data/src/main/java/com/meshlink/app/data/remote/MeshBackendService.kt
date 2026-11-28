@@ -78,6 +78,25 @@ interface MeshBackendService {
         @Body req: EscalateRequest,
         @Header("Authorization") authHeader: String
     ): AdminActionResponse
+
+    @POST("api/v1/maps/regions")
+    suspend fun requestMapRegion(
+        @Body req: MapRegionRequestDto,
+        @Header("X-Gateway-Key") gatewayKey: String? = null,
+        @Header("X-Device-Id") deviceId: String? = null
+    ): Response<MapRegionResponseDto>
+
+    @GET("api/v1/maps/regions/{region_id}")
+    suspend fun getMapRegionStatus(
+        @Path("region_id") regionId: String,
+        @Header("X-Gateway-Key") gatewayKey: String? = null,
+        @Header("X-Device-Id") deviceId: String? = null
+    ): MapRegionResponseDto
+
+    @GET("api/v1/maps/health")
+    suspend fun getMapsHealth(
+        @Header("X-Gateway-Key") gatewayKey: String? = null
+    ): MapsHealthDto
 }
 
 data class HealthResponseDto(
@@ -245,4 +264,34 @@ data class AdminActionResponse(
     val id: String,
     val status: String,
     val priority: Int? = null
+)
+
+data class MapRegionRequestDto(
+    val cell: String,
+    val radius_km: Int
+)
+
+data class MapRegionResponseDto(
+    val region_id: String,
+    val cell: String,
+    val radius_km: Int,
+    val status: String,
+    val bbox: List<Double> = emptyList(),
+    val size_bytes: Long = 0L,
+    val sha256: String? = null,
+    val data_version: String = "india-v1",
+    val updated_at: Long = 0L,
+    val expires_at: Long? = null,
+    val error_message: String? = null
+)
+
+data class MapsHealthDto(
+    val country: String = "india",
+    val data_version: String = "india-v1",
+    val queued: Int = 0,
+    val building: Int = 0,
+    val ready: Int = 0,
+    val failed: Int = 0,
+    val cache_used_bytes: Long = 0L,
+    val cache_max_bytes: Long = 0L
 )

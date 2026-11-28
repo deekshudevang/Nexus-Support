@@ -100,7 +100,8 @@ fun MeshLinkNavHost(
                 onBackClick = { navController.popBackStack() },
                 onDiagnosticsClick = { navController.navigate(Screen.Diagnostics) },
                 onDebugDashboardClick = { navController.navigate(Screen.DebugDashboard) },
-                onAdminDashboardClick = { navController.navigate(Screen.AdminDashboard) }
+                onAdminDashboardClick = { navController.navigate(Screen.AdminDashboard) },
+                onOfflineMapsClick = { navController.navigate(Screen.MapDownload) }
             )
         }
 

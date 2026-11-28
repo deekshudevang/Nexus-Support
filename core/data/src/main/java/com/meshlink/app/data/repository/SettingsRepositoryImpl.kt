@@ -80,6 +80,10 @@ class SettingsRepositoryImpl(
         val KEY_BATTERY_OPTIMIZATION = booleanPreferencesKey("battery_optimization")
         val KEY_CRASH_REPORTING_OPT_IN = booleanPreferencesKey("crash_reporting_opt_in")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_AUTO_DOWNLOAD_OFFLINE_MAPS = booleanPreferencesKey("auto_download_offline_maps")
+        val KEY_OFFLINE_MAP_WIFI_ONLY = booleanPreferencesKey("offline_map_wifi_only")
+        val KEY_OFFLINE_MAP_RADIUS_KM = intPreferencesKey("offline_map_radius_km")
+        val KEY_OFFLINE_MAP_CACHE_MAX_MB = intPreferencesKey("offline_map_cache_max_mb")
         val KEY_BACKEND_BASE_URL = stringPreferencesKey("backend_base_url")
         val KEY_SYNC_LAST_ATTEMPT_MS = longPreferencesKey("sync_last_attempt_ms")
         val KEY_SYNC_LAST_SUCCESS_MS = longPreferencesKey("sync_last_success_ms")
@@ -115,6 +119,10 @@ class SettingsRepositoryImpl(
     override val batteryOptimization: Flow<Boolean> = safeData.map { it[KEY_BATTERY_OPTIMIZATION] ?: true }
     override val crashReportingOptIn: Flow<Boolean> = safeData.map { it[KEY_CRASH_REPORTING_OPT_IN] ?: false }
     override val themeMode: Flow<ThemeMode> = safeData.map { ThemeMode.fromString(it[KEY_THEME_MODE]) }
+    override val autoDownloadOfflineMaps: Flow<Boolean> = safeData.map { it[KEY_AUTO_DOWNLOAD_OFFLINE_MAPS] ?: true }
+    override val offlineMapWifiOnly: Flow<Boolean> = safeData.map { it[KEY_OFFLINE_MAP_WIFI_ONLY] ?: true }
+    override val offlineMapRadiusKm: Flow<Int> = safeData.map { (it[KEY_OFFLINE_MAP_RADIUS_KM] ?: 20).coerceIn(5, 30) }
+    override val offlineMapCacheMaxMb: Flow<Int> = safeData.map { (it[KEY_OFFLINE_MAP_CACHE_MAX_MB] ?: 512).coerceIn(100, 4096) }
 
     override val backendBaseUrl: Flow<String> = safeData.map { prefs ->
         val raw = prefs[KEY_BACKEND_BASE_URL]?.trim()
@@ -156,6 +164,22 @@ class SettingsRepositoryImpl(
 
     override suspend fun setThemeMode(mode: ThemeMode) {
         dataStore.edit { it[KEY_THEME_MODE] = mode.name }
+    }
+
+    override suspend fun setAutoDownloadOfflineMaps(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_DOWNLOAD_OFFLINE_MAPS] = enabled }
+    }
+
+    override suspend fun setOfflineMapWifiOnly(wifiOnly: Boolean) {
+        dataStore.edit { it[KEY_OFFLINE_MAP_WIFI_ONLY] = wifiOnly }
+    }
+
+    override suspend fun setOfflineMapRadiusKm(radiusKm: Int) {
+        dataStore.edit { it[KEY_OFFLINE_MAP_RADIUS_KM] = radiusKm.coerceIn(5, 30) }
+    }
+
+    override suspend fun setOfflineMapCacheMaxMb(maxMb: Int) {
+        dataStore.edit { it[KEY_OFFLINE_MAP_CACHE_MAX_MB] = maxMb.coerceIn(100, 4096) }
     }
 
     override suspend fun setBackendBaseUrl(url: String) {
