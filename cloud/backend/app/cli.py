@@ -84,6 +84,22 @@ def main():
         choices=["admin", "commander", "dispatcher", "responder", "viewer", "super_admin", "incident_commander", "observer"],
     )
 
+    maps_parser = subparsers.add_parser("maps", help="Offline map region cache and extract maintenance")
+    maps_sub = maps_parser.add_subparsers(dest="maps_command", required=True)
+
+    prewarm_parser = maps_sub.add_parser("prewarm", help="Pre-generate and cache a 20 km map cell")
+    prewarm_parser.add_argument("--city", choices=["bengaluru", "mumbai", "delhi", "chennai", "hyderabad", "kolkata", "pune", "all"], required=False)
+    prewarm_parser.add_argument("--lat", type=float, required=False)
+    prewarm_parser.add_argument("--lon", type=float, required=False)
+    prewarm_parser.add_argument("--radius", type=int, default=20)
+    prewarm_parser.add_argument("--build-now", action="store_true", help="Synchronously execute queued builds instead of enqueue-only")
+
+    refresh_parser = maps_sub.add_parser("refresh-extract", help="Download or refresh Geofabrik India PBF extract (monthly)")
+    refresh_parser.add_argument("--force", action="store_true")
+
+    maps_sub.add_parser("evict", help="Run LRU cache eviction to enforce MAPS_CACHE_MAX_BYTES")
+    maps_sub.add_parser("work-once", help="Process next queued map build job")
+
     args = parser.parse_args()
 
     if args.command == "create-admin":
@@ -94,6 +110,38 @@ def main():
         if not password:
             password = getpass.getpass("Enter admin password: ")
         create_admin(username, password, args.email, args.role)
+    elif args.command == "maps":
+        from app.services import map_region_service
+        if args.maps_command == "refresh-extract":
+            res = map_region_service.refresh_india_extract(force=args.force)
+            logger.info("Extract refresh result: %s", res)
+        elif args.maps_command == "evict":
+            with SessionLocal() as db:
+                evicted = map_region_service.evict_lru_cache_if_needed(db)
+                logger.info("LRU eviction removed %d region(s): %s", len(evicted), evicted)
+        elif args.maps_command == "work-once":
+            with SessionLocal() as db:
+                done = map_region_service.process_next_map_job(db)
+                logger.info("Processed map job: %s", done)
+        elif args.maps_command == "prewarm":
+            targets = []
+            if args.city == "all":
+                targets.extend(map_region_service.INDIA_PRESET_CITIES.items())
+            elif args.city:
+                targets.append((args.city, map_region_service.INDIA_PRESET_CITIES[args.city]))
+            elif args.lat is not None and args.lon is not None:
+                targets.append(("custom", (args.lat, args.lon)))
+            else:
+                logger.error("Provide --city or both --lat and --lon")
+                sys.exit(1)
+
+            with SessionLocal() as db:
+                for label, (lat, lon) in targets:
+                    cell = map_region_service.snap_to_cell(lat, lon)
+                    region, created = map_region_service.enqueue_or_get_region(db, cell, args.radius, f"cli-prewarm-{label}")
+                    logger.info("Prewarm [%s] region=%s status=%s created=%s", label, region.id, region.status, created)
+                    if args.build_now and region.status == "queued":
+                        map_region_service.process_next_map_job(db)
 
 if __name__ == "__main__":
     main()

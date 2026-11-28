@@ -69,6 +69,11 @@ services:
       REVOKED_CREDENTIALS: ${REVOKED_CREDENTIALS:-}
       RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-120}
       RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
+      MAPS_DATA_DIR: /app/maps_data
+      MAPS_COUNTRY: ${MAPS_COUNTRY:-india}
+      MAPS_GENERATOR_URL: http://map-generator:8090
+    volumes:
+      - maps_prod_data:/app/maps_data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health/ready"]
       interval: 15s
@@ -79,6 +84,33 @@ services:
         limits:
           cpus: "1.0"
           memory: 768M
+    networks:
+      - internal
+
+  map-generator:
+    build:
+      context: ./cloud/map-generator
+      dockerfile: Dockerfile
+    container_name: rescuemesh-prod-map-generator
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAPS_DATA_DIR: /app/maps_data
+      MAPS_COUNTRY: ${MAPS_COUNTRY:-india}
+      MAPS_CACHE_MAX_BYTES: ${MAPS_CACHE_MAX_BYTES:-5368709120}
+      JAVACMD_OPTIONS: "-Xmx2048m"
+    volumes:
+      - maps_prod_data:/app/maps_data
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2560M
     networks:
       - internal
 
@@ -146,5 +178,6 @@ networks:
 volumes:
   postgres_prod_data:
   redis_prod_data:
+  maps_prod_data:
   caddy_data:
   caddy_config:

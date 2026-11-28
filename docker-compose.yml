@@ -52,11 +52,37 @@ services:
       REVOKED_CREDENTIALS: ${REVOKED_CREDENTIALS:-}
       RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-120}
       RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
+      MAPS_DATA_DIR: /app/maps_data
+      MAPS_COUNTRY: ${MAPS_COUNTRY:-india}
+      MAPS_GENERATOR_URL: http://map-generator:8090
+    volumes:
+      - maps_data:/app/maps_data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
       timeout: 5s
       retries: 3
+
+  map-generator:
+    build:
+      context: ./cloud/map-generator
+      dockerfile: Dockerfile
+    container_name: rescuemesh-map-generator
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAPS_DATA_DIR: /app/maps_data
+      MAPS_COUNTRY: ${MAPS_COUNTRY:-india}
+      JAVACMD_OPTIONS: "-Xmx2048m"
+    volumes:
+      - maps_data:/app/maps_data
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2560M
 
   frontend:
     build:
@@ -76,3 +102,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  maps_data:

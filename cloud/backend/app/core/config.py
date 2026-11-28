@@ -72,6 +72,21 @@ JWT_SECRET = os.getenv("JWT_SECRET", _DEV_DEFAULT_JWT_SECRET if IS_DEV else "").
 RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10000" if ENVIRONMENT != "production" else "120"))
 RATE_LIMIT_WINDOW_SEC = int(os.getenv("RATE_LIMIT_WINDOW_SEC", "60"))
 
+# ── Offline Map Extract & Per-Cell Generator Configuration ────────────────────
+MAPS_DATA_DIR = os.getenv("MAPS_DATA_DIR", "/app/maps_data")
+MAPS_CACHE_DIR = os.getenv("MAPS_CACHE_DIR", os.path.join(MAPS_DATA_DIR, "cache"))
+MAPS_EXTRACT_DIR = os.getenv("MAPS_EXTRACT_DIR", os.path.join(MAPS_DATA_DIR, "extracts"))
+MAPS_COUNTRY = os.getenv("MAPS_COUNTRY", "india").strip().lower()
+MAPS_PBF_SOURCE_URL = os.getenv(
+    "MAPS_PBF_SOURCE_URL",
+    "https://download.geofabrik.de/asia/india-latest.osm.pbf",
+).strip()
+MAPS_CACHE_MAX_BYTES = int(os.getenv("MAPS_CACHE_MAX_BYTES", str(5 * 1024 * 1024 * 1024)))
+MAPS_DEVICE_DAILY_QUOTA = int(os.getenv("MAPS_DEVICE_DAILY_QUOTA", "20"))
+MAPS_GENERATOR_URL = os.getenv("MAPS_GENERATOR_URL", "").strip()
+MAPS_BUILD_TIMEOUT_SEC = int(os.getenv("MAPS_BUILD_TIMEOUT_SEC", "600"))
+MAPS_TTL_SEC = int(os.getenv("MAPS_TTL_SEC", str(30 * 24 * 3600)))
+
 
 def validate_production_configuration(
     environment: str,

@@ -14,6 +14,7 @@ from app.models.stream_event import StreamEventModel
 from app.models.idempotency_key import IdempotencyKeyModel
 from app.models.device import DeviceModel
 from app.models.location_event import LocationEventModel
+from app.models.map_region import MapRegionModel, MapDeviceQuotaModel
 
 __all__ = [
     "SosPacketModel",
@@ -32,4 +33,6 @@ __all__ = [
     "IdempotencyKeyModel",
     "DeviceModel",
     "LocationEventModel",
+    "MapRegionModel",
+    "MapDeviceQuotaModel",
 ]

@@ -68,6 +68,7 @@ from app.api.v1.incidents import router as incidents_v1_router
 from app.api.v1.dispatch import router as dispatch_v1_router
 from app.api.v1.events import router as events_v1_router
 from app.api.v1.admin import router as admin_v1_router
+from app.api.v1.maps import router as maps_v1_router
 
 app.include_router(auth_v1_router, prefix="/api/v1")
 app.include_router(devices_v1_router, prefix="/api/v1")
@@ -75,6 +76,7 @@ app.include_router(incidents_v1_router, prefix="/api/v1")
 app.include_router(dispatch_v1_router, prefix="/api/v1")
 app.include_router(events_v1_router, prefix="/api/v1")
 app.include_router(admin_v1_router, prefix="/api/v1")
+app.include_router(maps_v1_router, prefix="/api/v1")
 
 # ── Rate Limiter ─────────────────────────────────────────────────────────────
 _ip_request_history: Dict[str, List[float]] = {}
@@ -117,6 +119,7 @@ from app.models.outbox_event import OutboxEventModel
 from app.models.assignment import AssignmentModel
 from app.models.responder import ResponderModel
 from app.models.location_event import LocationEventModel
+from app.models.map_region import MapRegionModel, MapDeviceQuotaModel
 
 def _ensure_additive_columns_sqlite(target_engine):
     """Idempotently add backward-compatible columns on existing SQLite dev/test databases."""
