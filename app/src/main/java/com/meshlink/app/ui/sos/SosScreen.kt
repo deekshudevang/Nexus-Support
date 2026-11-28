@@ -460,12 +460,25 @@ private fun ReceivedSosCard(alert: SosPacketData) {
     } else {
         "No location"
     }
+    val safeMessage = remember(alert.message, alert.uuid) {
+        if (alert.message.isBlank()) ""
+        else com.meshlink.app.domain.message.MessageContentMapper.mapPreview(
+            rawText = alert.message,
+            isSos = true,
+            id = alert.uuid
+        )
+    }
+    val severityTag = when {
+        alert.severity >= 8 -> "CRITICAL"
+        alert.severity >= 5 -> "URGENT"
+        else -> "ALERT"
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -476,14 +489,25 @@ private fun ReceivedSosCard(alert: SosPacketData) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "${alert.emergencyType.name} • $severityTag (${alert.severity})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 Text(
-                    text = "${alert.emergencyType.name} • Severity ${alert.severity}/5",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Hops: ${alert.hopCount}",
+                    text = if (alert.hopCount == 0) "Direct" else "Relayed (${alert.hopCount} hops)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -493,9 +517,9 @@ private fun ReceivedSosCard(alert: SosPacketData) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (alert.message.isNotBlank()) {
+            if (safeMessage.isNotBlank()) {
                 Text(
-                    text = alert.message,
+                    text = safeMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )

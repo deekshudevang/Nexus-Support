@@ -63,8 +63,9 @@ class HomeViewModel @Inject constructor(
                     ?: deviceNameMap[peerId]
                     ?: peerId.take(8)
                 val isOnline = connectionStates[peerId] == ConnectionState.CONNECTED || connectionStates[peerId] == ConnectionState.AUTHENTICATED
-                val rawContent = String(msg.ciphertext, Charsets.UTF_8)
-                val displayContent = if (msg.isSos) formatSosPreview(rawContent) else rawContent
+                val displayContent = com.meshlink.app.domain.message.MessageContentMapper
+                    .map(msg, localDeviceId)
+                    .previewText()
                 Conversation(
                     deviceId      = peerId,
                     deviceName    = peerName,

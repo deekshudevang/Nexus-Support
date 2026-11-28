@@ -355,4 +355,41 @@ class HomeViewModelTest {
         
         collectJob.cancel()
     }
+
+    @Test
+    fun `conversations format non-SOS JSON payloads and malformed JSON without leaking raw braces`() = runTest {
+        val now = System.currentTimeMillis()
+        val statusMsg = Message(
+            id = "m-status",
+            senderId = "peer-1",
+            receiverId = localDeviceId,
+            ciphertext = """{"deviceId":"peer-1","role":"MEDIC","batteryLevel":72,"status":"ACTIVE"}""".toByteArray(),
+            timestamp = now,
+            delivered = true,
+            isSos = false
+        )
+        val brokenMsg = Message(
+            id = "m-broken",
+            senderId = "peer-2",
+            receiverId = localDeviceId,
+            ciphertext = """{"type":"SOS","corrupt":""".toByteArray(),
+            timestamp = now - 1000L,
+            delivered = true,
+            isSos = false
+        )
+        every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(statusMsg, brokenMsg))
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
+
+        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+
+        viewModel.conversations.test {
+            assertTrue(awaitItem().isEmpty())
+            val list = awaitItem()
+            assertEquals(2, list.size)
+            assertTrue(list.all { !it.lastMessage.contains("{") })
+            assertTrue(list.any { it.lastMessage.contains("MEDIC") })
+            assertTrue(list.any { it.lastMessage.contains("Unsupported", ignoreCase = true) })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

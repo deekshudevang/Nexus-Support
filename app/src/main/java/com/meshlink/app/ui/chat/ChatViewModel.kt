@@ -3,6 +3,10 @@ package com.meshlink.app.ui.chat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.domain.message.ChatListItem
+import com.meshlink.app.domain.message.ChatTimelineBuilder
+import com.meshlink.app.domain.message.MessageContentMapper
+import com.meshlink.app.domain.message.MessageUiModel
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.MeshPacket
@@ -12,11 +16,14 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.mesh.battery.BatteryMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -87,6 +94,52 @@ class ChatViewModel @Inject constructor(
             messageRepository.getMessagesByConversation(peerId)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val lastReadTimestampMs = MutableStateFlow<Long?>(null)
+
+    /**
+     * Typed, deduplicated, deterministically ordered chat timeline with Date headers and Unread divider.
+     * Mapping runs off the main thread on [Dispatchers.Default].
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val timelineItems: StateFlow<List<ChatListItem>> = combine(messages, lastReadTimestampMs) { raw, lastRead ->
+        ChatTimelineBuilder.build(
+            messages = raw,
+            localDeviceId = localDeviceId,
+            lastReadTimestampMs = lastRead
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun markConversationRead() {
+        val newest = messages.value.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis()
+        lastReadTimestampMs.value = newest
+    }
+
+    fun retryMessage(messageId: String) {
+        val original = messages.value.firstOrNull { it.id == messageId } ?: return
+        val uiModel = MessageContentMapper.map(original, localDeviceId)
+        val contentToSend = when (uiModel) {
+            is MessageUiModel.Chat -> uiModel.text
+            else -> runCatching { String(original.ciphertext, Charsets.UTF_8) }.getOrDefault("")
+        }.trim()
+        if (contentToSend.isBlank()) return
+
+        val finalDestDeviceId = peerDeviceId.value
+        val now = System.currentTimeMillis()
+        val packet = MeshPacket(
+            senderId = localDeviceId,
+            receiverId = finalDestDeviceId,
+            content = contentToSend,
+            timestamp = now,
+            originId = localDeviceId,
+            finalDestId = finalDestDeviceId
+        )
+        viewModelScope.launch {
+            nearbyRepository.routeToDevice(finalDestDeviceId, packet)
+        }
+    }
 
     /**
      * Short Authentication String (SAS) for the pairing ceremony.

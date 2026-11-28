@@ -21,10 +21,10 @@ interface MessageDao {
     @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE id = :id)")
     suspend fun existsById(id: String): Boolean
 
-    @Query("SELECT * FROM messages ORDER BY timestamp ASC")
+    @Query("SELECT * FROM messages ORDER BY timestamp ASC, id ASC")
     suspend fun getAllMessages(): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE senderId = :peerId OR receiverId = :peerId ORDER BY timestamp ASC")
+    @Query("SELECT * FROM messages WHERE senderId = :peerId OR receiverId = :peerId ORDER BY timestamp ASC, id ASC")
     fun getByConversation(peerId: String): Flow<List<MessageEntity>>
 
 

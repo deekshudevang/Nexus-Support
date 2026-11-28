@@ -173,4 +173,48 @@ class ChatViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `timelineItems parses raw SOS JSON into typed Sos item and sorts deterministically`() = runTest {
+        val rawSosJson = """{"type":"SOS","uuid":"s-1","senderId":"$peerDeviceId","emergencyType":"MEDICAL","severity":5,"message":"Need trauma kit","latitude":28.6,"longitude":77.2}"""
+        val msg2 = Message(
+            id = "m-2",
+            senderId = peerDeviceId,
+            receiverId = localDeviceId,
+            ciphertext = rawSosJson.toByteArray(),
+            timestamp = 2000L,
+            delivered = true,
+            isSos = true
+        )
+        val msg1 = Message(
+            id = "m-1",
+            senderId = localDeviceId,
+            receiverId = peerDeviceId,
+            ciphertext = "Holding position".toByteArray(),
+            timestamp = 1000L,
+            delivered = true,
+            status = 2
+        )
+        every { messageRepo.getMessagesByConversation(peerDeviceId) } returns flowOf(listOf(msg2, msg1))
+        connStatesFlow.value = mapOf(peerEndpoint to ConnectionState.CONNECTED)
+
+        viewModel.timelineItems.test {
+            testDispatcher.scheduler.advanceUntilIdle()
+            val latest = expectMostRecentItem()
+            val rows = latest.filterIsInstance<com.meshlink.app.domain.message.ChatListItem.MessageRow>()
+            if (rows.isEmpty()) {
+                val next = awaitItem().filterIsInstance<com.meshlink.app.domain.message.ChatListItem.MessageRow>()
+                assertEquals(2, next.size)
+                assertEquals("m-1", next[0].uiModel.id)
+                assertTrue(next[1].uiModel is com.meshlink.app.domain.message.MessageUiModel.Sos)
+                assertTrue(!next[1].uiModel.previewText().contains("{"))
+            } else {
+                assertEquals(2, rows.size)
+                assertEquals("m-1", rows[0].uiModel.id)
+                assertTrue(rows[1].uiModel is com.meshlink.app.domain.message.MessageUiModel.Sos)
+                assertTrue(!rows[1].uiModel.previewText().contains("{"))
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

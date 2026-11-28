@@ -155,6 +155,8 @@ dependencies {
     testImplementation(libs.retrofit)
     testImplementation(libs.retrofit.converter.gson)
     testImplementation(libs.navigation.testing)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
 
     // Testing — instrumented / Compose UI tests
     androidTestImplementation(libs.androidx.junit)

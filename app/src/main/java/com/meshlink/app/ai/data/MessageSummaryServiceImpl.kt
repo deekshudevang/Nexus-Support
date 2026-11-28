@@ -60,7 +60,9 @@ Keep the summary concise, objective, and actionable.
             val timeStr = formattedDate.format(Date(msg.timestamp))
             val sender = msg.senderName.ifBlank { msg.senderId.take(8) }
             val sosTag = if (msg.isSos) "[SOS EMERGENCY] " else ""
-            val content = runCatching { String(msg.ciphertext, Charsets.UTF_8) }.getOrDefault("<decryption error>")
+            val content = runCatching {
+                com.meshlink.app.domain.message.MessageContentMapper.map(msg, "").previewText()
+            }.getOrDefault("<decryption error>")
             "[$timeStr] $sosTag$sender: $content"
         }
 

@@ -172,7 +172,8 @@ fun MeshLinkNavHost(
             val viewModel: ChatViewModel = hiltViewModel()
             ChatScreen(
                 viewModel = viewModel,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = { navController.popBackStack() },
+                onOpenMapClick = { _, _, _ -> navController.navigate(Screen.Map) }
             )
         }
     }

@@ -37,9 +37,10 @@ import com.meshlink.app.ui.components.bounceClick
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onOpenMapClick: (Double, Double, String) -> Unit = { _, _, _ -> }
 ) {
-    val messages by viewModel.messages.collectAsState()
+    val timelineItems by viewModel.timelineItems.collectAsState()
     val connState by viewModel.connectionState.collectAsState()
     val inputText by viewModel.inputText.collectAsState()
     val sasCode by viewModel.sasCode.collectAsState()
@@ -50,10 +51,19 @@ fun ChatScreen(
 
     val battery by viewModel.battery.collectAsState()
 
-    // Scroll to bottom on new message
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    val isNearBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total == 0) return@derivedStateOf true
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible >= total - 3
+        }
+    }
+
+    // Smart auto-scroll: follow newest messages only when already near bottom or initial load
+    LaunchedEffect(timelineItems.size) {
+        if (timelineItems.isNotEmpty() && isNearBottom) {
+            listState.animateScrollToItem(timelineItems.size - 1)
         }
     }
     
@@ -171,7 +181,7 @@ fun ChatScreen(
         }
 
         // Messages List
-        if (messages.isEmpty()) {
+        if (timelineItems.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -218,14 +228,12 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
-                items(messages, key = { it.id }) { msg ->
-                    val isMe = msg.senderId == viewModel.localDeviceId
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 }
-                    ) {
-                        MessageBubble(message = msg, isMe = isMe)
-                    }
+                items(timelineItems, key = { it.stableKey }) { item ->
+                    ChatTimelineItemRow(
+                        item = item,
+                        onRetryClick = viewModel::retryMessage,
+                        onOpenMapClick = onOpenMapClick
+                    )
                 }
             }
         }
@@ -325,12 +333,11 @@ fun MessageBubble(message: Message, isMe: Boolean) {
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = String(message.ciphertext, Charsets.UTF_8),
-                color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-                lineHeight = 22.sp
-            )
+            com.meshlink.app.domain.message.MessageContentMapper
+                .map(message, "")
+                .let { model ->
+                    TypedMessageRenderer(model = model)
+                }
         }
         Spacer(modifier = Modifier.height(4.dp))
         

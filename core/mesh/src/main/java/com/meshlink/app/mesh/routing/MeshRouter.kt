@@ -938,7 +938,11 @@ class MeshRouter(
                 }
             }
             val sender = packet.senderName.ifEmpty { "Unknown Peer" }
-            val text = String(plaintext, Charsets.UTF_8)
+            val text = com.meshlink.app.domain.message.MessageContentMapper.mapPreview(
+                rawText = String(plaintext, Charsets.UTF_8),
+                isSos = true,
+                id = packet.messageId
+            )
             try {
                 val notification = android.app.Notification.Builder(context, "sos_channel")
                     .setSmallIcon(android.R.drawable.ic_dialog_alert)
