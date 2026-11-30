@@ -11,6 +11,7 @@ import {
   Layers,
   X,
 } from 'lucide-react';
+import { formatPayload } from '../utils/payloadFormatter';
 
 function MapAutoFocus({ targetLatLon }) {
   const map = useMap();
@@ -123,7 +124,7 @@ export default function TacticalMap({
   onDispatchClick,
   localTileUrl = null,
 }) {
-  const [mapCenter, setMapCenter] = useState([37.7749, -122.4194]);
+  const [mapCenter, setMapCenter] = useState([20.5937, 78.9629]);
   const [flyTarget, setFlyTarget] = useState(null);
   const [tileMode, setTileMode] = useState('RF_MESH');
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -309,7 +310,7 @@ export default function TacticalMap({
                 <span>{u.emergencyType} (SEV {u.severity})</span>
                 <span>{u.senderName || u.senderId}</span>
               </div>
-              <p className="text-[var(--text-main)] truncate">{u.message}</p>
+              <p className="text-[var(--text-main)] truncate">{formatPayload(u.message || u, 'SOS').summary}</p>
             </button>
           ))}
         </div>
@@ -367,7 +368,7 @@ export default function TacticalMap({
                 <div className="font-bold text-red-500 border-b border-[var(--border-tactical)] pb-1">
                   {inc.emergencyType} (SEV {inc.severity})
                 </div>
-                <p className="text-[11px] leading-snug">{inc.message}</p>
+                <p className="text-[11px] leading-snug">{formatPayload(inc.message || inc, 'SOS').summary}</p>
                 {onDispatchClick && (
                   <button
                     type="button"
@@ -407,7 +408,7 @@ export default function TacticalMap({
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-          <p className="text-xs text-[var(--text-main)]">{selectedIncident.message}</p>
+          <p className="text-xs text-[var(--text-main)]">{formatPayload(selectedIncident.message || selectedIncident, 'SOS').summary}</p>
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-1">
               <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />

@@ -28,6 +28,7 @@ android {
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("MESHLINK_KEYSTORE_PATH")
+                ?: System.getenv("MESHLINK_KEYSTORE_FILE")
                 ?: (project.findProperty("meshlink.keystore.path") as? String)
             val storePass = System.getenv("MESHLINK_KEYSTORE_PASSWORD")
                 ?: (project.findProperty("meshlink.keystore.password") as? String)

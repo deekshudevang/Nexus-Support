@@ -73,6 +73,9 @@ fun AdminDashboardScreen(
     var usernameInput by remember { mutableStateOf("operator") }
     var secretInput by remember { mutableStateOf("") }
     var assignTargetIncidentId by remember { mutableStateOf<String?>(null) }
+    var reassignMode by remember { mutableStateOf(false) }
+    var closeTargetIncidentId by remember { mutableStateOf<String?>(null) }
+    var closeNotesInput by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -288,9 +291,17 @@ fun AdminDashboardScreen(
                         isChainExpanded = uiState.selectedChainIncidentId == inc.uuid,
                         chain = uiState.statusChains[inc.uuid],
                         canCloudDispatch = uiState.isAuthenticated && uiState.responders.isNotEmpty(),
+                        canCloudClose = uiState.isAuthenticated && inc.status !in setOf("CLOSED", "RESOLVED", "CANCELLED"),
                         onToggleChain = { viewModel.toggleStatusChain(inc.uuid) },
-                        onOpenAssignDialog = { assignTargetIncidentId = inc.uuid },
-                        onEscalate = { viewModel.escalateIncident(inc.uuid) }
+                        onOpenAssignDialog = {
+                            reassignMode = inc.status in setOf("DISPATCHED", "ON_SCENE", "EN_ROUTE", "ACKNOWLEDGED")
+                            assignTargetIncidentId = inc.uuid
+                        },
+                        onEscalate = { viewModel.escalateIncident(inc.uuid) },
+                        onOpenCloseDialog = {
+                            closeNotesInput = ""
+                            closeTargetIncidentId = inc.uuid
+                        }
                     )
                 }
             }
@@ -301,11 +312,57 @@ fun AdminDashboardScreen(
     if (targetIncident != null) {
         ResponderPickerDialog(
             incidentId = targetIncident,
+            isReassign = reassignMode,
             responders = uiState.responders,
             onDismiss = { assignTargetIncidentId = null },
             onSelectResponder = { respId ->
                 assignTargetIncidentId = null
-                viewModel.assignResponder(targetIncident, respId)
+                if (reassignMode) {
+                    viewModel.reassignResponder(targetIncident, respId)
+                } else {
+                    viewModel.assignResponder(targetIncident, respId)
+                }
+            }
+        )
+    }
+
+    val closeTarget = closeTargetIncidentId
+    if (closeTarget != null) {
+        AlertDialog(
+            onDismissRequest = { closeTargetIncidentId = null },
+            title = { Text("Close Incident (${closeTarget.take(8)})", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter commander resolution notes before closing.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = closeNotesInput,
+                        onValueChange = { closeNotesInput = it },
+                        label = { Text("Resolution notes") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val notes = closeNotesInput
+                        closeTargetIncidentId = null
+                        viewModel.closeIncident(closeTarget, notes)
+                    },
+                    enabled = closeNotesInput.trim().length >= 2,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("CLOSE INCIDENT")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { closeTargetIncidentId = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("CANCEL")
+                }
             }
         )
     }
@@ -317,9 +374,11 @@ private fun AdminIncidentCard(
     isChainExpanded: Boolean,
     chain: IncidentStatusChainDto?,
     canCloudDispatch: Boolean,
+    canCloudClose: Boolean,
     onToggleChain: () -> Unit,
     onOpenAssignDialog: () -> Unit,
-    onEscalate: () -> Unit
+    onEscalate: () -> Unit,
+    onOpenCloseDialog: () -> Unit
 ) {
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val normalizedMs = if (incident.timestamp < 1_000_000_000_000L) incident.timestamp * 1000 else incident.timestamp
@@ -381,7 +440,7 @@ private fun AdminIncidentCard(
                         onClick = onOpenAssignDialog,
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("ASSIGN")
+                        Text(if (incident.status in setOf("DISPATCHED", "ON_SCENE", "EN_ROUTE", "ACKNOWLEDGED")) "REASSIGN" else "ASSIGN")
                     }
                     Button(
                         onClick = onEscalate,
@@ -390,6 +449,15 @@ private fun AdminIncidentCard(
                     ) {
                         Text("ESCALATE")
                     }
+                }
+            }
+
+            if (canCloudClose) {
+                OutlinedButton(
+                    onClick = onOpenCloseDialog,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("CLOSE WITH NOTES")
                 }
             }
 
@@ -433,13 +501,19 @@ private fun AdminIncidentCard(
 @Composable
 private fun ResponderPickerDialog(
     incidentId: String,
+    isReassign: Boolean,
     responders: List<ResponderDto>,
     onDismiss: () -> Unit,
     onSelectResponder: (String) -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Assign Responder (${incidentId.take(8)})", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                text = if (isReassign) "Reassign Responder (${incidentId.take(8)})" else "Assign Responder (${incidentId.take(8)})",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 responders.forEach { r ->

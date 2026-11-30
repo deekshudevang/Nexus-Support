@@ -91,12 +91,16 @@ async def rate_limit_middleware(request: Request, call_next):
     client_ip = request.client.host if request.client else "unknown"
     now = time.time()
 
-    # Clean old entries
-    history = _ip_request_history.setdefault(client_ip, [])
+    # Clean old entries and prune inactive IP buckets to prevent unbounded growth
     cutoff = now - RATE_LIMIT_WINDOW_SEC
-    _ip_request_history[client_ip] = [t for t in history if t > cutoff]
+    recent = [t for t in _ip_request_history.get(client_ip, []) if t > cutoff]
+    if len(_ip_request_history) > 2048:
+        stale_ips = [ip for ip, ts in _ip_request_history.items() if not ts or ts[-1] <= cutoff]
+        for stale_ip in stale_ips:
+            _ip_request_history.pop(stale_ip, None)
 
-    if len(_ip_request_history[client_ip]) >= RATE_LIMIT_REQUESTS:
+    if len(recent) >= RATE_LIMIT_REQUESTS:
+        _ip_request_history[client_ip] = recent
         logger.warning("Rate limit exceeded for client %s", client_ip)
         return Response(
             content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
@@ -104,7 +108,8 @@ async def rate_limit_middleware(request: Request, call_next):
             media_type="application/json"
         )
 
-    _ip_request_history[client_ip].append(now)
+    recent.append(now)
+    _ip_request_history[client_ip] = recent
     response = await call_next(request)
     return response
 
@@ -167,23 +172,24 @@ def init_db(db_path: Optional[str] = None):
     target_engine = _get_target_engine(db_path)
     Base.metadata.create_all(bind=target_engine)
     _ensure_additive_columns_sqlite(target_engine)
-    from sqlalchemy.orm import sessionmaker
-    Session = sessionmaker(bind=target_engine)
-    with Session() as s:
-        if s.query(UserModel).count() == 0:
-            seed_hash = hash_password("op_token_valid_1")
-            s.add(UserModel(
-                username="admin",
-                email="admin@rescuemesh.org",
-                password_hash=seed_hash,
-                role="operator",
-                status="active",
-                is_active=True,
-                token_version=1,
-                created_at=int(time.time()),
-                organization_id="org-default",
-            ))
-            s.commit()
+    if IS_DEV:
+        from sqlalchemy.orm import sessionmaker
+        Session = sessionmaker(bind=target_engine)
+        with Session() as s:
+            if s.query(UserModel).count() == 0:
+                seed_hash = hash_password("op_token_valid_1")
+                s.add(UserModel(
+                    username="admin",
+                    email="admin@rescuemesh.org",
+                    password_hash=seed_hash,
+                    role="operator",
+                    status="active",
+                    is_active=True,
+                    token_version=1,
+                    created_at=int(time.time()),
+                    organization_id="org-default",
+                ))
+                s.commit()
 
 init_db()
 
@@ -771,20 +777,23 @@ async def sync_sos(
                     logger.info("DEMO FLOW: Downlink delivered to device %s: %s active assignment(s)", dev_id, len(downlink_list))
 
             db.commit()
-            process_outbox_batch(db)
         except Exception as e:
             db.rollback()
             record_system_error("sync_sos", str(e))
             logger.error("Failed to sync SOS packets: %s", str(e))
             raise HTTPException(status_code=500, detail="Database insertion error")
 
-    # Broadcast to authenticated WebSocket dashboard clients in real-time
+    # Broadcast immediate SOS alert payloads before scheduling outbox domain events
+    # so WebSocket /ws/alerts subscribers always receive "sos_alert" ahead of generic "event" notices.
     ws_subscribers = len(alert_manager.active_connections)
     for ep in enriched_packets:
         await alert_manager.broadcast_sos(ep)
         # Resilient fallback: If no active WebSocket connections or high-priority, trigger push fallback
         if ws_subscribers == 0 or (ep.get("severity") and ep["severity"] >= 4):
             await push_fallback_service.dispatch_push_fallback(ep)
+
+    with get_db() as outbox_db:
+        process_outbox_batch(outbox_db)
 
     return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list}
 

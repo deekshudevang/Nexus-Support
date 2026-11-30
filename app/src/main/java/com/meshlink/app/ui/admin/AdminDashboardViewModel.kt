@@ -5,13 +5,16 @@ import androidx.lifecycle.viewModelScope
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.remote.AdminHealthDto
 import com.meshlink.app.data.remote.AdminLoginRequest
+import com.meshlink.app.data.remote.CloseIncidentRequest
 import com.meshlink.app.data.remote.DispatchAssignmentRequest
 import com.meshlink.app.data.remote.EscalateRequest
 import com.meshlink.app.data.remote.IncidentStatusChainDto
 import com.meshlink.app.data.remote.MeshBackendService
+import com.meshlink.app.data.remote.ReassignRequest
 import com.meshlink.app.data.remote.ResponderDto
 import com.meshlink.app.data.remote.SosSyncPacketDto
 import com.meshlink.app.data.remote.StatusChainStepDto
+import com.meshlink.app.domain.message.MessageContentMapper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import javax.inject.Inject
 
 data class AdminIncidentItem(
@@ -79,7 +83,7 @@ class AdminDashboardViewModel @Inject constructor(
                 emergencyType = dto.emergencyType,
                 severity = dto.severity,
                 senderName = dto.senderName.ifBlank { dto.senderId },
-                message = dto.message,
+                message = MessageContentMapper.mapPreview(dto.message, isSos = true, id = dto.uuid),
                 status = dto.status,
                 timestamp = dto.timestamp,
                 hopCount = dto.hopCount,
@@ -97,7 +101,7 @@ class AdminDashboardViewModel @Inject constructor(
                     emergencyType = entity.emergencyType,
                     severity = entity.severity,
                     senderName = entity.senderName.ifBlank { entity.senderId },
-                    message = entity.message,
+                    message = MessageContentMapper.mapPreview(entity.message, isSos = true, id = entity.uuid),
                     status = entity.status,
                     timestamp = entity.timestamp,
                     hopCount = entity.hopCount,
@@ -173,6 +177,7 @@ class AdminDashboardViewModel @Inject constructor(
                     )
                 }
             } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -268,11 +273,76 @@ class AdminDashboardViewModel @Inject constructor(
                 }
                 refreshCloudData()
             } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = "Escalation failed: ${e.message}")
                 }
             }
         }
+    }
+
+    fun reassignResponder(incidentId: String, responderId: String, reason: String = "Reassigned from Android Command Console") {
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                backendService.reassignIncident(
+                    incidentId = incidentId,
+                    req = ReassignRequest(responder_id = responderId, reason = reason),
+                    authHeader = header
+                )
+                _uiState.update { it.copy(actionBanner = "Responder reassigned for ${incidentId.take(8)}") }
+                refreshCloudData()
+            } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
+                _uiState.update {
+                    it.copy(isLoading = false, errorMessage = "Reassign failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun closeIncident(incidentId: String, notes: String, targetStatus: String = "CLOSED") {
+        val cleanNotes = notes.trim()
+        if (cleanNotes.length < 2) {
+            _uiState.update { it.copy(errorMessage = "Resolution notes (at least 2 characters) are required to close an incident.") }
+            return
+        }
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                val resp = backendService.closeIncident(
+                    incidentId = incidentId,
+                    req = CloseIncidentRequest(notes = cleanNotes, target_status = targetStatus),
+                    authHeader = header
+                )
+                _uiState.update { it.copy(actionBanner = "Incident ${incidentId.take(8)} marked ${resp.status}") }
+                refreshCloudData()
+            } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
+                _uiState.update {
+                    it.copy(isLoading = false, errorMessage = "Close failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun handleAuthFailureIfExpired(e: Exception): Boolean {
+        if (e is HttpException && (e.code() == 401 || e.code() == 403)) {
+            authHeader = null
+            _cloudIncidents.value = emptyList()
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isAuthenticated = false,
+                    operatorRole = null,
+                    errorMessage = "Session expired or unauthorized (${e.code()}) — sign in again."
+                )
+            }
+            return true
+        }
+        return false
     }
 
     fun signOut() {

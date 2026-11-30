@@ -321,6 +321,19 @@ class SosViewModelTest {
         assertEquals(SosViewModel.UplinkType.NEARBY_BLE, viewModel.activeUplink.value)
     }
 
+    @Test
+    fun `broadcasting with LORA_RF uplink calls sendSosViaLoRa`() = testScope.runTest {
+        viewModel.setUplink(SosViewModel.UplinkType.LORA_RF)
+        viewModel.toggleSos()
+        testScheduler.runCurrent()
+
+        io.mockk.verify(atLeast = 1) { nearbyRepository.sendSosViaLoRa(any()) }
+
+        Thread.sleep(1050)
+        viewModel.toggleSos()
+        testScheduler.runCurrent()
+    }
+
     // --- Priority C: SOS Concurrency & Reliability Regressions ---
     @Test
     fun test_sos_cancellation_during_gps_lookup_prevents_enqueue_and_retry() = testScope.runTest {

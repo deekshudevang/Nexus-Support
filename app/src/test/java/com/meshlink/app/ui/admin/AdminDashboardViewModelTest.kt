@@ -1,7 +1,10 @@
 package com.meshlink.app.ui.admin
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.local.entity.SosPacketEntity
+import com.meshlink.app.data.remote.AdminActionResponse
 import com.meshlink.app.data.remote.AdminHealthDto
 import com.meshlink.app.data.remote.AdminLoginResponse
 import com.meshlink.app.data.remote.DispatchAssignmentResponse
@@ -14,6 +17,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -45,13 +52,27 @@ class AdminDashboardViewModelTest {
         backendService = mockk(relaxed = true)
     }
 
+    private var viewModelStore = ViewModelStore()
+
+    private fun createManagedViewModel(): AdminDashboardViewModel {
+        viewModelStore.clear()
+        viewModelStore = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                AdminDashboardViewModel(sosDao, backendService) as T
+        }
+        return ViewModelProvider(viewModelStore, factory)[AdminDashboardViewModel::class.java]
+    }
+
     @After
     fun tearDown() {
+        viewModelStore.clear()
         Dispatchers.resetMain()
     }
 
     @Test
-    fun `exposes local Room SOS packets with mesh relay provenance when offline`() = runTest {
+    fun `exposes local Room SOS packets with mesh relay provenance when offline`() = runTest(testDispatcher) {
         val localPacket = SosPacketEntity(
             uuid = "sos-local-1",
             senderId = "node-a",
@@ -67,7 +88,7 @@ class AdminDashboardViewModelTest {
         every { sosDao.getAll() } returns flowOf(listOf(localPacket))
         every { sosDao.getPendingCloudSyncCountFlow() } returns flowOf(1)
 
-        val vm = AdminDashboardViewModel(sosDao, backendService)
+        val vm = createManagedViewModel()
         val collectJob = launch { vm.incidents.collect() }
         advanceUntilIdle()
 
@@ -83,7 +104,7 @@ class AdminDashboardViewModelTest {
     }
 
     @Test
-    fun `signInAndLoad fetches health, incidents, responders and assigns responder`() = runTest {
+    fun `signInAndLoad fetches health, incidents, responders and assigns responder`() = runTest(testDispatcher) {
         every { sosDao.getAll() } returns flowOf(emptyList())
         every { sosDao.getPendingCloudSyncCountFlow() } returns flowOf(0)
         coEvery { backendService.loginOperator(any()) } returns AdminLoginResponse(
@@ -130,7 +151,7 @@ class AdminDashboardViewModelTest {
             steps = listOf(StatusChainStepDto("DISPATCHED", "Dispatched", completed = true, timestamp = 1726816100L))
         )
 
-        val vm = AdminDashboardViewModel(sosDao, backendService)
+        val vm = createManagedViewModel()
         val collectJob = launch { vm.incidents.collect() }
 
         vm.signInAndLoad("operator", "op_token_valid_1")
@@ -145,6 +166,61 @@ class AdminDashboardViewModelTest {
         advanceUntilIdle()
 
         coVerify { backendService.assignResponder("sos-cloud-1", any(), "Bearer jwt.tok.sig") }
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `formats raw JSON SOS payloads, supports reassign and close, and clears session on 401`() = runTest(testDispatcher) {
+        val rawJsonPacket = SosPacketEntity(
+            uuid = "sos-json-1",
+            senderId = "node-c",
+            senderName = "Scout C",
+            emergencyType = "MEDICAL",
+            severity = 5,
+            message = """{"uuid":"sos-json-1","emergencyType":"MEDICAL","severity":5,"message":"Trapped near bridge"}""",
+            timestamp = 1726815000L,
+            hopCount = 0,
+            status = "DISPATCHED",
+            cloudSynced = true
+        )
+        every { sosDao.getAll() } returns flowOf(listOf(rawJsonPacket))
+        every { sosDao.getPendingCloudSyncCountFlow() } returns flowOf(0)
+        coEvery { backendService.loginOperator(any()) } returns AdminLoginResponse("jwt.admin", "commander", "op")
+        coEvery { backendService.getAdminHealth(any()) } returns AdminHealthDto("ok", "ok", 1, 0)
+        coEvery { backendService.getSosIncidents(any()) } returns emptyList()
+        coEvery { backendService.getResponders(any()) } returns emptyList()
+        coEvery { backendService.reassignIncident("sos-json-1", any(), any()) } returns DispatchAssignmentResponse(
+            id = "asgn-2", incident_id = "sos-json-1", responder_id = "resp-2", status = "DISPATCHED"
+        )
+        coEvery { backendService.closeIncident("sos-json-1", any(), any()) } returns AdminActionResponse(
+            id = "sos-json-1", status = "CLOSED"
+        )
+
+        val vm = createManagedViewModel()
+        val collectJob = launch { vm.incidents.collect() }
+        advanceUntilIdle()
+
+        val renderedMsg = vm.incidents.value.first().message
+        assertTrue("Expected formatted message, got: $renderedMsg", !renderedMsg.startsWith("{"))
+        assertTrue(renderedMsg.contains("Trapped near bridge"))
+
+        vm.signInAndLoad("op", "pass")
+        advanceUntilIdle()
+        vm.reassignResponder("sos-json-1", "resp-2")
+        advanceUntilIdle()
+        coVerify { backendService.reassignIncident("sos-json-1", any(), "Bearer jwt.admin") }
+
+        vm.closeIncident("sos-json-1", "Rescued safely")
+        advanceUntilIdle()
+        coVerify { backendService.closeIncident("sos-json-1", any(), "Bearer jwt.admin") }
+
+        // Simulate expired token 401 -> must clear authentication state cleanly
+        coEvery { backendService.getAdminHealth(any()) } throws HttpException(
+            Response.error<Any>(401, "Unauthorized".toResponseBody("text/plain".toMediaType()))
+        )
+        vm.refreshCloudData()
+        advanceUntilIdle()
+        assertTrue(!vm.uiState.value.isAuthenticated)
         collectJob.cancel()
     }
 }

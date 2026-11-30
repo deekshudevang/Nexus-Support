@@ -112,4 +112,40 @@ class LocationSyncManagerTest {
             meshRouter.buildLocationSync(any(), match { it.size == 1 && it.containsValue("peerC") })
         }
     }
+
+    @Test
+    fun `incoming valid location updates deviceRepository coordinates while zero island does not`() = runTest {
+        val now = System.currentTimeMillis()
+        val payload = JSONArray().apply {
+            put(JSONObject().apply {
+                put("eventId", "event-valid")
+                put("peerId", "peerA")
+                put("latitude", 12.9716)
+                put("longitude", 77.5946)
+                put("accuracy", 5.0)
+                put("timestamp", now)
+                put("sequenceNumber", 4)
+                put("signature", "sig")
+                put("publicKey", "key")
+                put("ttl", 5)
+            })
+            put(JSONObject().apply {
+                put("eventId", "event-zero")
+                put("peerId", "peerZ")
+                put("latitude", 0.0)
+                put("longitude", 0.0)
+                put("accuracy", 0.0)
+                put("timestamp", now)
+                put("sequenceNumber", 1)
+                put("signature", "sig")
+                put("publicKey", "key")
+                put("ttl", 5)
+            })
+        }.toString()
+
+        syncManager.processIncomingSync(payload, "peerB")
+
+        coVerify(exactly = 1) { deviceRepository.updateLocation("peerA", 12.9716, 77.5946) }
+        coVerify(exactly = 0) { deviceRepository.updateLocation("peerZ", any(), any()) }
+    }
 }

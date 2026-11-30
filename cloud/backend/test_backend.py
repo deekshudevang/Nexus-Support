@@ -73,6 +73,18 @@ def test_development_configuration_keeps_local_defaults_available():
     )
 
 
+def test_init_db_skips_default_admin_seed_outside_development(monkeypatch, tmp_path):
+    import main
+    from app.models.user import UserModel
+
+    prod_db = str(tmp_path / "prod_no_seed.db")
+    monkeypatch.setattr(main, "IS_DEV", False)
+    main.init_db(prod_db)
+
+    with get_db(prod_db) as s:
+        assert s.query(UserModel).count() == 0
+
+
 def test_production_refuses_dev_gateway_key():
     with pytest.raises(RuntimeError, match="Unsafe production configuration"):
         validate_production_configuration(

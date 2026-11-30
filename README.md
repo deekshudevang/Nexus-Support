@@ -184,7 +184,7 @@ To launch the full cloud stack (PostgreSQL + PostGIS, Backend, Frontend) with a 
 ```bash
 docker compose up --build -d
 ```
-- Frontend Dashboard: `http://localhost:3000` (or `http://localhost:5173`)
+- Frontend Command Console: `http://localhost:5173` (Nginx Docker port & Vite dev default)
 - Backend API & Swagger: `http://localhost:8000/docs`
 - Health Endpoint: `http://localhost:8000/health`
 

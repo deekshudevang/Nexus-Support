@@ -142,6 +142,13 @@ interface NearbyRepository {
     fun sendSos(content: String)
 
     /**
+     * Prioritize Meshtastic LoRa RF transport for SOS transmission with Nearby/BLE redundancy.
+     */
+    fun sendSosViaLoRa(content: String) {
+        sendSos(content)
+    }
+
+    /**
      * Stop broadcasting SOS emergency beacons and send an emergency cancellation packet if needed.
      */
     fun cancelSos()

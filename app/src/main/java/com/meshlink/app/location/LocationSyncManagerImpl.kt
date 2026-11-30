@@ -182,6 +182,20 @@ class LocationSyncManagerImpl @Inject constructor(
         if (newEvents.isNotEmpty()) {
             locationEventDao.insertEvents(newEvents)
             Timber.i("LocationSyncManager: Inserted ${newEvents.size} new location events.")
+
+            // Propagate the newest valid coordinates per peer to DeviceRepository so map overlays refresh immediately.
+            newEvents
+                .groupBy { it.peerId }
+                .mapValues { (_, events) -> events.maxBy { it.sequenceNumber } }
+                .values
+                .forEach { latest ->
+                    val isValidLat = !latest.latitude.isNaN() && !latest.latitude.isInfinite() && latest.latitude in -90.0..90.0
+                    val isValidLon = !latest.longitude.isNaN() && !latest.longitude.isInfinite() && latest.longitude in -180.0..180.0
+                    val isNullIsland = latest.latitude == 0.0 && latest.longitude == 0.0
+                    if (latest.peerId != localDeviceId && isValidLat && isValidLon && !isNullIsland) {
+                        deviceRepository.updateLocation(latest.peerId, latest.latitude, latest.longitude)
+                    }
+                }
         }
 
         if (eventsToForward.isNotEmpty()) {

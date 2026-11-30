@@ -13,14 +13,14 @@
 - [ ] Keep PostgreSQL (`5432`) and Redis (`6379`) strictly on internal Docker network (`docker-compose.prod.yml`).
 - [ ] Run Alembic database migrations on PostgreSQL before traffic:
   ```bash
-  alembic upgrade head   # target head: 9c3d5e72f4a1
+  alembic upgrade head   # target head: d4f1a2b3c4e5
   ```
 - [ ] Verify `/health` returns `200 ok` and `/health/ready` returns `200 READY`.
 
 ## 3. Android Release Keystore & Signing
 - [ ] Generate or load your dedicated release `.jks` keystore outside git (`NEVER` commit `.jks` or key passwords).
 - [ ] Provide signing credentials via environment variables (configured in `app/build.gradle.kts`):
-  - `MESHLINK_KEYSTORE_FILE=/secure/path/meshlink-release.jks`
+  - `MESHLINK_KEYSTORE_PATH=/secure/path/meshlink-release.jks`
   - `MESHLINK_KEYSTORE_PASSWORD=<strong-password>`
   - `MESHLINK_KEY_ALIAS=<alias>`
   - `MESHLINK_KEY_PASSWORD=<strong-password>`

@@ -256,15 +256,15 @@ class SosViewModel @Inject constructor(
             }
 
             if (_includeMedical.value && _isBroadcasting.value) {
-                val prefs = context.getSharedPreferences("meshlink_profile", Context.MODE_PRIVATE)
-                val bg = prefs.getString("blood_group", "")
-                val allergies = prefs.getString("allergies", "")
-                val meds = prefs.getString("medications", "")
+                val profile = com.meshlink.app.ui.medical.MedicalProfileStore.load(context)
+                val bg = profile.bloodGroup
+                val allergies = profile.allergies
+                val meds = profile.medications
 
                 val builder = java.lang.StringBuilder("\nMedical Info:\n")
-                if (!bg.isNullOrBlank()) builder.append("Blood: $bg\n")
-                if (!allergies.isNullOrBlank()) builder.append("Allergies: $allergies\n")
-                if (!meds.isNullOrBlank()) builder.append("Meds: $meds\n")
+                if (bg.isNotBlank()) builder.append("Blood: $bg\n")
+                if (allergies.isNotBlank()) builder.append("Allergies: $allergies\n")
+                if (meds.isNotBlank()) builder.append("Meds: $meds\n")
 
                 if (builder.toString() != "\nMedical Info:\n") {
                     message += builder.toString()
@@ -340,8 +340,12 @@ class SosViewModel @Inject constructor(
                     _deliveryStatus.value = SosDeliveryState.TRANSMITTING
                     sosRepository.updateSosStatus(packetData.uuid, SosPacketData.SosStatus.SENT)
 
-                    // Send via Nearby Mesh and BLE beacon advertising
-                    nearbyRepository.sendSos(packetData.toJson())
+                    // Send via selected uplink: LoRa RF routes over Meshtastic + Nearby redundancy
+                    if (_activeUplink.value == UplinkType.LORA_RF) {
+                        nearbyRepository.sendSosViaLoRa(packetData.toJson())
+                    } else {
+                        nearbyRepository.sendSos(packetData.toJson())
+                    }
                     _sentCount.value = _sentCount.value + 1
                     Timber.d("SosViewModel: broadcast attempt $attempt succeeded for ${packetData.uuid}")
                 } catch (t: Throwable) {

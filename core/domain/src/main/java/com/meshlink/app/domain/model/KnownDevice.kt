@@ -12,8 +12,23 @@ data class KnownDevice(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is KnownDevice) return false
-        return deviceId == other.deviceId
+        return deviceId == other.deviceId &&
+            displayName == other.displayName &&
+            publicKey.contentEquals(other.publicKey) &&
+            lastSeen == other.lastSeen &&
+            lastLatitude == other.lastLatitude &&
+            lastLongitude == other.lastLongitude &&
+            isVerified == other.isVerified
     }
 
-    override fun hashCode(): Int = deviceId.hashCode()
+    override fun hashCode(): Int {
+        var result = deviceId.hashCode()
+        result = 31 * result + displayName.hashCode()
+        result = 31 * result + publicKey.contentHashCode()
+        result = 31 * result + lastSeen.hashCode()
+        result = 31 * result + (lastLatitude?.hashCode() ?: 0)
+        result = 31 * result + (lastLongitude?.hashCode() ?: 0)
+        result = 31 * result + isVerified.hashCode()
+        return result
+    }
 }

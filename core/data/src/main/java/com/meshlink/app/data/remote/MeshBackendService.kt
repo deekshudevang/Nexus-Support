@@ -79,6 +79,20 @@ interface MeshBackendService {
         @Header("Authorization") authHeader: String
     ): AdminActionResponse
 
+    @POST("api/v1/incidents/{incident_id}/reassign")
+    suspend fun reassignIncident(
+        @Path("incident_id") incidentId: String,
+        @Body req: ReassignRequest,
+        @Header("Authorization") authHeader: String
+    ): DispatchAssignmentResponse
+
+    @POST("api/v1/incidents/{incident_id}/close")
+    suspend fun closeIncident(
+        @Path("incident_id") incidentId: String,
+        @Body req: CloseIncidentRequest,
+        @Header("Authorization") authHeader: String
+    ): AdminActionResponse
+
     @POST("api/v1/maps/regions")
     suspend fun requestMapRegion(
         @Body req: MapRegionRequestDto,
@@ -258,6 +272,17 @@ data class DispatchAssignmentResponse(
 
 data class EscalateRequest(
     val reason: String? = null
+)
+
+data class ReassignRequest(
+    val responder_id: String,
+    val team_id: String? = null,
+    val reason: String? = null
+)
+
+data class CloseIncidentRequest(
+    val notes: String,
+    val target_status: String = "CLOSED"
 )
 
 data class AdminActionResponse(

@@ -161,4 +161,24 @@ describe('TacticalMap & DispatchPanel Enhanced Tests (Task 5 / IMP-HV-02 & IMP-H
     expect(screen.getByText(/72 BPM/i)).toBeInTheDocument();
     expect(screen.getByText(/85 BPM/i)).toBeInTheDocument();
   });
+
+  it('formats raw JSON SOS incident payloads cleanly inside selected map flyout', () => {
+    const selected = {
+      uuid: 'sos-raw-json-map',
+      senderId: 'dev-1',
+      senderName: 'Scout-1',
+      emergencyType: 'MEDICAL',
+      severity: 9,
+      latitude: 12.9716,
+      longitude: 77.5946,
+      message: '{"emergencyType":"MEDICAL","severity":9,"message":"Road blocked near sector 4"}',
+    };
+
+    render(<TacticalMap incidents={[selected]} selectedIncident={selected} nodes={[]} responders={[]} />);
+    const flyout = screen.getByTestId('map-selected-flyout');
+    expect(flyout).toBeInTheDocument();
+    expect(screen.getAllByText(/Road blocked near sector 4/i).length).toBeGreaterThanOrEqual(2);
+    expect(flyout.textContent).toContain('Road blocked near sector 4');
+    expect(screen.queryByText(/"emergencyType":/i)).not.toBeInTheDocument();
+  });
 });

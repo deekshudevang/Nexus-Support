@@ -601,9 +601,9 @@ class NearbyRepositoryImpl @Inject constructor(
         scope.launch {
             sosBeaconAdvertiser.detectedBeacons.collect { beacon ->
                 val beaconJson = if (beacon.hasValidLocation && beacon.latitude != null && beacon.longitude != null) {
-                    """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "lat": ${beacon.latitude}, "lon": ${beacon.longitude}}"""
+                    """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "lat": ${beacon.latitude}, "lon": ${beacon.longitude}, "unverifiedBleBeacon": true}"""
                 } else {
-                    """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}}"""
+                    """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "unverifiedBleBeacon": true}"""
                 }.trimIndent()
 
                 val domainPacket = MeshPacket(
@@ -621,7 +621,8 @@ class NearbyRepositoryImpl @Inject constructor(
                     finalDestId = MeshPacket.BROADCAST_DEST,
                     hopCount = 0,
                     maxHops = 3,
-                    priority = 100
+                    priority = 100,
+                    senderName = "Unverified Nearby SOS"
                 )
 
                 val result = meshRouter.route("sos-beacon", domainPacket, _connectionStates.value.mapValues { it.key })
@@ -680,13 +681,19 @@ class NearbyRepositoryImpl @Inject constructor(
                 val sas = handshakeManager.computeSAS(peerPubKeyBytes)
                 _sasTokens.update { it + (endpointId to sas) }
 
+                val existingDevice = deviceRepository.getDeviceById(packet.senderId)
                 deviceRepository.upsertDevice(
                     KnownDevice(
                         deviceId = packet.senderId,
                         displayName = nameToEndpointId.entries
-                            .firstOrNull { it.value == endpointId }?.key ?: packet.senderId,
+                            .firstOrNull { it.value == endpointId }?.key
+                            ?: existingDevice?.displayName
+                            ?: packet.senderId,
                         publicKey = peerPubKeyBytes,
-                        lastSeen = System.currentTimeMillis()
+                        lastSeen = System.currentTimeMillis(),
+                        lastLatitude = existingDevice?.lastLatitude,
+                        lastLongitude = existingDevice?.lastLongitude,
+                        isVerified = existingDevice?.isVerified ?: false
                     )
                 )
 
@@ -1162,6 +1169,27 @@ class NearbyRepositoryImpl @Inject constructor(
             )
             sosBeaconAdvertiser.startAdvertising(encoded)
         }
+    }
+
+    override fun sendSosViaLoRa(content: String) {
+        scope.launch(Dispatchers.IO) {
+            val loraPacket = MeshPacket(
+                senderId = localDeviceId,
+                receiverId = MeshPacket.BROADCAST_DEST,
+                content = content,
+                timestamp = System.currentTimeMillis(),
+                type = MeshPacket.PacketType.SOS,
+                messageId = "lora-${java.util.UUID.randomUUID()}",
+                originId = localDeviceId,
+                finalDestId = MeshPacket.BROADCAST_DEST,
+                hopCount = 0,
+                maxHops = 3,
+                priority = 100
+            )
+            runCatching { meshtasticTransport.send(loraPacket) }
+                .onFailure { Timber.w(it, "NearbyRepositoryImpl: Meshtastic LoRa send unavailable, using Nearby/BLE fallback") }
+        }
+        sendSos(content)
     }
 
     override fun cancelSos() {

@@ -1,7 +1,6 @@
 package com.meshlink.app.ui.medical
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meshlink.app.domain.model.EmergencyContact
@@ -16,8 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.UUID
 import javax.inject.Inject
 
@@ -39,22 +36,19 @@ class MedicalProfileViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        const val PREFS_NAME = "meshlink_profile"
-        const val KEY_FULL_NAME          = "full_name"
-        const val KEY_BLOOD_GROUP        = "blood_group"
-        const val KEY_ALLERGIES          = "allergies"
-        const val KEY_MEDICATIONS        = "medications"
-        const val KEY_EMERGENCY_CONTACTS = "emergency_contacts"
+        const val PREFS_NAME = MedicalProfileStore.LEGACY_PREFS_NAME
+        const val KEY_FULL_NAME          = MedicalProfileStore.KEY_FULL_NAME
+        const val KEY_BLOOD_GROUP        = MedicalProfileStore.KEY_BLOOD_GROUP
+        const val KEY_ALLERGIES          = MedicalProfileStore.KEY_ALLERGIES
+        const val KEY_MEDICATIONS        = MedicalProfileStore.KEY_MEDICATIONS
+        const val KEY_EMERGENCY_CONTACTS = MedicalProfileStore.KEY_EMERGENCY_CONTACTS
     }
-
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /** Emits Unit when profile is saved and the screen should navigate back. */
     private val _profileSaved = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val profileSaved: SharedFlow<Unit> = _profileSaved.asSharedFlow()
 
-    private val _state = MutableStateFlow(loadProfile())
+    private val _state = MutableStateFlow(MedicalProfileStore.load(context))
     val state: StateFlow<MedicalProfileState> = _state
 
     fun onNameChanged(name: String)        { _state.update { it.copy(fullName    = name,        isSaved = false) } }
@@ -81,28 +75,7 @@ class MedicalProfileViewModel @Inject constructor(
     }
 
     fun saveProfile() {
-        val current = _state.value
-
-        // Serialize emergency contacts to JSON
-        val contactsJson = JSONArray().apply {
-            current.emergencyContacts.forEach { c ->
-                put(JSONObject().apply {
-                    put("id", c.id)
-                    put("name", c.name)
-                    put("relation", c.relation)
-                    put("phone", c.phone)
-                })
-            }
-        }.toString()
-
-        // Persist to SharedPreferences (including emergency contacts)
-        prefs.edit()
-            .putString(KEY_FULL_NAME,          current.fullName)
-            .putString(KEY_BLOOD_GROUP,        current.bloodGroup)
-            .putString(KEY_ALLERGIES,          current.allergies)
-            .putString(KEY_MEDICATIONS,        current.medications)
-            .putString(KEY_EMERGENCY_CONTACTS, contactsJson)
-            .apply()
+        MedicalProfileStore.save(context, _state.value)
 
         _state.update { it.copy(isSaved = true) }
 
@@ -115,34 +88,5 @@ class MedicalProfileViewModel @Inject constructor(
             delay(800)
             _profileSaved.emit(Unit)
         }
-    }
-
-    private fun loadProfile(): MedicalProfileState {
-        val savedName = prefs.getString(KEY_FULL_NAME, null)
-
-        // Deserialize emergency contacts from JSON
-        val contacts = prefs.getString(KEY_EMERGENCY_CONTACTS, null)?.let { json ->
-            try {
-                val arr = JSONArray(json)
-                (0 until arr.length()).map { i ->
-                    val obj = arr.getJSONObject(i)
-                    EmergencyContact(
-                        id       = obj.optString("id", UUID.randomUUID().toString()),
-                        name     = obj.getString("name"),
-                        relation = obj.getString("relation"),
-                        phone    = obj.getString("phone")
-                    )
-                }
-            } catch (_: Exception) { null }
-        } ?: emptyList()
-
-        return MedicalProfileState(
-            fullName          = savedName ?: "ALEXANDER VANCE",
-            bloodGroup        = prefs.getString(KEY_BLOOD_GROUP, "") ?: "",
-            allergies         = prefs.getString(KEY_ALLERGIES, "")   ?: "",
-            medications       = prefs.getString(KEY_MEDICATIONS, "") ?: "",
-            emergencyContacts = contacts,
-            isSaved           = savedName != null  // mark as saved if loaded from prefs
-        )
     }
 }

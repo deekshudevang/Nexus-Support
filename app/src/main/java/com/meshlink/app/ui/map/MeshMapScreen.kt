@@ -4,9 +4,9 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.BitmapDrawable
+import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -30,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,7 +49,6 @@ import com.meshlink.app.ui.components.MetricBadge
 import com.meshlink.app.ui.components.NexusCard
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.rendertheme.InternalRenderTheme
-import org.osmdroid.bonuspack.clustering.RadiusMarkerClusterer
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
@@ -62,6 +62,7 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
+import org.osmdroid.views.overlay.mylocation.IMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.io.File
 import kotlin.math.roundToInt
@@ -84,6 +85,7 @@ fun MeshMapScreen(
     var offlineMapCount by remember { mutableStateOf(0) }
     var hasCenteredInitialLocation by remember { mutableStateOf(false) }
     var viewportCenter by remember { mutableStateOf<GeoPoint?>(null) }
+    var myCurrentPoint by remember { mutableStateOf<GeoPoint?>(null) }
     var loadedFilesSignature by remember { mutableStateOf("") }
 
     val hasLocationPermission = remember(context) {
@@ -103,6 +105,12 @@ fun MeshMapScreen(
     val activeDownloadProgress = remember(downloadStates) {
         downloadStates.values.filterIsInstance<DownloadState.Downloading>()
             .maxOfOrNull { (it.progress * 100).toInt().coerceIn(0, 100) }
+    }
+    val peerColors = remember(uiState.nodes) {
+        val fallback = assignPeerColors(uiState.nodes.map { it.id })
+        uiState.nodes.associate { node ->
+            node.id to (node.colorArgb ?: fallback[node.id] ?: PEER_HUMAN_PALETTE.first())
+        }
     }
 
     val isOutsideDownloadedMap = remember(viewportCenter, readyRegions, offlineMapCount) {
@@ -211,13 +219,30 @@ fun MeshMapScreen(
                                 locationUpdateMinTime = 2000L
                                 locationUpdateMinDistance = 2f
                             }
-                            val myLocationOverlay = MyLocationNewOverlay(locProvider, this).apply {
+                            val density = ctx.resources.displayMetrics.density
+                            val myHumanIcon = createMyLocationHumanBitmap(density)
+                            val myLocationOverlay = object : MyLocationNewOverlay(locProvider, this) {
+                                override fun onLocationChanged(location: Location?, source: IMyLocationProvider?) {
+                                    super.onLocationChanged(location, source)
+                                    if (location != null && isValidCoordinate(location.latitude, location.longitude)) {
+                                        post {
+                                            myCurrentPoint = GeoPoint(location.latitude, location.longitude)
+                                            viewModel.onMyLocationUpdated(location.latitude, location.longitude, location.accuracy)
+                                            viewModel.checkAutoDownloadForLocation(location.latitude, location.longitude)
+                                        }
+                                    }
+                                }
+                            }.apply {
                                 isDrawAccuracyEnabled = true
+                                setPersonIcon(myHumanIcon)
+                                setPersonAnchor(0.5f, 0.5f)
                                 enableMyLocation()
                                 runOnFirstFix {
                                     post {
                                         val fix = myLocation
                                         if (fix != null) {
+                                            myCurrentPoint = fix
+                                            viewModel.onMyLocationUpdated(fix.latitude, fix.longitude)
                                             viewModel.checkAutoDownloadForLocation(fix.latitude, fix.longitude)
                                             if (!hasCenteredInitialLocation) {
                                                 hasCenteredInitialLocation = true
@@ -234,9 +259,11 @@ fun MeshMapScreen(
                             when {
                                 lastKnownPoint != null -> {
                                     hasCenteredInitialLocation = true
+                                    myCurrentPoint = lastKnownPoint
                                     controller.setZoom(16.0)
                                     controller.setCenter(lastKnownPoint)
                                     viewportCenter = lastKnownPoint
+                                    viewModel.onMyLocationUpdated(lastKnownPoint.latitude, lastKnownPoint.longitude)
                                     viewModel.checkAutoDownloadForLocation(lastKnownPoint.latitude, lastKnownPoint.longitude)
                                 }
                                 offlineBoundsCenter != null -> {
@@ -262,39 +289,18 @@ fun MeshMapScreen(
                         val myLocationOverlay = mapView.tag as? MyLocationNewOverlay
                         mapView.overlays.clear()
 
-                        val validNodes = uiState.nodes.filter { it.latitude != null && it.longitude != null }
-                        val nodePoints = mutableMapOf<String, GeoPoint>()
-
-                        // Create a RadiusMarkerClusterer
-                        val clusterer = RadiusMarkerClusterer(mapView.context)
-                        // Create a default cluster icon (blue circle)
-                        val clusterIcon = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(clusterIcon)
-                        val paint = android.graphics.Paint().apply {
-                            color = AndroidColor.argb(200, 33, 150, 243)
-                            isAntiAlias = true
-                        }
-                        canvas.drawCircle(40f, 40f, 40f, paint)
-                        clusterer.setIcon(clusterIcon)
-
-                        for (node in validNodes) {
-                            val point = GeoPoint(node.latitude!!, node.longitude!!)
-                            nodePoints[node.id] = point
-
-                            val marker = Marker(mapView)
-                            marker.position = point
-                            marker.title = node.name
-                            marker.snippet = "Battery: ${node.batteryLevel}% | Hops: ${node.hopCount}"
-                            marker.setOnMarkerClickListener { _, _ ->
-                                selectedNode = node
-                                true
-                            }
-                            clusterer.add(marker)
+                        val validNodes = uiState.nodes.filter { isValidCoordinate(it.latitude, it.longitude) }
+                        val myGeoPoint = myCurrentPoint ?: myLocationOverlay?.myLocation ?: getLastKnownGeoPoint(mapView.context)
+                        val nodePoints = computeNonOverlappingPoints(
+                            nodes = validNodes,
+                            myLat = myGeoPoint?.latitude,
+                            myLon = myGeoPoint?.longitude
+                        ).toMutableMap()
+                        if (myGeoPoint != null) {
+                            nodePoints["ME"] = myGeoPoint
                         }
 
-                        mapView.overlays.add(clusterer)
-
-                        // Draw edges
+                        // Draw mesh edges first so colored human markers render cleanly above link lines
                         for (edge in uiState.edges) {
                             val startPoint = nodePoints[edge.sourceId]
                             val endPoint = nodePoints[edge.targetId]
@@ -302,10 +308,52 @@ fun MeshMapScreen(
                                 val line = Polyline(mapView)
                                 line.addPoint(startPoint)
                                 line.addPoint(endPoint)
-                                line.outlinePaint.color = AndroidColor.argb(128, 255, 69, 0)
+                                val peerColor = peerColors[edge.targetId] ?: peerColors[edge.sourceId]
+                                val isDirectFromMe = edge.sourceId == "ME" || edge.targetId == "ME"
+                                line.outlinePaint.color = if (isDirectFromMe && peerColor != null) {
+                                    AndroidColor.argb(
+                                        180,
+                                        AndroidColor.red(peerColor),
+                                        AndroidColor.green(peerColor),
+                                        AndroidColor.blue(peerColor)
+                                    )
+                                } else {
+                                    AndroidColor.argb(150, 249, 115, 22)
+                                }
                                 line.outlinePaint.strokeWidth = 5f
                                 mapView.overlays.add(line)
                             }
+                        }
+
+                        // Render every peer directly with a distinct-colored human pin icon (never hidden by cluster bubbles)
+                        val density = mapView.context.resources.displayMetrics.density
+                        for (node in validNodes) {
+                            val point = nodePoints[node.id] ?: continue
+                            val peerColor = peerColors[node.id] ?: PEER_HUMAN_PALETTE.first()
+                            val marker = Marker(mapView)
+                            marker.position = point
+                            marker.setAnchor(Marker.ANCHOR_CENTER, HUMAN_PIN_ANCHOR_V)
+                            marker.icon = BitmapDrawable(
+                                mapView.context.resources,
+                                createHumanPinBitmap(
+                                    colorInt = peerColor,
+                                    label = node.name,
+                                    isDirect = node.isDirect,
+                                    hopCount = node.hopCount,
+                                    density = density
+                                )
+                            )
+                            marker.title = node.name
+                            marker.snippet = if (node.isDirect) {
+                                "Direct | Battery: ${node.batteryLevel}%"
+                            } else {
+                                "${node.hopCount} Hops | Battery: ${node.batteryLevel}%"
+                            }
+                            marker.setOnMarkerClickListener { _, _ ->
+                                selectedNode = node
+                                true
+                            }
+                            mapView.overlays.add(marker)
                         }
 
                         // Re-attach persistent MyLocation overlay without tearing down GPS listener
@@ -314,6 +362,15 @@ fun MeshMapScreen(
                                 myLocationOverlay.enableMyLocation()
                             }
                             mapView.overlays.add(myLocationOverlay)
+                        }
+
+                        if (!hasCenteredInitialLocation && validNodes.isNotEmpty() && myGeoPoint == null) {
+                            nodePoints[validNodes.first().id]?.let { firstPeer ->
+                                hasCenteredInitialLocation = true
+                                mapView.controller.setCenter(firstPeer)
+                                mapView.controller.setZoom(15.0)
+                                viewportCenter = firstPeer
+                            }
                         }
 
                         mapView.invalidate()
@@ -425,30 +482,41 @@ fun MeshMapScreen(
                     if (uiState.nodes.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            uiState.nodes.take(5).forEach { node ->
+                            uiState.nodes.take(8).forEach { node ->
+                                val dotColor = Color(peerColors[node.id] ?: PEER_HUMAN_PALETTE.first())
+                                val hasGps = isValidCoordinate(node.latitude, node.longitude)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.clickable {
+                                        if (hasGps) {
+                                            mapViewRef?.controller?.animateTo(GeoPoint(node.latitude!!, node.longitude!!))
+                                            if ((mapViewRef?.zoomLevelDouble ?: 0.0) < 16.0) {
+                                                mapViewRef?.controller?.setZoom(16.0)
+                                            }
+                                        }
+                                        selectedNode = node
+                                    }
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(8.dp)
+                                            .size(10.dp)
                                             .background(
-                                                color = if (node.isDirect) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
+                                                color = dotColor,
                                                 shape = CircleShape
                                             )
                                     )
                                     Text(
-                                        text = node.name,
+                                        text = if (hasGps) node.name else "${node.name} (No GPS)",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
-                            if (uiState.nodes.size > 5) {
+                            if (uiState.nodes.size > 8) {
                                 Text(
-                                    text = "and ${uiState.nodes.size - 5} more...",
+                                    text = "and ${uiState.nodes.size - 8} more...",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -521,14 +589,15 @@ fun MeshMapScreen(
                         .fillMaxWidth()
                         .padding(24.dp)
                 ) {
+                    val activePeerColor = Color(peerColors[activeNode.id] ?: PEER_HUMAN_PALETTE.first())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                .background(activePeerColor, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = "Peer", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Icon(Icons.Default.Person, contentDescription = "Peer", tint = Color.White)
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
@@ -563,7 +632,12 @@ fun MeshMapScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Coordinates:", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${String.format("%.4f", activeNode.latitude)}, ${String.format("%.4f", activeNode.longitude)}", fontWeight = FontWeight.Bold)
+                                val coordText = if (isValidCoordinate(activeNode.latitude, activeNode.longitude)) {
+                                    "${String.format("%.4f", activeNode.latitude)}, ${String.format("%.4f", activeNode.longitude)}"
+                                } else {
+                                    "Awaiting GPS fix"
+                                }
+                                Text(coordText, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
