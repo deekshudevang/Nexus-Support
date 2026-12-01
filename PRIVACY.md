@@ -48,10 +48,12 @@ MeshLink (Nexus Support) is built for off-grid emergency response, humanitarian 
 
 ---
 
-## 6. Optional Cloud Sync
+## 6. Optional Cloud Sync & Security Controls
 
-- **Gateway Sync:** When an operator device with cellular/satellite uplink is configured as an emergency gateway, it may forward emergency SOS alerts to a central dashboard (`POST /api/sync/sos`).
+- **Gateway Sync:** When an operator device with cellular/satellite uplink is configured as an emergency gateway, it may forward emergency SOS alerts to a central dashboard (`POST /api/sync/sos`). Requests are signed per device using ECDSA (`X-Device-Id`, `X-Timestamp`, `X-Signature`) with replay protection, and HTTPS connections enforce configurable TLS certificate pinning in release builds (`NetworkModule`).
 - **Emergency Data Scope:** Forwarded SOS signals contain only designated emergency telemetry (sender node ID, timestamp, coordinates, severity, and emergency type) for coordinator dispatch. Regular private peer-to-peer chats are never synchronized to cloud endpoints.
+- **Local Command Unlock & Quarantine:** Operator Command Console sessions persisted in `AdminSessionStore` (Tink AEAD) can be unlocked via Android `BiometricPrompt` / device credential (`USE_BIOMETRIC`), without ever collecting biometric templates. Unauthenticated BLE SOS beacons are segregated into a silent quarantine view without notification escalation.
+- **Boot Recovery Notification:** After device reboot (`RECEIVE_BOOT_COMPLETED`), the app reschedules sync workers and posts a tap-to-resume mesh notification in compliance with Android 14+ Foreground Service limits; Play Store Data Safety and permission justifications are documented in [docs/PLAY_STORE_READINESS.md](docs/PLAY_STORE_READINESS.md).
 
 ---
 

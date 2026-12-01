@@ -31,7 +31,11 @@ import java.util.concurrent.TimeUnit
  * Android 14+ compliant tap-to-resume notification instead of starting restricted foreground
  * services directly from BOOT_COMPLETED.
  */
-class BootCompletedReceiver : BroadcastReceiver() {
+class BootCompletedReceiver(
+    private val workManagerFactory: (Context) -> WorkManager,
+) : BroadcastReceiver() {
+
+    constructor() : this({ WorkManager.getInstance(it) })
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
@@ -46,7 +50,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
     private fun rescheduleWorkers(context: Context) {
         runCatching {
-            val wm = WorkManager.getInstance(context)
+            val wm = workManagerFactory(context)
             wm.enqueueUniquePeriodicWork(
                 GatewaySyncWorker.WORK_NAME_PERIODIC,
                 ExistingPeriodicWorkPolicy.KEEP,
@@ -66,7 +70,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
                     .build(),
             )
-            OfflineMapSyncWorker.schedulePeriodicRefresh(context)
+            OfflineMapSyncWorker.schedulePeriodicRefresh(context, wm)
         }.onFailure { err ->
             Timber.e(err, "BootCompletedReceiver: failed rescheduling WorkManager tasks")
         }

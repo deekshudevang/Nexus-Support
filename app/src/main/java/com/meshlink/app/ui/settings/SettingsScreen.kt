@@ -457,7 +457,7 @@ fun SettingsScreen(
                             onClick = { viewModel.triggerAiKillSwitch() },
 
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text("EMERGENCY AI KILL SWITCH", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
                         }
@@ -670,7 +670,7 @@ fun SettingsScreen(
 
                 Button(
                     onClick = onDiagnosticsClick,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                 ) {
                     Text("View Diagnostics Dashboard", fontWeight = FontWeight.Bold)
@@ -680,7 +680,7 @@ fun SettingsScreen(
 
                 Button(
                     onClick = onDebugDashboardClick,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
                     Text("View QA Debug Dashboard", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)

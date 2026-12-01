@@ -218,7 +218,10 @@ class OfflineMapSyncWorker @AssistedInject constructor(
             )
         }
 
-        fun schedulePeriodicRefresh(context: Context) {
+        fun schedulePeriodicRefresh(
+            context: Context,
+            workManager: WorkManager = WorkManager.getInstance(context),
+        ) {
             val constraints = androidx.work.Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.UNMETERED)
                 .setRequiresStorageNotLow(true)
@@ -226,7 +229,7 @@ class OfflineMapSyncWorker @AssistedInject constructor(
             val req = PeriodicWorkRequestBuilder<OfflineMapSyncWorker>(7, TimeUnit.DAYS)
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC_REFRESH,
                 ExistingPeriodicWorkPolicy.KEEP,
                 req

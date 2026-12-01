@@ -6,8 +6,11 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,13 +27,12 @@ import org.robolectric.annotation.Config
 class BootCompletedReceiverTest {
 
     private lateinit var app: Application
+    private lateinit var mockWorkManager: WorkManager
 
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        runCatching {
-            WorkManager.initialize(app, Configuration.Builder().build())
-        }
+        mockWorkManager = mockk(relaxed = true)
     }
 
     @Test
@@ -46,7 +48,7 @@ class BootCompletedReceiverTest {
             Manifest.permission.NEARBY_WIFI_DEVICES,
         )
 
-        BootCompletedReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        BootCompletedReceiver { mockWorkManager }.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
 
         // Must NOT launch a restricted connectedDevice FGS directly from BOOT_COMPLETED on Android 14+
         assertEquals(null, shadowApp.nextStartedService)
@@ -59,10 +61,28 @@ class BootCompletedReceiverTest {
         val title = notif.extras.getString(android.app.Notification.EXTRA_TITLE)
         assertTrue(title?.contains("resume", ignoreCase = true) == true)
 
-        val gatewayWork = WorkManager.getInstance(app)
-            .getWorkInfosForUniqueWork("gateway_periodic_sync")
-            .get()
-        assertFalse(gatewayWork.isEmpty())
+        verify {
+            mockWorkManager.enqueueUniquePeriodicWork(
+                "gateway_periodic_sync",
+                ExistingPeriodicWorkPolicy.KEEP,
+                any<PeriodicWorkRequest>(),
+            )
+            mockWorkManager.enqueueUniquePeriodicWork(
+                "cloud_sync",
+                ExistingPeriodicWorkPolicy.KEEP,
+                any<PeriodicWorkRequest>(),
+            )
+            mockWorkManager.enqueueUniquePeriodicWork(
+                "mesh_cleanup",
+                ExistingPeriodicWorkPolicy.KEEP,
+                any<PeriodicWorkRequest>(),
+            )
+            mockWorkManager.enqueueUniquePeriodicWork(
+                com.meshlink.app.map.OfflineMapSyncWorker.UNIQUE_PERIODIC_REFRESH,
+                ExistingPeriodicWorkPolicy.KEEP,
+                any<PeriodicWorkRequest>(),
+            )
+        }
     }
 
     @Test
@@ -70,7 +90,7 @@ class BootCompletedReceiverTest {
         val shadowApp = Shadows.shadowOf(app)
         shadowApp.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
-        BootCompletedReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        BootCompletedReceiver { mockWorkManager }.onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
 
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertTrue(Shadows.shadowOf(nm).allNotifications.isEmpty())

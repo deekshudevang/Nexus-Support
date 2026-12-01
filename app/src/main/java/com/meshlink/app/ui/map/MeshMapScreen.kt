@@ -65,6 +65,7 @@ import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.IMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -488,15 +489,20 @@ fun MeshMapScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.clickable {
-                                        if (hasGps) {
-                                            mapViewRef?.controller?.animateTo(GeoPoint(node.latitude!!, node.longitude!!))
-                                            if ((mapViewRef?.zoomLevelDouble ?: 0.0) < 16.0) {
-                                                mapViewRef?.controller?.setZoom(16.0)
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable {
+                                            if (hasGps) {
+                                                mapViewRef?.controller?.animateTo(GeoPoint(node.latitude!!, node.longitude!!))
+                                                if ((mapViewRef?.zoomLevelDouble ?: 0.0) < 16.0) {
+                                                    mapViewRef?.controller?.setZoom(16.0)
+                                                }
                                             }
+                                            selectedNode = node
                                         }
-                                        selectedNode = node
-                                    }
+                                        .semantics {
+                                            contentDescription = "Inspect peer ${node.name}, ${if (hasGps) "GPS available" else "No GPS"}"
+                                        }
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -633,7 +639,7 @@ fun MeshMapScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Coordinates:", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val coordText = if (isValidCoordinate(activeNode.latitude, activeNode.longitude)) {
-                                    "${String.format("%.4f", activeNode.latitude)}, ${String.format("%.4f", activeNode.longitude)}"
+                                    "${String.format(Locale.US, "%.4f", activeNode.latitude)}, ${String.format(Locale.US, "%.4f", activeNode.longitude)}"
                                 } else {
                                     "Awaiting GPS fix"
                                 }

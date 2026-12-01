@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,7 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -361,10 +368,15 @@ fun SosScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleGps()
-                        }
+                        .defaultMinSize(minHeight = 48.dp)
+                        .toggleable(
+                            value = includeGps,
+                            role = Role.Switch,
+                            onValueChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleGps()
+                            }
+                        )
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -374,16 +386,21 @@ fun SosScreen(
                         Spacer(Modifier.width(12.dp))
                         Text("Share location", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
-                    Switch(checked = includeGps, onCheckedChange = { viewModel.toggleGps() })
+                    Switch(checked = includeGps, onCheckedChange = null)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleMedical()
-                        }
+                        .defaultMinSize(minHeight = 48.dp)
+                        .toggleable(
+                            value = includeMedical,
+                            role = Role.Switch,
+                            onValueChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleMedical()
+                            }
+                        )
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -393,7 +410,7 @@ fun SosScreen(
                         Spacer(Modifier.width(12.dp))
                         Text("Share medical info", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
-                    Switch(checked = includeMedical, onCheckedChange = { viewModel.toggleMedical() })
+                    Switch(checked = includeMedical, onCheckedChange = null)
                 }
             }
         }
@@ -427,14 +444,16 @@ fun SosScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    text = "Clear",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clickable { viewModel.clearQuarantinedBeacons() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                TextButton(
+                    onClick = { viewModel.clearQuarantinedBeacons() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
             Text(
                 text = "Silent quarantine only — no alarm sound or notification escalation.",
@@ -596,7 +615,13 @@ private fun SosInteractiveButton(
     Box(
         modifier = Modifier
             .size(220.dp)
-            .semantics { contentDescription = if (isBroadcasting) "Cancel SOS" else "Hold to send SOS" },
+            .semantics {
+                contentDescription = if (isBroadcasting) "Cancel SOS" else "Hold to send SOS"
+                onClick(label = if (isBroadcasting) "Stop SOS broadcast" else "Send SOS alert") {
+                    onToggle()
+                    true
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -692,12 +717,15 @@ fun SelectionPill(text: String, selected: Boolean, onClick: () -> Unit, modifier
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .background(bgColor, RoundedCornerShape(12.dp))
             .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 12.dp)
             .semantics {
+                this.role = Role.RadioButton
+                this.selected = selected
                 contentDescription = if (selected) "$text selected" else text
             },
         contentAlignment = Alignment.Center
@@ -714,12 +742,15 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .background(bgColor, RoundedCornerShape(12.dp))
             .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 16.dp)
             .semantics {
+                this.role = Role.RadioButton
+                this.selected = selected
                 contentDescription = if (selected) "$text selected" else text
             },
         contentAlignment = Alignment.Center
