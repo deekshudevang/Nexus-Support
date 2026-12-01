@@ -400,7 +400,7 @@ class NearbyRepositoryImpl @Inject constructor(
                     code = MeshErrorCode.HANDSHAKE_TIMEOUT,
                     message = "Secure ECDH handshake timed out. Please reconnect."
                 )
-                sendHandshakePacket(endpointId)
+                handshakeCoordinator.sendHandshakePacket(endpointId)
                 scope.launch {
                     delay(500)
                     if (desiredDiscovery && !isDiscovering) startDiscoveryInternal()
@@ -481,7 +481,7 @@ class NearbyRepositoryImpl @Inject constructor(
             }
 
             if (packet.type == MeshPacket.PacketType.HANDSHAKE) {
-                handleHandshake(endpointId, packet)
+                handshakeCoordinator.handleHandshake(endpointId, packet)
                 return
             }
 
@@ -500,7 +500,7 @@ class NearbyRepositoryImpl @Inject constructor(
 
             // Link-layer AES-256-GCM decryption for SOS, ACK, and encrypted beacon-key exchange packets
             if (packet.type == MeshPacket.PacketType.STATUS_UPDATE && packet.content.startsWith("ENC1:")) {
-                val decryptedJson = decryptLinkPayload(endpointId, packet.content.removePrefix("ENC1:"), sessionKey) ?: return
+                val decryptedJson = packetDispatcher.decryptLinkPayload(endpointId, packet.content.removePrefix("ENC1:"), sessionKey) ?: return
                 try {
                     val obj = org.json.JSONObject(decryptedJson)
                     val secretB64 = obj.optString("beaconAuthSecret", "")
@@ -518,7 +518,7 @@ class NearbyRepositoryImpl @Inject constructor(
             }
 
             val effectivePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
-                val decryptedStr = decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
+                val decryptedStr = packetDispatcher.decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
                 meshLogger.logEvent("DECRYPT_OK", "ep=$endpointId type=${packet.type} msgId=${packet.messageId}")
                 packet.copy(content = decryptedStr)
             } else {
@@ -553,37 +553,74 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun decryptLinkPayload(
-        endpointId: String,
-        base64Ciphertext: String,
-        sessionKey: javax.crypto.SecretKey
-    ): String? {
-        val encryptedBytes = try {
-            Base64.decode(base64Ciphertext, Base64.NO_WRAP)
-        } catch (e: IllegalArgumentException) {
-            meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId invalid_base64")
-            recordError(
-                MeshErrorCode.DECRYPTION_FAILED,
-                "Failed to decode encrypted message from peer.",
-                endpointId,
-                "invalid_base64",
-                e
-            )
-            return null
-        }
-        val plaintext = encryptionService.decrypt(encryptedBytes, sessionKey)
-        if (plaintext == null) {
-            meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId bad_gcm_tag")
-            recordError(
-                MeshErrorCode.DECRYPTION_FAILED,
-                "Security check failed: tampered or undecryptable SOS packet rejected.",
-                endpointId,
-                "gcm_auth_failed"
-            )
-            return null
-        }
-        return String(plaintext, Charsets.UTF_8)
-    }
+    private val packetDispatcher = NearbyPacketDispatcher(
+        nearbyClient = nearbyClient,
+        localDeviceId = localDeviceId,
+        encryptionService = encryptionService,
+        sessionKeyStore = sessionKeyStore,
+        messageRepository = messageRepository,
+        userProfileManager = userProfileManager,
+        meshtasticTransport = meshtasticTransport,
+        meshLogger = meshLogger,
+        scope = scope,
+        connectionStateFor = { _connectionStates.value[it] },
+        peerDeviceIdFor = { endpointIdToDeviceId[it] },
+        recordError = { code, msg, ep, detail, err -> recordError(code, msg, ep, detail, err) },
+        onPacketSent = {
+            messagesSentCount.incrementAndGet()
+            refreshDiagnostics()
+        },
+        disconnectEndpoint = { disconnect(it) },
+    )
+
+    private val handshakeCoordinator = NearbyHandshakeCoordinator(
+        nearbyClient = nearbyClient,
+        localDeviceId = localDeviceId,
+        handshakeManager = handshakeManager,
+        encryptionService = encryptionService,
+        sessionKeyStore = sessionKeyStore,
+        meshRouter = meshRouter,
+        routingTable = routingTable,
+        deviceRepository = deviceRepository,
+        locationSyncManager = locationSyncManager,
+        userProfileManager = userProfileManager,
+        sosBeaconKeyStore = sosBeaconKeyStore,
+        meshLogger = meshLogger,
+        scope = scope,
+        cancelTimeout = { cancelTimeout(it) },
+        markEndpointAuthenticated = { endpointId, peerId, sas ->
+            lastSeenTimestamps[endpointId] = System.currentTimeMillis()
+            endpointIdToDeviceId[endpointId] = peerId
+            _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
+            _sasTokens.update { it + (endpointId to sas) }
+        },
+        displayNameForEndpoint = { endpointId ->
+            nameToEndpointId.entries.firstOrNull { it.value == endpointId }?.key
+        },
+        getConnectedPeers = { getConnectedPeers() },
+        dispatchToNearby = { packetDispatcher.dispatchToNearby(it) },
+        recordError = { code, msg, ep, detail, err -> recordError(code, msg, ep, detail, err) },
+        refreshDiagnostics = { refreshDiagnostics() },
+        disconnectEndpoint = { disconnect(it) },
+    )
+
+    private val sosCoordinator = NearbySosCoordinator(
+        localDeviceId = localDeviceId,
+        meshRouter = meshRouter,
+        meshtasticTransport = meshtasticTransport,
+        sosBeaconAdvertiser = sosBeaconAdvertiser,
+        sosNonceGenerator = sosNonceGenerator,
+        sosBeaconKeyStore = sosBeaconKeyStore,
+        sosBeaconAuthenticator = sosBeaconAuthenticator,
+        meshLogger = meshLogger,
+        scope = scope,
+        connectionStates = { _connectionStates.value },
+        getConnectedPeers = { getConnectedPeers() },
+        dispatchTarget = { packetDispatcher.dispatchTarget(it) },
+        handleRoutingResult = { result, packet, from -> handleRoutingResult(result, packet, from) },
+        emitIncomingPacket = { _incomingPackets.emit(it) },
+        recordError = { code, msg, ep, detail, err -> recordError(code, msg, ep, detail, err) },
+    )
 
     init {
         scope.launch {
@@ -595,7 +632,7 @@ class NearbyRepositoryImpl @Inject constructor(
                     val battery = batteryMonitor.getBatteryLevel()
                     val result = meshRouter.buildHeartbeat(battery, getConnectedPeers())
                     if (result is RoutingResult.Processed) {
-                        result.forwardTargets.forEach { dispatchToNearby(it) }
+                        result.forwardTargets.forEach { packetDispatcher.dispatchToNearby(it) }
                     }
                 }
             }
@@ -628,44 +665,7 @@ class NearbyRepositoryImpl @Inject constructor(
 
         scope.launch {
             sosBeaconAdvertiser.detectedBeacons.collect { beacon ->
-                when (val outcome = sosBeaconAuthenticator.verifyAndClassify(beacon)) {
-                    is com.meshlink.app.mesh.transport.SosBeaconAuthenticator.VerificationOutcome.Verified -> {
-                        val beaconJson = if (beacon.hasValidLocation && beacon.latitude != null && beacon.longitude != null) {
-                            """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "lat": ${beacon.latitude}, "lon": ${beacon.longitude}, "verifiedBleBeacon": true}"""
-                        } else {
-                            """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "verifiedBleBeacon": true}"""
-                        }.trimIndent()
-
-                        val domainPacket = MeshPacket(
-                            senderId = outcome.deviceId,
-                            receiverId = MeshPacket.BROADCAST_DEST,
-                            content = beaconJson,
-                            timestamp = System.currentTimeMillis(),
-                            type = MeshPacket.PacketType.SOS,
-                            messageId = if (beacon.nonce != null) {
-                                "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}-${beacon.nonce}"
-                            } else {
-                                "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}"
-                            },
-                            originId = outcome.deviceId,
-                            finalDestId = MeshPacket.BROADCAST_DEST,
-                            hopCount = 0,
-                            maxHops = 3,
-                            priority = 100,
-                            senderName = "${outcome.displayName} (Verified BLE)"
-                        )
-
-                        val result = meshRouter.route("sos-beacon-verified", domainPacket, _connectionStates.value.mapValues { it.key })
-                        handleRoutingResult(result, domainPacket, "sos-beacon-verified")
-                        _incomingPackets.emit(domainPacket)
-                    }
-                    is com.meshlink.app.mesh.transport.SosBeaconAuthenticator.VerificationOutcome.Quarantined -> {
-                        meshLogger.logEvent(
-                            "BLE_BEACON_QUARANTINED",
-                            "hash=${beacon.deviceIdHash} reason=${outcome.reason} listed=${outcome.acceptedIntoList}"
-                        )
-                    }
-                }
+                sosCoordinator.processDetectedBeacon(beacon)
             }
         }
 
@@ -686,97 +686,6 @@ class NearbyRepositoryImpl @Inject constructor(
                         meshtasticTransport.stop()
                     }
                 }
-            }
-        }
-    }
-
-    private fun sendHandshakePacket(endpointId: String) {
-        val packet = handshakeManager.createHandshakePacket(localDeviceId, endpointId)
-        val payload = Payload.fromBytes(packet.toBytes())
-        nearbyClient.sendPayload(
-            endpointId = endpointId,
-            payload = payload,
-            onSuccess = { Timber.d("Handshake sent to $endpointId") },
-            onFailure = { e ->
-                val (code, msg) = NearbyErrorMapper.mapException(e)
-                recordError(code, msg, endpointId, "sendHandshake", e)
-            }
-        )
-    }
-
-    private fun handleHandshake(endpointId: String, packet: MeshPacket) {
-        Timber.d("HANDSHAKE received from $endpointId (peerId=${packet.senderId})")
-        scope.launch(Dispatchers.IO) {
-            val success = handshakeManager.processHandshake(endpointId, packet.senderId, packet.content)
-            cancelTimeout(endpointId)
-            if (success) {
-                lastSeenTimestamps[endpointId] = System.currentTimeMillis()
-                endpointIdToDeviceId[endpointId] = packet.senderId
-                routingTable.addLink(localDeviceId, packet.senderId)
-                _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
-
-                val peerPubKeyBytes = Base64.decode(packet.content, Base64.NO_WRAP)
-                val sas = handshakeManager.computeSAS(peerPubKeyBytes)
-                _sasTokens.update { it + (endpointId to sas) }
-
-                val existingDevice = deviceRepository.getDeviceById(packet.senderId)
-                deviceRepository.upsertDevice(
-                    KnownDevice(
-                        deviceId = packet.senderId,
-                        displayName = nameToEndpointId.entries
-                            .firstOrNull { it.value == endpointId }?.key
-                            ?: existingDevice?.displayName
-                            ?: packet.senderId,
-                        publicKey = peerPubKeyBytes,
-                        lastSeen = System.currentTimeMillis(),
-                        lastLatitude = existingDevice?.lastLatitude,
-                        lastLongitude = existingDevice?.lastLongitude,
-                        isVerified = existingDevice?.isVerified ?: false
-                    )
-                )
-
-                val peers = getConnectedPeers()
-                val pending = meshRouter.flushPendingQueue(peers)
-                pending.forEach { target -> dispatchToNearby(target) }
-
-                locationSyncManager.onPeerConnected(packet.senderId)
-                sessionKeyStore.getSessionKey(endpointId)?.let { sessionKey ->
-                    try {
-                        val beaconJson = org.json.JSONObject().apply {
-                            put("beaconAuthSecret", Base64.encodeToString(sosBeaconKeyStore.getOrCreateLocalSecret(), Base64.NO_WRAP))
-                            put("displayName", userProfileManager.getDisplayName())
-                        }.toString()
-                        val encBytes = encryptionService.encrypt(beaconJson.toByteArray(Charsets.UTF_8), sessionKey)
-                        val keyPacket = MeshPacket(
-                            senderId = localDeviceId,
-                            receiverId = packet.senderId,
-                            content = "ENC1:" + Base64.encodeToString(encBytes, Base64.NO_WRAP),
-                            timestamp = System.currentTimeMillis(),
-                            type = MeshPacket.PacketType.STATUS_UPDATE,
-                            originId = localDeviceId,
-                            finalDestId = packet.senderId
-                        )
-                        nearbyClient.sendPayload(
-                            endpointId = endpointId,
-                            payload = Payload.fromBytes(keyPacket.toBytes()),
-                            onSuccess = { Timber.d("Shared encrypted BLE beacon secret with ${packet.senderId}") },
-                            onFailure = { e -> Timber.w(e, "Failed to share BLE beacon secret with ${packet.senderId}") }
-                        )
-                    } catch (e: Exception) {
-                        Timber.w(e, "Failed encrypting BLE beacon secret for ${packet.senderId}")
-                    }
-                }
-                meshLogger.logEvent("HANDSHAKE_OK", "ep=$endpointId peer=${packet.senderId} sas=$sas flushed=${pending.size}")
-                refreshDiagnostics()
-            } else {
-                meshLogger.logEvent("HANDSHAKE_FAILED", "ep=$endpointId peer=${packet.senderId}")
-                recordError(
-                    MeshErrorCode.DECRYPTION_FAILED,
-                    "Security handshake failed for peer (key mismatch or invalid key).",
-                    endpointId,
-                    "handshake_failed"
-                )
-                disconnect(endpointId)
             }
         }
     }
@@ -850,7 +759,7 @@ class NearbyRepositoryImpl @Inject constructor(
                         )
                     }
                 }
-                result.forwardTargets.forEach { target -> dispatchTarget(target) }
+                result.forwardTargets.forEach { target -> packetDispatcher.dispatchTarget(target) }
             }
             else -> Unit
         }
@@ -1052,57 +961,12 @@ class NearbyRepositoryImpl @Inject constructor(
     }
 
     override fun sendPacket(endpointId: String, packet: MeshPacket) {
-        val state = _connectionStates.value[endpointId]
-        if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
-            Timber.w("sendPacket: dropping — state=$state for $endpointId")
-            return
-        }
-        val peerDeviceId = endpointIdToDeviceId[endpointId] ?: run {
-            Timber.e("sendPacket: no peerDeviceId for $endpointId despite CONNECTED state")
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            val sessionKey = sessionKeyStore.getSessionKey(endpointId) ?: return@launch
-            val plaintextBytes = packet.content.toByteArray(Charsets.UTF_8)
-            val encryptedBytes = encryptionService.encrypt(plaintextBytes, sessionKey)
-            val encryptedContent = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
-            val localDisplayName = userProfileManager.getDisplayName()
-            val securePacket = packet.copy(
-                content = encryptedContent,
-                originId = localDeviceId,
-                finalDestId = peerDeviceId,
-                senderName = localDisplayName
-            )
-            messageRepository.insertMessage(
-                com.meshlink.app.domain.model.Message(
-                    id = securePacket.messageId,
-                    senderId = localDeviceId,
-                    receiverId = peerDeviceId,
-                    ciphertext = plaintextBytes,
-                    timestamp = securePacket.timestamp,
-                    delivered = false,
-                    senderName = localDisplayName
-                )
-            )
-            val payload = Payload.fromBytes(securePacket.toBytes())
-            nearbyClient.sendPayload(
-                endpointId = endpointId,
-                payload = payload,
-                onSuccess = {
-                    messagesSentCount.incrementAndGet()
-                    refreshDiagnostics()
-                },
-                onFailure = { e ->
-                    val (code, msg) = NearbyErrorMapper.mapException(e)
-                    recordError(code, msg, endpointId, "sendPacket", e)
-                    disconnect(endpointId)
-                    isAdvertising = false
-                    isDiscovering = false
-                    _isAdvertisingFlow.value = false
-                    _isDiscoveringFlow.value = false
-                    scheduleRestart()
-                }
-            )
+        packetDispatcher.sendDirectEncryptedPacket(endpointId, packet) {
+            isAdvertising = false
+            isDiscovering = false
+            _isAdvertisingFlow.value = false
+            _isDiscoveringFlow.value = false
+            scheduleRestart()
         }
     }
 
@@ -1116,7 +980,7 @@ class NearbyRepositoryImpl @Inject constructor(
                 timestamp = packet.timestamp
             )
             when (result) {
-                is RoutingResult.Processed -> result.forwardTargets.forEach { dispatchTarget(it) }
+                is RoutingResult.Processed -> result.forwardTargets.forEach { packetDispatcher.dispatchTarget(it) }
                 is RoutingResult.Queued -> Timber.i("Message queued for $finalDestDeviceId")
                 is RoutingResult.UnknownDestination -> {
                     val localDisplayName = userProfileManager.getDisplayName()
@@ -1143,118 +1007,17 @@ class NearbyRepositoryImpl @Inject constructor(
             val peers = getConnectedPeers()
             val result = meshRouter.buildBroadcast(content, peers)
             if (result is RoutingResult.Processed) {
-                result.forwardTargets.forEach { dispatchTarget(it) }
+                result.forwardTargets.forEach { packetDispatcher.dispatchTarget(it) }
             }
         }
     }
 
     override fun sendSos(content: String) {
-        scope.launch(Dispatchers.IO) {
-            val nowMs = System.currentTimeMillis()
-            val midnightMs = nowMs - (nowMs % 86_400_000L)
-            val delta = ((nowMs - midnightMs) / 1000).toInt().coerceIn(0, 65535)
-            val nonce = sosNonceGenerator.nextNonce()
-            val deviceHash = com.meshlink.app.mesh.transport.SosBeaconCodec.crc32(localDeviceId.toByteArray())
-            val generatedBeaconKey = "sos-$deviceHash-$delta-$nonce"
-
-            var finalContent = content
-            var beaconLat: Double? = null
-            var beaconLon: Double? = null
-            var emergencyType = com.meshlink.app.mesh.transport.SosBeaconCodec.EmergencyType.MEDICAL
-            var severity = 5
-
-            val trimmed = content.trim()
-            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                try {
-                    val json = org.json.JSONObject(trimmed)
-                    if (!json.has("beaconKey")) {
-                        json.put("beaconKey", generatedBeaconKey)
-                        finalContent = json.toString()
-                    }
-                    if (json.has("lat") || json.has("latitude")) {
-                        val parsedLat = if (json.has("lat")) json.optDouble("lat", Double.NaN) else json.optDouble("latitude", Double.NaN)
-                        if (!parsedLat.isNaN() && !parsedLat.isInfinite() && parsedLat in -90.0..90.0) {
-                            beaconLat = parsedLat
-                        }
-                    }
-                    if (json.has("lon") || json.has("longitude")) {
-                        val parsedLon = if (json.has("lon")) json.optDouble("lon", Double.NaN) else json.optDouble("longitude", Double.NaN)
-                        if (!parsedLon.isNaN() && !parsedLon.isInfinite() && parsedLon in -180.0..180.0) {
-                            beaconLon = parsedLon
-                        }
-                    }
-                    if (beaconLat == 0.0 && beaconLon == 0.0) {
-                        beaconLat = null
-                        beaconLon = null
-                    }
-                    if (beaconLat == null || beaconLon == null) {
-                        beaconLat = null
-                        beaconLon = null
-                    }
-                    if (json.has("emergencyType")) {
-                        val typeStr = json.optString("emergencyType", "")
-                        emergencyType = when (typeStr.uppercase()) {
-                            "LOST" -> com.meshlink.app.mesh.transport.SosBeaconCodec.EmergencyType.LOST
-                            "SECURITY" -> com.meshlink.app.mesh.transport.SosBeaconCodec.EmergencyType.SECURITY
-                            "OTHER", "GEAR", "NONE" -> com.meshlink.app.mesh.transport.SosBeaconCodec.EmergencyType.OTHER
-                            else -> com.meshlink.app.mesh.transport.SosBeaconCodec.EmergencyType.MEDICAL
-                        }
-                    }
-                    if (json.has("severity")) {
-                        val parsedSev = json.optInt("severity", 5)
-                        if (parsedSev in 1..5) severity = parsedSev
-                    }
-                } catch (e: Exception) {
-                    Timber.w(e, "NearbyRepositoryImpl: failed to parse JSON for SOS beacon advertising")
-                }
-            }
-
-            val peers = getConnectedPeers()
-            val result = meshRouter.buildSos(finalContent, peers)
-            if (result is RoutingResult.Processed) {
-                if (result.forwardTargets.isEmpty()) {
-                    recordError(
-                        MeshErrorCode.TRANSMISSION_FAILED,
-                        "No connected peer right now — SOS queued for delivery when a peer connects.",
-                        detail = "sendSos_no_peers"
-                    )
-                }
-                result.forwardTargets.forEach { dispatchTarget(it) }
-            }
-
-            val encoded = com.meshlink.app.mesh.transport.SosBeaconCodec.encode(
-                deviceId = localDeviceId,
-                latitude = beaconLat,
-                longitude = beaconLon,
-                emergencyType = emergencyType,
-                severity = severity,
-                nowMs = nowMs,
-                nonce = nonce,
-                authSecret = sosBeaconKeyStore.getOrCreateLocalSecret()
-            )
-            sosBeaconAdvertiser.startAdvertising(encoded)
-        }
+        sosCoordinator.sendSos(content)
     }
 
     override fun sendSosViaLoRa(content: String) {
-        scope.launch(Dispatchers.IO) {
-            val loraPacket = MeshPacket(
-                senderId = localDeviceId,
-                receiverId = MeshPacket.BROADCAST_DEST,
-                content = content,
-                timestamp = System.currentTimeMillis(),
-                type = MeshPacket.PacketType.SOS,
-                messageId = "lora-${java.util.UUID.randomUUID()}",
-                originId = localDeviceId,
-                finalDestId = MeshPacket.BROADCAST_DEST,
-                hopCount = 0,
-                maxHops = 3,
-                priority = 100
-            )
-            runCatching { meshtasticTransport.send(loraPacket) }
-                .onFailure { Timber.w(it, "NearbyRepositoryImpl: Meshtastic LoRa send unavailable, using Nearby/BLE fallback") }
-        }
-        sendSos(content)
+        sosCoordinator.sendSosViaLoRa(content)
     }
 
     override fun cancelSos() {
@@ -1324,78 +1087,8 @@ class NearbyRepositoryImpl @Inject constructor(
             .toMap()
     }
 
-    private fun dispatchTarget(target: ForwardTarget) {
-        if (target.transportType == com.meshlink.app.mesh.transport.TransportType.MESHTASTIC || target.endpointId == "meshtastic") {
-            scope.launch(Dispatchers.IO) {
-                meshtasticTransport.send(target.packet)
-            }
-        } else {
-            dispatchToNearby(target)
-        }
-    }
-
-    private fun dispatchToNearby(target: ForwardTarget) {
-        val (endpointId, packet) = target
-        val state = _connectionStates.value[endpointId]
-        if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
-            Timber.w("dispatchToNearby: skipping $endpointId — state=$state")
-            return
-        }
-
-        val sessionKey = sessionKeyStore.getSessionKey(endpointId)
-        if (sessionKey == null) {
-            recordError(
-                MeshErrorCode.UNAUTHENTICATED_PEER,
-                "Cannot send packet: secure session not established.",
-                endpointId,
-                "type=${packet.type}"
-            )
-            return
-        }
-
-        // Link-layer AES-256-GCM encryption for SOS & ACK packets over Nearby wire
-        val wirePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
-            val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
-            val encryptedBase64 = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
-            packet.copy(content = encryptedBase64)
-        } else {
-            packet
-        }
-
-        val wireBytes = wirePacket.toBytes()
-        if (wireBytes.size > MAX_PACKET_BYTES) {
-            recordError(
-                MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
-                "Message exceeds Nearby packet size limit (${MAX_PACKET_BYTES} bytes).",
-                endpointId,
-                "size=${wireBytes.size}"
-            )
-            return
-        }
-
-        val payload = Payload.fromBytes(wireBytes)
-        nearbyClient.sendPayload(
-            endpointId = endpointId,
-            payload = payload,
-            onSuccess = {
-                messagesSentCount.incrementAndGet()
-                when (packet.type) {
-                    MeshPacket.PacketType.SOS -> meshLogger.logEvent("SOS_SENT", "ep=$endpointId msgId=${packet.messageId}")
-                    MeshPacket.PacketType.ACK -> meshLogger.logEvent("ACK_SENT", "ep=$endpointId ackFor=${packet.content}")
-                    else -> Timber.d("Forwarded ${packet.type} msgId=${packet.messageId} hop=${packet.hopCount} -> $endpointId")
-                }
-                refreshDiagnostics()
-            },
-            onFailure = { e ->
-                val (code, userMsg) = NearbyErrorMapper.mapException(e)
-                recordError(code, userMsg, endpointId, "sendPayload_${packet.type}", e)
-                disconnect(endpointId)
-            }
-        )
-    }
-
     override fun dispatchRawPacket(endpointId: String, packet: MeshPacket) {
-        dispatchTarget(ForwardTarget(endpointId, packet))
+        packetDispatcher.dispatchTarget(ForwardTarget(endpointId, packet))
     }
 
     override fun pauseScanning() {

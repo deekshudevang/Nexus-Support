@@ -1,0 +1,696 @@
+"""Gateway synchronization, SOS ingestion, node telemetry, location sync, and push ACK routes."""
+
+import logging
+import time
+import uuid
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from app.api.legacy_auth import verify_operator_read
+from app.core.legacy_db import get_db
+from app.core.rbac import AuthenticatedActor, verify_gateway_actor
+from app.models.assignment import AssignmentModel
+from app.models.incident import IncidentModel
+from app.models.incident_event import IncidentEventModel
+from app.models.location_event import LocationEventModel
+from app.models.node import NodeStatusModel
+from app.models.outbox_event import OutboxEventModel
+from app.models.responder import ResponderModel
+from app.models.sos import SosPacketModel
+from app.services.alert_manager import alert_manager
+from app.services.audit_service import record_audit_log, record_system_error
+from app.services.outbox_publisher import process_outbox_batch
+from app.services.push_notification_service import push_fallback_service
+
+logger = logging.getLogger("meshlink.backend")
+router = APIRouter(tags=["Gateway Sync & Telemetry"])
+
+
+class SosPacket(BaseModel):
+    uuid: str = Field(..., min_length=1, max_length=128)
+    senderId: str = Field(..., min_length=1, max_length=128)
+    senderName: str = Field("", max_length=128)
+    emergencyType: str = Field(..., min_length=1, max_length=64)
+    severity: int = Field(..., ge=1, le=10)
+    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
+    gpsFixAvailable: Optional[bool] = Field(None)
+    message: str = Field(..., max_length=4096)
+    timestamp: int
+    status: str = Field(..., min_length=1, max_length=32)
+    hopCount: Optional[int] = Field(0, ge=0, le=255)
+    originChannel: Optional[str] = Field(None, max_length=32)
+    gatewayDeviceId: Optional[str] = Field(None, max_length=128)
+    relayDeviceId: Optional[str] = Field(None, max_length=128)
+    meshAckAt: Optional[int] = None
+
+
+class NodeStatus(BaseModel):
+    deviceId: str = Field(..., min_length=1, max_length=128)
+    displayName: str = Field(..., min_length=1, max_length=128)
+    role: str = Field(..., min_length=1, max_length=64)
+    batteryLevel: int = Field(..., ge=0, le=100)
+    needsHelp: bool
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    timestamp: int
+
+
+class LocationEventIn(BaseModel):
+    eventId: str = Field(..., min_length=1, max_length=128)
+    peerId: str = Field(..., min_length=1, max_length=128)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    accuracy: Optional[float] = Field(0.0)
+    timestamp: int
+    sequenceNumber: Optional[int] = Field(0)
+    signature: Optional[str] = Field("")
+    publicKey: Optional[str] = Field("")
+    syncStatus: Optional[int] = Field(0)
+
+
+class AssignmentAckRequest(BaseModel):
+    assignment_id: Optional[str] = None
+    status: str = "ACCEPTED"
+    notes: Optional[str] = None
+    device_id: Optional[str] = None
+    responder_id: Optional[str] = None
+
+
+class SosAckRequest(BaseModel):
+    recipient: str = Field(..., min_length=2, max_length=128)
+    signature: str = Field(..., min_length=16)
+
+
+class PushSubscribeRequest(BaseModel):
+    channel: str = Field(..., pattern="^(fcm|webpush)$")
+    token_or_endpoint: str = Field(..., min_length=8, max_length=2048)
+    p256dh: Optional[str] = Field(None, max_length=512)
+    auth_secret: Optional[str] = Field(None, max_length=256)
+
+
+@router.post("/api/sync/sos")
+@router.post("/api/v1/sync/sos")
+async def sync_sos(
+    packets: List[SosPacket],
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
+    x_device_id: Optional[str] = Header(None),
+    x_organization_id: Optional[str] = Header(None),
+    x_ack_assignment_ids: Optional[str] = Header(None),
+    x_assignment_updates: Optional[str] = Header(None),
+    device_id: Optional[str] = Query(None),
+    organization_id: Optional[str] = Query(None),
+    ack_assignment_ids: Optional[str] = Query(None),
+    assignment_updates: Optional[str] = Query(None),
+):
+    if len(packets) > 500:
+        raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 500 packets")
+
+    caller_org = actor.organization_id
+    if organization_id and organization_id.strip() != caller_org and actor.device_id:
+        raise HTTPException(status_code=403, detail="Cross-tenant organization query spoofing rejected")
+    dev_id = actor.device_id or x_device_id or device_id or "unspecified"
+
+    with get_db() as db:
+        count = 0
+        receipts = []
+        try:
+            enriched_packets = []
+            for p in packets:
+                has_fix = bool(
+                    p.gpsFixAvailable if p.gpsFixAvailable is not None else (p.latitude is not None and p.longitude is not None)
+                )
+                normalized_sender_name = (p.senderName or "").strip() or p.senderId or "Unknown Node"
+                gw_id = p.gatewayDeviceId or (None if dev_id == "unspecified" else dev_id)
+                relay_id = p.relayDeviceId or (gw_id if (p.hopCount or 0) > 0 and gw_id != p.senderId else None)
+                origin_channel = p.originChannel or (
+                    "MESH_RELAY"
+                    if ((p.hopCount or 0) > 0 or relay_id is not None or (gw_id and gw_id != p.senderId))
+                    else "DIRECT_CLOUD"
+                )
+                now_sec = int(time.time())
+                mesh_ack_ts = p.meshAckAt or (now_sec if p.status.upper() in ("ACKNOWLEDGED", "DELIVERED") else None)
+
+                sos_entry = db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
+                if not sos_entry:
+                    sos_entry = SosPacketModel(
+                        uuid=p.uuid,
+                        senderId=p.senderId,
+                        senderName=normalized_sender_name,
+                        emergencyType=p.emergencyType,
+                        severity=p.severity,
+                        latitude=p.latitude,
+                        longitude=p.longitude,
+                        gpsFixAvailable=has_fix,
+                        message=p.message,
+                        timestamp=p.timestamp,
+                        status=p.status,
+                        hopCount=p.hopCount or 0,
+                        originChannel=origin_channel,
+                        gatewayDeviceId=gw_id,
+                        relayDeviceId=relay_id,
+                        meshAckAt=mesh_ack_ts,
+                    )
+                    db.add(sos_entry)
+                else:
+                    sos_entry.senderId = p.senderId
+                    sos_entry.senderName = normalized_sender_name
+                    sos_entry.emergencyType = p.emergencyType
+                    sos_entry.severity = p.severity
+                    sos_entry.latitude = p.latitude
+                    sos_entry.longitude = p.longitude
+                    sos_entry.gpsFixAvailable = has_fix
+                    sos_entry.message = p.message
+                    sos_entry.timestamp = p.timestamp
+                    sos_entry.status = p.status
+                    sos_entry.hopCount = p.hopCount or 0
+                    sos_entry.originChannel = origin_channel
+                    sos_entry.gatewayDeviceId = gw_id or sos_entry.gatewayDeviceId
+                    sos_entry.relayDeviceId = relay_id or sos_entry.relayDeviceId
+                    if mesh_ack_ts and not sos_entry.meshAckAt:
+                        sos_entry.meshAckAt = mesh_ack_ts
+
+                prio = max(1, min(5, (p.severity + 1) // 2)) if p.severity else 3
+                inc = db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
+                if not inc:
+                    inc = IncidentModel(
+                        id=p.uuid,
+                        title=f"SOS: {p.emergencyType} from {normalized_sender_name}",
+                        description=p.message,
+                        category=p.emergencyType.upper(),
+                        priority=prio,
+                        severity=p.severity,
+                        status="REPORTED" if p.status in ["PENDING", "ACTIVE", "ACKNOWLEDGED", "DELIVERED", "SENT"] else p.status,
+                        organization_id=caller_org,
+                        source="MESH_SOS",
+                        origin_channel=origin_channel,
+                        gateway_device_id=gw_id,
+                        relay_device_id=relay_id,
+                        mesh_ack_at=mesh_ack_ts,
+                        reporter_name=normalized_sender_name,
+                        reporter_contact=p.senderId,
+                        latitude=p.latitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
+                        longitude=p.longitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
+                        version=1,
+                        created_at=p.timestamp,
+                        updated_at=now_sec,
+                    )
+                    db.add(inc)
+                    db.add(
+                        IncidentEventModel(
+                            incident_id=p.uuid,
+                            event_type="CLOUD_RECEIVED",
+                            from_status=None,
+                            to_status=inc.status,
+                            actor_id=gw_id or p.senderId,
+                            reason=f"Synced via {origin_channel}",
+                            payload={"origin_channel": origin_channel, "gateway_device_id": gw_id, "relay_device_id": relay_id, "hop_count": p.hopCount or 0},
+                            created_at=now_sec,
+                        )
+                    )
+                    if mesh_ack_ts:
+                        db.add(
+                            IncidentEventModel(
+                                incident_id=p.uuid,
+                                event_type="MESH_ACK",
+                                from_status="SENT",
+                                to_status="MESH_ACK",
+                                actor_id=relay_id or gw_id or p.senderId,
+                                reason="Authenticated peer mesh ACK recorded",
+                                payload={"mesh_ack_at": mesh_ack_ts},
+                                created_at=mesh_ack_ts,
+                            )
+                        )
+                    db.add(
+                        OutboxEventModel(
+                            event_id=f"evt_{uuid.uuid4().hex[:16]}",
+                            aggregate_type="SOS",
+                            aggregate_id=p.uuid,
+                            aggregate_version=1,
+                            event_type="sos.received",
+                            payload={
+                                "uuid": p.uuid,
+                                "senderId": p.senderId,
+                                "senderName": normalized_sender_name,
+                                "emergencyType": p.emergencyType,
+                                "severity": p.severity,
+                                "originChannel": origin_channel,
+                                "gatewayDeviceId": gw_id,
+                                "relayDeviceId": relay_id,
+                                "hopCount": p.hopCount or 0,
+                                "actor_id": gw_id or p.senderId,
+                            },
+                            created_at=now_sec,
+                        )
+                    )
+                    record_audit_log(
+                        db=db,
+                        event_type="SOS_RECEIVED",
+                        actor_id=gw_id or p.senderId,
+                        organization_id=caller_org,
+                        target_type="incident",
+                        target_id=p.uuid,
+                        details={"origin_channel": origin_channel, "severity": p.severity, "hop_count": p.hopCount or 0},
+                    )
+                else:
+                    inc.updated_at = now_sec
+                    inc.severity = p.severity
+                    if origin_channel:
+                        inc.origin_channel = origin_channel
+                    if gw_id:
+                        inc.gateway_device_id = gw_id
+                    if relay_id:
+                        inc.relay_device_id = relay_id
+                    if mesh_ack_ts and not inc.mesh_ack_at:
+                        inc.mesh_ack_at = mesh_ack_ts
+                    if p.latitude and (p.latitude != 0.0 or p.longitude != 0.0):
+                        inc.latitude = p.latitude
+                        inc.longitude = p.longitude
+
+                dumped = p.model_dump()
+                dumped["originChannel"] = origin_channel
+                dumped["gatewayDeviceId"] = gw_id
+                dumped["relayDeviceId"] = relay_id
+                dumped["meshAckAt"] = mesh_ack_ts
+                enriched_packets.append(dumped)
+
+                count += 1
+                logger.info("DEMO FLOW: SOS ingested from sender %s (UUID: %s, type: %s, severity: %s)", p.senderId, p.uuid, p.emergencyType, p.severity)
+                receipts.append({"uuid": p.uuid, "status": "ACKNOWLEDGED", "synced": True})
+
+            raw_updates = x_assignment_updates or assignment_updates or x_ack_assignment_ids or ack_assignment_ids
+            if raw_updates:
+                update_items = [i.strip() for i in raw_updates.split(",") if i.strip()]
+                now = int(time.time())
+                for item in update_items:
+                    if ":" in item:
+                        ack_id, target_status = item.split(":", 1)
+                        target_status = target_status.upper().strip()
+                    else:
+                        ack_id, target_status = item, "ACCEPTED"
+
+                    asgn = db.query(AssignmentModel).filter(
+                        AssignmentModel.id == ack_id,
+                        AssignmentModel.organization_id == caller_org,
+                    ).first()
+                    if asgn:
+                        asgn.status = target_status
+                        if target_status in ("ACCEPTED", "DECLINED"):
+                            asgn.responded_at = now
+                        if target_status in ("COMPLETED", "CANCELLED"):
+                            asgn.completed_at = now
+                        resp = db.query(ResponderModel).filter(
+                            ResponderModel.id == asgn.responder_id,
+                            ResponderModel.organization_id == caller_org,
+                        ).first()
+                        if resp:
+                            if target_status in ("ACCEPTED", "EN_ROUTE"):
+                                resp.availability = "ASSIGNED"
+                            elif target_status == "ON_SCENE":
+                                resp.availability = "ACTIVE"
+                            elif target_status in ("COMPLETED", "DECLINED", "CANCELLED"):
+                                resp.availability = "AVAILABLE"
+
+            relevant_ids = set()
+            if x_device_id:
+                relevant_ids.add(x_device_id)
+            if device_id:
+                relevant_ids.add(device_id)
+            for p in packets:
+                if p.senderId:
+                    relevant_ids.add(p.senderId)
+
+            downlink_list = []
+            if relevant_ids:
+                responders = db.query(ResponderModel).filter(
+                    ResponderModel.organization_id == caller_org,
+                    (ResponderModel.device_id.in_(relevant_ids)) | (ResponderModel.id.in_(relevant_ids)),
+                ).all()
+                target_resp_ids = {r.id for r in responders}.union(relevant_ids)
+                pending_asgns = (
+                    db.query(AssignmentModel)
+                    .filter(
+                        AssignmentModel.organization_id == caller_org,
+                        AssignmentModel.status == "DISPATCHED",
+                        AssignmentModel.responder_id.in_(target_resp_ids),
+                    )
+                    .order_by(AssignmentModel.offered_at.desc())
+                    .limit(50)
+                    .all()
+                )
+                for a in pending_asgns:
+                    inc = db.query(IncidentModel).filter(
+                        IncidentModel.id == a.incident_id,
+                        IncidentModel.organization_id == caller_org,
+                    ).first()
+                    downlink_list.append({
+                        "id": a.id,
+                        "incident_id": a.incident_id,
+                        "responder_id": a.responder_id,
+                        "status": a.status,
+                        "role": "LEAD",
+                        "notes": inc.title if inc else "Emergency Dispatch",
+                        "description": inc.description if inc else "",
+                        "latitude": inc.latitude if inc else None,
+                        "longitude": inc.longitude if inc else None,
+                        "severity": inc.severity if inc else 5,
+                        "priority": inc.priority if inc else 3,
+                        "offered_at": a.offered_at,
+                    })
+
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            record_system_error("sync_sos", str(e))
+            logger.error("Failed to sync SOS packets: %s", str(e))
+            raise HTTPException(status_code=500, detail="Database insertion error")
+
+    ws_subscribers = len(alert_manager.active_connections)
+    for ep in enriched_packets:
+        await alert_manager.broadcast_sos(ep)
+        if ws_subscribers == 0 or (ep.get("severity") and ep["severity"] >= 4):
+            await push_fallback_service.dispatch_push_fallback(ep)
+
+    with get_db() as outbox_db:
+        process_outbox_batch(outbox_db)
+
+    return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list}
+
+
+@router.post("/api/v1/sync/assignments/{assignment_id}/ack")
+@router.post("/api/sync/assignments/{assignment_id}/ack")
+@router.post("/api/v1/sync/assignments/{assignment_id}/status")
+@router.post("/api/sync/assignments/{assignment_id}/status")
+def ack_downlink_assignment(
+    assignment_id: str,
+    req: Optional[AssignmentAckRequest] = None,
+    x_device_id: Optional[str] = Header(None),
+    x_organization_id: Optional[str] = Header(None),
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
+):
+    with get_db() as db:
+        asgn = db.query(AssignmentModel).filter(AssignmentModel.id == assignment_id).first()
+        if not asgn or asgn.organization_id != actor.organization_id:
+            raise HTTPException(status_code=404, detail="Assignment not found")
+
+        caller_org = actor.organization_id
+        dev_id = actor.device_id or x_device_id or (req.device_id if req else None)
+        if dev_id:
+            responder = db.query(ResponderModel).filter(
+                (ResponderModel.device_id == dev_id) | (ResponderModel.id == dev_id),
+                ResponderModel.organization_id == caller_org,
+            ).first()
+            if responder and responder.id != asgn.responder_id:
+                raise HTTPException(status_code=403, detail="Device not authorized for this assignment")
+
+        current_status = asgn.status.upper().strip()
+        new_status = req.status.upper().strip() if req and req.status else "ACCEPTED"
+        allowed_statuses = {"DISPATCHED", "ACCEPTED", "DECLINED", "EN_ROUTE", "ON_SCENE", "COMPLETED", "CANCELLED"}
+        if new_status not in allowed_statuses:
+            raise HTTPException(status_code=400, detail=f"Invalid assignment status: {new_status}")
+
+        if new_status != current_status:
+            from app.services.dispatch_service import ALLOWED_ASSIGNMENT_TRANSITIONS
+
+            valid_targets = ALLOWED_ASSIGNMENT_TRANSITIONS.get(current_status, set())
+            if new_status not in valid_targets:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Illegal assignment transition from '{current_status}' to '{new_status}'",
+                )
+
+        now = int(time.time())
+        asgn.status = new_status
+        if new_status in ("ACCEPTED", "DECLINED"):
+            asgn.responded_at = now
+        if new_status in ("COMPLETED", "CANCELLED"):
+            asgn.completed_at = now
+
+        resp = db.query(ResponderModel).filter(
+            ResponderModel.id == asgn.responder_id,
+            ResponderModel.organization_id == caller_org,
+        ).first()
+        if resp:
+            if new_status in ("ACCEPTED", "EN_ROUTE"):
+                resp.availability = "ASSIGNED"
+            elif new_status == "ON_SCENE":
+                resp.availability = "ACTIVE"
+            elif new_status in ("COMPLETED", "DECLINED", "CANCELLED"):
+                resp.availability = "AVAILABLE"
+
+        db.commit()
+        return {
+            "status": "success",
+            "assignment_id": asgn.id,
+            "assignment_status": asgn.status,
+            "responder_availability": resp.availability if resp else None,
+        }
+
+
+@router.post("/api/sync/nodes")
+def sync_nodes(nodes: List[NodeStatus], _: AuthenticatedActor = Depends(verify_gateway_actor)):
+    if len(nodes) > 1000:
+        raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 1000 nodes")
+    with get_db() as db:
+        count = 0
+        try:
+            for n in nodes:
+                node_entry = db.query(NodeStatusModel).filter(NodeStatusModel.deviceId == n.deviceId).first()
+                if not node_entry:
+                    db.add(
+                        NodeStatusModel(
+                            deviceId=n.deviceId,
+                            displayName=n.displayName,
+                            role=n.role,
+                            batteryLevel=n.batteryLevel,
+                            needsHelp=n.needsHelp,
+                            latitude=n.latitude,
+                            longitude=n.longitude,
+                            timestamp=n.timestamp,
+                        )
+                    )
+                else:
+                    node_entry.displayName = n.displayName
+                    node_entry.role = n.role
+                    node_entry.batteryLevel = n.batteryLevel
+                    node_entry.needsHelp = n.needsHelp
+                    node_entry.latitude = n.latitude
+                    node_entry.longitude = n.longitude
+                    node_entry.timestamp = n.timestamp
+                count += 1
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error("Failed to sync nodes: %s", str(e))
+            raise HTTPException(status_code=500, detail="Database insertion error")
+    return {"status": "success", "synced_count": count}
+
+
+@router.post("/api/v1/sync/location")
+@router.post("/api/sync/location")
+def sync_location_events(
+    events: List[LocationEventIn],
+    x_organization_id: Optional[str] = Header(None),
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
+):
+    if len(events) > 5000:
+        raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 5000 location events")
+    caller_org = actor.organization_id
+    with get_db() as db:
+        count = 0
+        try:
+            for ev in events:
+                existing = db.query(LocationEventModel).filter(LocationEventModel.event_id == ev.eventId).first()
+                if not existing:
+                    db.add(
+                        LocationEventModel(
+                            event_id=ev.eventId,
+                            peer_id=ev.peerId,
+                            latitude=ev.latitude,
+                            longitude=ev.longitude,
+                            accuracy=ev.accuracy or 0.0,
+                            timestamp=ev.timestamp,
+                            sequence_number=ev.sequenceNumber or 0,
+                            signature=ev.signature or "",
+                            public_key=ev.publicKey or "",
+                            sync_status=1,
+                            organization_id=caller_org,
+                        )
+                    )
+                else:
+                    existing.latitude = ev.latitude
+                    existing.longitude = ev.longitude
+                    existing.accuracy = ev.accuracy or 0.0
+                    existing.timestamp = ev.timestamp
+
+                responder = db.query(ResponderModel).filter(
+                    ResponderModel.organization_id == caller_org,
+                    (ResponderModel.device_id == ev.peerId) | (ResponderModel.id == ev.peerId),
+                ).first()
+                if responder:
+                    responder.last_latitude = ev.latitude
+                    responder.last_longitude = ev.longitude
+                    responder.location_accuracy_m = ev.accuracy or 0.0
+                    responder.last_location_at = ev.timestamp
+                count += 1
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error("Failed to sync location events: %s", str(e))
+            raise HTTPException(status_code=500, detail="Database insertion error")
+    return {"success": True, "uploadedCount": count}
+
+
+@router.get("/api/v1/sync/location")
+@router.get("/api/sync/location")
+def fetch_location_events(
+    sinceTimestamp: Optional[int] = Query(0),
+    limit: int = Query(500, ge=1, le=5000),
+    x_organization_id: Optional[str] = Header(None),
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
+):
+    caller_org = actor.organization_id
+    with get_db() as db:
+        query = db.query(LocationEventModel).filter(LocationEventModel.organization_id == caller_org)
+        if sinceTimestamp and sinceTimestamp > 0:
+            query = query.filter(LocationEventModel.timestamp > sinceTimestamp)
+        records = query.order_by(LocationEventModel.timestamp.asc()).limit(limit).all()
+        return [
+            {
+                "eventId": r.event_id,
+                "peerId": r.peer_id,
+                "latitude": r.latitude,
+                "longitude": r.longitude,
+                "accuracy": r.accuracy,
+                "timestamp": r.timestamp,
+                "sequenceNumber": r.sequence_number,
+                "signature": r.signature,
+                "publicKey": r.public_key,
+                "syncStatus": 1,
+            }
+            for r in records
+        ]
+
+
+@router.get("/api/sos")
+def get_sos(
+    limit: int = Query(100, ge=1, le=1000),
+    severity_min: Optional[int] = Query(None, ge=1, le=10),
+    _: str = Depends(verify_operator_read),
+):
+    with get_db() as db:
+        query = db.query(SosPacketModel)
+        if severity_min is not None:
+            query = query.filter(SosPacketModel.severity >= severity_min)
+        rows = query.order_by(SosPacketModel.timestamp.desc()).limit(limit).all()
+        return [
+            {
+                "uuid": r.uuid,
+                "senderId": r.senderId,
+                "senderName": r.senderName,
+                "emergencyType": r.emergencyType,
+                "severity": r.severity,
+                "latitude": r.latitude,
+                "longitude": r.longitude,
+                "gpsFixAvailable": bool(r.gpsFixAvailable) if r.gpsFixAvailable is not None else True,
+                "message": r.message,
+                "timestamp": r.timestamp,
+                "status": r.status,
+                "hopCount": r.hopCount or 0,
+                "originChannel": r.originChannel or ("MESH_RELAY" if (r.hopCount or 0) > 0 else "DIRECT_CLOUD"),
+                "gatewayDeviceId": r.gatewayDeviceId,
+                "relayDeviceId": r.relayDeviceId,
+                "meshAckAt": r.meshAckAt,
+            }
+            for r in rows
+        ]
+
+
+@router.get("/api/nodes")
+def get_nodes(limit: int = Query(200, ge=1, le=1000), _: str = Depends(verify_operator_read)):
+    with get_db() as db:
+        rows = db.query(NodeStatusModel).order_by(NodeStatusModel.timestamp.desc()).limit(limit).all()
+        return [
+            {
+                "deviceId": r.deviceId,
+                "displayName": r.displayName,
+                "role": r.role,
+                "batteryLevel": r.batteryLevel,
+                "needsHelp": bool(r.needsHelp),
+                "latitude": r.latitude,
+                "longitude": r.longitude,
+                "timestamp": r.timestamp,
+            }
+            for r in rows
+        ]
+
+
+@router.post("/api/v1/sos/{sos_id}/ack")
+def acknowledge_sos_delivery(sos_id: str, req: SosAckRequest, _: str = Depends(verify_operator_read)):
+    try:
+        record = push_fallback_service.process_authenticated_ack(
+            message_id=sos_id,
+            recipient=req.recipient,
+            ack_signature=req.signature,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "status": "success",
+        "message_id": sos_id,
+        "delivery_status": record.status if record else "NOT_FOUND",
+        "delivered": push_fallback_service.is_delivered(sos_id),
+    }
+
+
+@router.post("/api/v1/push/subscribe")
+def subscribe_push_notifications(
+    req: PushSubscribeRequest,
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
+):
+    with get_db() as db:
+        sub = push_fallback_service.subscribe_target(
+            db=db,
+            actor_id=actor.actor_id,
+            organization_id=actor.organization_id,
+            channel=req.channel,
+            token_or_endpoint=req.token_or_endpoint,
+            p256dh=req.p256dh,
+            auth_secret=req.auth_secret,
+        )
+        return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
+
+
+@router.post("/api/v1/push/web-subscribe")
+def subscribe_web_push_operator(
+    req: PushSubscribeRequest,
+    actor_token: str = Depends(verify_operator_read),
+):
+    with get_db() as db:
+        sub = push_fallback_service.subscribe_target(
+            db=db,
+            actor_id=f"operator:{actor_token[:8]}",
+            organization_id="org-default",
+            channel=req.channel,
+            token_or_endpoint=req.token_or_endpoint,
+            p256dh=req.p256dh,
+            auth_secret=req.auth_secret,
+        )
+        return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
+
+
+@router.get("/api/v1/sos/{sos_id}/delivery-status")
+def get_sos_delivery_status(sos_id: str, _: str = Depends(verify_operator_read)):
+    record = push_fallback_service.delivery_records.get(sos_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="SOS delivery record not found")
+    return {
+        "message_id": sos_id,
+        "channel": record.channel,
+        "status": record.status,
+        "delivered": push_fallback_service.is_delivered(sos_id),
+        "acknowledged_at": record.acknowledged_at,
+        "attempts": record.attempt_count,
+    }

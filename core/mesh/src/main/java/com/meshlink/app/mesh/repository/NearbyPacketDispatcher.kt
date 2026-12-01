@@ -1,0 +1,201 @@
+package com.meshlink.app.mesh.repository
+
+import android.util.Base64
+import com.google.android.gms.nearby.connection.Payload
+import com.meshlink.app.crypto.cipher.EncryptionService
+import com.meshlink.app.crypto.session.SessionKeyStore
+import com.meshlink.app.domain.model.ConnectionState
+import com.meshlink.app.domain.model.Message
+import com.meshlink.app.domain.model.MeshErrorCode
+import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.repository.MessageRepository
+import com.meshlink.app.domain.repository.UserProfileManager
+import com.meshlink.app.mesh.routing.ForwardTarget
+import com.meshlink.app.mesh.transport.MeshtasticTransport
+import com.meshlink.app.mesh.transport.NearbyClient
+import com.meshlink.app.mesh.transport.TransportType
+import com.meshlink.app.mesh.util.MAX_PACKET_BYTES
+import com.meshlink.app.mesh.util.NearbyErrorMapper
+import com.meshlink.app.mesh.util.NexusMeshLogger
+import com.meshlink.app.mesh.util.toBytes
+import javax.crypto.SecretKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import timber.log.Timber
+
+/**
+ * Handles link-layer AES-256-GCM encryption/decryption and outbound packet delivery over
+ * Nearby Connections or Meshtastic transports on behalf of [NearbyRepositoryImpl].
+ */
+internal class NearbyPacketDispatcher(
+    private val nearbyClient: NearbyClient,
+    private val localDeviceId: String,
+    private val encryptionService: EncryptionService,
+    private val sessionKeyStore: SessionKeyStore,
+    private val messageRepository: MessageRepository,
+    private val userProfileManager: UserProfileManager,
+    private val meshtasticTransport: MeshtasticTransport,
+    private val meshLogger: NexusMeshLogger,
+    private val scope: CoroutineScope,
+    private val connectionStateFor: (String) -> ConnectionState?,
+    private val peerDeviceIdFor: (String) -> String?,
+    private val recordError: (MeshErrorCode, String, String?, String, Throwable?) -> Unit,
+    private val onPacketSent: () -> Unit,
+    private val disconnectEndpoint: (String) -> Unit,
+) {
+    fun decryptLinkPayload(
+        endpointId: String,
+        base64Ciphertext: String,
+        sessionKey: SecretKey,
+    ): String? {
+        val encryptedBytes = try {
+            Base64.decode(base64Ciphertext, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId invalid_base64")
+            recordError(
+                MeshErrorCode.DECRYPTION_FAILED,
+                "Failed to decode encrypted message from peer.",
+                endpointId,
+                "invalid_base64",
+                e,
+            )
+            return null
+        }
+        val plaintext = encryptionService.decrypt(encryptedBytes, sessionKey)
+        if (plaintext == null) {
+            meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId bad_gcm_tag")
+            recordError(
+                MeshErrorCode.DECRYPTION_FAILED,
+                "Security check failed: tampered or undecryptable SOS packet rejected.",
+                endpointId,
+                "gcm_auth_failed",
+                null,
+            )
+            return null
+        }
+        return String(plaintext, Charsets.UTF_8)
+    }
+
+    fun dispatchTarget(target: ForwardTarget) {
+        if (target.transportType == TransportType.MESHTASTIC || target.endpointId == "meshtastic") {
+            scope.launch(Dispatchers.IO) {
+                meshtasticTransport.send(target.packet)
+            }
+        } else {
+            dispatchToNearby(target)
+        }
+    }
+
+    fun dispatchToNearby(target: ForwardTarget) {
+        val (endpointId, packet) = target
+        val state = connectionStateFor(endpointId)
+        if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
+            Timber.w("dispatchToNearby: skipping $endpointId — state=$state")
+            return
+        }
+
+        val sessionKey = sessionKeyStore.getSessionKey(endpointId)
+        if (sessionKey == null) {
+            recordError(
+                MeshErrorCode.UNAUTHENTICATED_PEER,
+                "Cannot send packet: secure session not established.",
+                endpointId,
+                "type=${packet.type}",
+                null,
+            )
+            return
+        }
+
+        val wirePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
+            val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
+            val encryptedBase64 = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
+            packet.copy(content = encryptedBase64)
+        } else {
+            packet
+        }
+
+        val wireBytes = wirePacket.toBytes()
+        if (wireBytes.size > MAX_PACKET_BYTES) {
+            recordError(
+                MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                "Message exceeds Nearby packet size limit (${MAX_PACKET_BYTES} bytes).",
+                endpointId,
+                "size=${wireBytes.size}",
+                null,
+            )
+            return
+        }
+
+        val payload = Payload.fromBytes(wireBytes)
+        nearbyClient.sendPayload(
+            endpointId = endpointId,
+            payload = payload,
+            onSuccess = {
+                when (packet.type) {
+                    MeshPacket.PacketType.SOS -> meshLogger.logEvent("SOS_SENT", "ep=$endpointId msgId=${packet.messageId}")
+                    MeshPacket.PacketType.ACK -> meshLogger.logEvent("ACK_SENT", "ep=$endpointId ackFor=${packet.content}")
+                    else -> Timber.d("Forwarded ${packet.type} msgId=${packet.messageId} hop=${packet.hopCount} -> $endpointId")
+                }
+                onPacketSent()
+            },
+            onFailure = { e ->
+                val (code, userMsg) = NearbyErrorMapper.mapException(e)
+                recordError(code, userMsg, endpointId, "sendPayload_${packet.type}", e)
+                disconnectEndpoint(endpointId)
+            },
+        )
+    }
+
+    fun sendDirectEncryptedPacket(
+        endpointId: String,
+        packet: MeshPacket,
+        onTransportFailure: () -> Unit,
+    ) {
+        val state = connectionStateFor(endpointId)
+        if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
+            Timber.w("sendPacket: dropping — state=$state for $endpointId")
+            return
+        }
+        val peerDeviceId = peerDeviceIdFor(endpointId) ?: run {
+            Timber.e("sendPacket: no peerDeviceId for $endpointId despite CONNECTED state")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val sessionKey = sessionKeyStore.getSessionKey(endpointId) ?: return@launch
+            val plaintextBytes = packet.content.toByteArray(Charsets.UTF_8)
+            val encryptedBytes = encryptionService.encrypt(plaintextBytes, sessionKey)
+            val encryptedContent = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
+            val localDisplayName = userProfileManager.getDisplayName()
+            val securePacket = packet.copy(
+                content = encryptedContent,
+                originId = localDeviceId,
+                finalDestId = peerDeviceId,
+                senderName = localDisplayName,
+            )
+            messageRepository.insertMessage(
+                Message(
+                    id = securePacket.messageId,
+                    senderId = localDeviceId,
+                    receiverId = peerDeviceId,
+                    ciphertext = plaintextBytes,
+                    timestamp = securePacket.timestamp,
+                    delivered = false,
+                    senderName = localDisplayName,
+                )
+            )
+            val payload = Payload.fromBytes(securePacket.toBytes())
+            nearbyClient.sendPayload(
+                endpointId = endpointId,
+                payload = payload,
+                onSuccess = { onPacketSent() },
+                onFailure = { e ->
+                    val (code, msg) = NearbyErrorMapper.mapException(e)
+                    recordError(code, msg, endpointId, "sendPacket", e)
+                    disconnectEndpoint(endpointId)
+                    onTransportFailure()
+                },
+            )
+        }
+    }
+}
