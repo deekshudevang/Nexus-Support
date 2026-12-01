@@ -7,16 +7,22 @@ import com.meshlink.app.data.local.entity.SosPacketEntity
 import com.meshlink.app.data.remote.AdminActionResponse
 import com.meshlink.app.data.remote.AdminHealthDto
 import com.meshlink.app.data.remote.AdminLoginResponse
+import com.meshlink.app.data.remote.AdminUserDto
+import com.meshlink.app.data.remote.AuditLogDto
+import com.meshlink.app.data.remote.DeviceSummaryDto
 import com.meshlink.app.data.remote.DispatchAssignmentResponse
 import com.meshlink.app.data.remote.IncidentStatusChainDto
 import com.meshlink.app.data.remote.MeshBackendService
 import com.meshlink.app.data.remote.ResponderDto
 import com.meshlink.app.data.remote.SosSyncPacketDto
 import com.meshlink.app.data.remote.StatusChainStepDto
+import com.meshlink.app.data.security.AdminSessionStore
+import com.meshlink.app.data.security.PersistedAdminSession
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
@@ -221,6 +227,87 @@ class AdminDashboardViewModelTest {
         vm.refreshCloudData()
         advanceUntilIdle()
         assertTrue(!vm.uiState.value.isAuthenticated)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `supports device revoke, user CRUD, audit filter, map preview coords, and encrypted session unlock`() = runTest(testDispatcher) {
+        val sessionStore = mockk<AdminSessionStore>(relaxed = true)
+        every { sessionStore.readSession(any(), any()) } returns PersistedAdminSession(
+            authHeader = "Bearer saved.jwt.tok",
+            username = "chief",
+            role = "operator",
+            savedAtMs = 1_700_000_000_000L
+        )
+        every { sosDao.getAll() } returns flowOf(
+            listOf(
+                SosPacketEntity(
+                    uuid = "sos-geo-1",
+                    senderId = "node-geo",
+                    senderName = "Peak Alpha",
+                    emergencyType = "MEDICAL",
+                    severity = 9,
+                    latitude = 12.9716,
+                    longitude = 77.5946,
+                    message = "Location lock active",
+                    timestamp = 1726815000L
+                )
+            )
+        )
+        every { sosDao.getPendingCloudSyncCountFlow() } returns flowOf(0)
+
+        coEvery { backendService.getAdminHealth(any()) } returns AdminHealthDto("ok", "ok", 2, 0)
+        coEvery { backendService.getSosIncidents(any()) } returns emptyList()
+        coEvery { backendService.getResponders(any()) } returns emptyList()
+        coEvery { backendService.listDevices(any()) } returns listOf(
+            DeviceSummaryDto(id = "d1", device_id = "dev-alpha", role = "gateway", status = "ACTIVE")
+        )
+        coEvery { backendService.listAdminUsers(any()) } returns listOf(
+            AdminUserDto(id = 1, username = "chief", role = "operator", is_active = true)
+        )
+        coEvery { backendService.listAuditLogs(any(), any(), any(), any()) } returns listOf(
+            AuditLogDto(id = 7, event_type = "DEVICE_REVOKED", actor_id = "chief", target_type = "device", target_id = "dev-alpha")
+        )
+        coEvery { backendService.updateDeviceStatus("dev-alpha", any(), any()) } returns
+            DeviceSummaryDto(id = "d1", device_id = "dev-alpha", role = "gateway", status = "REVOKED")
+        coEvery { backendService.createAdminUser(any(), any()) } returns
+            AdminUserDto(id = 2, username = "dispatch1", role = "dispatcher", is_active = true)
+        coEvery { backendService.updateAdminUser(2, any(), any()) } returns
+            AdminUserDto(id = 2, username = "dispatch1", role = "commander", is_active = false)
+
+        val vm = AdminDashboardViewModel(sosDao, backendService, sessionStore)
+        val collectJob = launch { vm.incidents.collect() }
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.hasSavedSession)
+        assertEquals(12.9716, vm.incidents.value.first().latitude ?: 0.0, 0.0001)
+        assertEquals(77.5946, vm.incidents.value.first().longitude ?: 0.0, 0.0001)
+
+        vm.unlockSavedSession()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isAuthenticated)
+        assertEquals("dev-alpha", vm.uiState.value.devices.first().device_id)
+        assertEquals("chief", vm.uiState.value.users.first().username)
+        assertEquals("DEVICE_REVOKED", vm.uiState.value.auditLogs.first().event_type)
+
+        vm.updateDeviceStatus("dev-alpha", "REVOKED")
+        advanceUntilIdle()
+        coVerify { backendService.updateDeviceStatus("dev-alpha", match { it.status == "REVOKED" }, "Bearer saved.jwt.tok") }
+
+        vm.createUser("dispatch1", null, "Secret123!", "dispatcher")
+        advanceUntilIdle()
+        coVerify { backendService.createAdminUser(match { it.username == "dispatch1" && it.role == "dispatcher" }, "Bearer saved.jwt.tok") }
+
+        vm.updateUser(2, role = "commander", isActive = false)
+        advanceUntilIdle()
+        coVerify { backendService.updateAdminUser(2, match { it.role == "commander" && it.is_active == false }, "Bearer saved.jwt.tok") }
+
+        vm.loadAuditLogs("SOS_RECEIVED")
+        advanceUntilIdle()
+        coVerify { backendService.listAuditLogs("Bearer saved.jwt.tok", eventType = "SOS_RECEIVED", limit = 50) }
+
+        vm.signOut()
+        verify(exactly = 1) { sessionStore.clear() }
         collectJob.cancel()
     }
 }

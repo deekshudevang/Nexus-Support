@@ -5,6 +5,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -52,6 +53,40 @@ interface MeshBackendService {
 
     @GET("api/v1/admin/health")
     suspend fun getAdminHealth(@Header("Authorization") authHeader: String): AdminHealthDto
+
+    @GET("api/v1/devices")
+    suspend fun listDevices(@Header("Authorization") authHeader: String): List<DeviceSummaryDto>
+
+    @PATCH("api/v1/devices/{device_id}/status")
+    suspend fun updateDeviceStatus(
+        @Path("device_id") deviceId: String,
+        @Body req: DeviceStatusUpdateRequestDto,
+        @Header("Authorization") authHeader: String
+    ): DeviceSummaryDto
+
+    @GET("api/v1/admin/users")
+    suspend fun listAdminUsers(@Header("Authorization") authHeader: String): List<AdminUserDto>
+
+    @POST("api/v1/admin/users")
+    suspend fun createAdminUser(
+        @Body req: AdminUserCreateRequestDto,
+        @Header("Authorization") authHeader: String
+    ): AdminUserDto
+
+    @PATCH("api/v1/admin/users/{user_id}")
+    suspend fun updateAdminUser(
+        @Path("user_id") userId: Int,
+        @Body req: AdminUserUpdateRequestDto,
+        @Header("Authorization") authHeader: String
+    ): AdminUserDto
+
+    @GET("api/v1/admin/audit-logs")
+    suspend fun listAuditLogs(
+        @Header("Authorization") authHeader: String,
+        @Query("event_type") eventType: String? = null,
+        @Query("actor_id") actorId: String? = null,
+        @Query("limit") limit: Int = 50
+    ): List<AuditLogDto>
 
     @GET("api/sos")
     suspend fun getSosIncidents(@Header("Authorization") authHeader: String): List<SosSyncPacketDto>
@@ -319,4 +354,53 @@ data class MapsHealthDto(
     val failed: Int = 0,
     val cache_used_bytes: Long = 0L,
     val cache_max_bytes: Long = 0L
+)
+
+data class DeviceSummaryDto(
+    val id: String = "",
+    val device_id: String,
+    val role: String = "field_node",
+    val status: String = "ACTIVE",
+    val organization_id: String = "org-default",
+    val last_seen_at: Long? = null,
+    val created_at: Long = 0L
+)
+
+data class DeviceStatusUpdateRequestDto(
+    val status: String
+)
+
+data class AdminUserDto(
+    val id: Int,
+    val username: String,
+    val email: String? = null,
+    val role: String,
+    val status: String = "active",
+    val organization_id: String = "org-default",
+    val is_active: Boolean = true,
+    val last_login: Long? = null,
+    val created_at: Long = 0L
+)
+
+data class AdminUserCreateRequestDto(
+    val username: String,
+    val email: String? = null,
+    val password: String,
+    val role: String
+)
+
+data class AdminUserUpdateRequestDto(
+    val role: String? = null,
+    val is_active: Boolean? = null
+)
+
+data class AuditLogDto(
+    val id: Int,
+    val event_type: String,
+    val actor_id: String? = null,
+    val organization_id: String = "org-default",
+    val target_type: String? = null,
+    val target_id: String? = null,
+    val details: Map<String, Any?> = emptyMap(),
+    val created_at: Long = 0L
 )

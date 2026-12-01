@@ -27,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -69,6 +71,7 @@ fun AdminDashboardScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val incidents by viewModel.incidents.collectAsStateWithLifecycle()
     val pendingLocalCount by viewModel.pendingLocalSyncCount.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var usernameInput by remember { mutableStateOf("operator") }
     var secretInput by remember { mutableStateOf("") }
@@ -76,6 +79,8 @@ fun AdminDashboardScreen(
     var reassignMode by remember { mutableStateOf(false) }
     var closeTargetIncidentId by remember { mutableStateOf<String?>(null) }
     var closeNotesInput by remember { mutableStateOf("") }
+    var showCreateUserDialog by remember { mutableStateOf(false) }
+    var auditFilterInput by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -166,6 +171,23 @@ fun AdminDashboardScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Text(if (uiState.isLoading) "CONNECTING..." else "CONNECT COMMAND CONSOLE", fontWeight = FontWeight.Bold)
+                            }
+                            if (uiState.hasSavedSession) {
+                                OutlinedButton(
+                                    onClick = {
+                                        BiometricUnlockHelper.authenticateIfEnrolled(
+                                            context = context,
+                                            onAuthenticated = { viewModel.unlockSavedSession() },
+                                            onError = { _ -> viewModel.unlockSavedSession() }
+                                        )
+                                    },
+                                    enabled = !uiState.isLoading,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("UNLOCK ENCRYPTED SESSION (${uiState.savedSessionUsername ?: "operator"})")
+                                }
                             }
                         }
                     }
@@ -267,42 +289,168 @@ fun AdminDashboardScreen(
                 }
             }
 
-            item {
-                Text(
-                    text = "INCIDENT QUEUE (${incidents.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
+            if (uiState.isAuthenticated) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AdminDashboardTab.entries.forEach { tab ->
+                            FilterChip(
+                                selected = uiState.activeTab == tab,
+                                onClick = { viewModel.selectTab(tab) },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+                }
             }
 
-            if (incidents.isEmpty()) {
-                item {
-                    EmptyStateView(
-                        icon = Icons.Default.Info,
-                        title = "No Incidents Recorded",
-                        message = "Distress signals synced to cloud or stored locally via mesh will appear here."
-                    )
-                }
-            } else {
-                items(incidents, key = { it.uuid }) { inc ->
-                    AdminIncidentCard(
-                        incident = inc,
-                        isChainExpanded = uiState.selectedChainIncidentId == inc.uuid,
-                        chain = uiState.statusChains[inc.uuid],
-                        canCloudDispatch = uiState.isAuthenticated && uiState.responders.isNotEmpty(),
-                        canCloudClose = uiState.isAuthenticated && inc.status !in setOf("CLOSED", "RESOLVED", "CANCELLED"),
-                        onToggleChain = { viewModel.toggleStatusChain(inc.uuid) },
-                        onOpenAssignDialog = {
-                            reassignMode = inc.status in setOf("DISPATCHED", "ON_SCENE", "EN_ROUTE", "ACKNOWLEDGED")
-                            assignTargetIncidentId = inc.uuid
-                        },
-                        onEscalate = { viewModel.escalateIncident(inc.uuid) },
-                        onOpenCloseDialog = {
-                            closeNotesInput = ""
-                            closeTargetIncidentId = inc.uuid
+            when (if (uiState.isAuthenticated) uiState.activeTab else AdminDashboardTab.QUEUE) {
+                AdminDashboardTab.QUEUE -> {
+                    item {
+                        Text(
+                            text = "INCIDENT QUEUE (${incidents.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (incidents.isEmpty()) {
+                        item {
+                            EmptyStateView(
+                                icon = Icons.Default.Info,
+                                title = "No Incidents Recorded",
+                                message = "Distress signals synced to cloud or stored locally via mesh will appear here."
+                            )
                         }
-                    )
+                    } else {
+                        items(incidents, key = { it.uuid }) { inc ->
+                            AdminIncidentCard(
+                                incident = inc,
+                                isChainExpanded = uiState.selectedChainIncidentId == inc.uuid,
+                                chain = uiState.statusChains[inc.uuid],
+                                canCloudDispatch = uiState.isAuthenticated && uiState.responders.isNotEmpty(),
+                                canCloudClose = uiState.isAuthenticated && inc.status !in setOf("CLOSED", "RESOLVED", "CANCELLED"),
+                                onToggleChain = { viewModel.toggleStatusChain(inc.uuid) },
+                                onOpenAssignDialog = {
+                                    reassignMode = inc.status in setOf("DISPATCHED", "ON_SCENE", "EN_ROUTE", "ACKNOWLEDGED")
+                                    assignTargetIncidentId = inc.uuid
+                                },
+                                onEscalate = { viewModel.escalateIncident(inc.uuid) },
+                                onOpenCloseDialog = {
+                                    closeNotesInput = ""
+                                    closeTargetIncidentId = inc.uuid
+                                }
+                            )
+                        }
+                    }
+                }
+
+                AdminDashboardTab.DEVICES -> {
+                    item {
+                        Text(
+                            text = "ENROLLED DEVICES (${uiState.devices.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (uiState.devices.isEmpty()) {
+                        item {
+                            EmptyStateView(
+                                icon = Icons.Default.Info,
+                                title = "No Enrolled Devices",
+                                message = "Enrolled ECDSA field nodes and relays appear here once registered."
+                            )
+                        }
+                    } else {
+                        items(uiState.devices, key = { it.device_id }) { dev ->
+                            DeviceManagementCard(
+                                device = dev,
+                                onUpdateStatus = { nextStatus -> viewModel.updateDeviceStatus(dev.device_id, nextStatus) }
+                            )
+                        }
+                    }
+                }
+
+                AdminDashboardTab.USERS -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "CONSOLE ACCOUNTS (${uiState.users.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Button(
+                                onClick = { showCreateUserDialog = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("NEW USER")
+                            }
+                        }
+                    }
+                    if (uiState.users.isEmpty()) {
+                        item {
+                            EmptyStateView(
+                                icon = Icons.Default.Info,
+                                title = "No Organization Users Visible",
+                                message = "Requires operator role with user management permissions."
+                            )
+                        }
+                    } else {
+                        items(uiState.users, key = { it.id }) { user ->
+                            UserManagementCard(
+                                user = user,
+                                onChangeRole = { newRole -> viewModel.updateUser(user.id, role = newRole) },
+                                onToggleActive = { active -> viewModel.updateUser(user.id, isActive = active) }
+                            )
+                        }
+                    }
+                }
+
+                AdminDashboardTab.AUDIT -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = auditFilterInput,
+                                onValueChange = { auditFilterInput = it },
+                                label = { Text("Event type filter (e.g. SOS_RECEIVED)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { viewModel.loadAuditLogs(auditFilterInput) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("FILTER")
+                            }
+                        }
+                    }
+                    if (uiState.auditLogs.isEmpty()) {
+                        item {
+                            EmptyStateView(
+                                icon = Icons.Default.Info,
+                                title = "No Audit Entries",
+                                message = "Tenant-scoped security and dispatch audit logs appear here."
+                            )
+                        }
+                    } else {
+                        items(uiState.auditLogs, key = { it.id }) { logEntry ->
+                            AuditLogRowCard(log = logEntry)
+                        }
+                    }
                 }
             }
         }
@@ -366,6 +514,16 @@ fun AdminDashboardScreen(
             }
         )
     }
+
+    if (showCreateUserDialog) {
+        CreateAdminUserDialog(
+            onDismiss = { showCreateUserDialog = false },
+            onCreate = { u, e, p, r ->
+                showCreateUserDialog = false
+                viewModel.createUser(u, e, p, r)
+            }
+        )
+    }
 }
 
 @Composable
@@ -423,6 +581,14 @@ private fun AdminIncidentCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontFamily = FontFamily.Monospace
             )
+
+            if (incident.latitude != null && incident.longitude != null) {
+                IncidentMapPreviewBox(
+                    latitude = incident.latitude,
+                    longitude = incident.longitude,
+                    label = incident.senderName
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

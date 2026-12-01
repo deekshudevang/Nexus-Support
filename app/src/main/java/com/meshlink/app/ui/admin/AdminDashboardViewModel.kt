@@ -5,7 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.remote.AdminHealthDto
 import com.meshlink.app.data.remote.AdminLoginRequest
+import com.meshlink.app.data.remote.AdminUserCreateRequestDto
+import com.meshlink.app.data.remote.AdminUserDto
+import com.meshlink.app.data.remote.AdminUserUpdateRequestDto
+import com.meshlink.app.data.remote.AuditLogDto
 import com.meshlink.app.data.remote.CloseIncidentRequest
+import com.meshlink.app.data.remote.DeviceStatusUpdateRequestDto
+import com.meshlink.app.data.remote.DeviceSummaryDto
 import com.meshlink.app.data.remote.DispatchAssignmentRequest
 import com.meshlink.app.data.remote.EscalateRequest
 import com.meshlink.app.data.remote.IncidentStatusChainDto
@@ -14,6 +20,7 @@ import com.meshlink.app.data.remote.ReassignRequest
 import com.meshlink.app.data.remote.ResponderDto
 import com.meshlink.app.data.remote.SosSyncPacketDto
 import com.meshlink.app.data.remote.StatusChainStepDto
+import com.meshlink.app.data.security.AdminSessionStore
 import com.meshlink.app.domain.message.MessageContentMapper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,15 +46,31 @@ data class AdminIncidentItem(
     val originChannel: String,
     val gatewayDeviceId: String?,
     val relayDeviceId: String?,
-    val cloudSynced: Boolean
+    val cloudSynced: Boolean,
+    val latitude: Double? = null,
+    val longitude: Double? = null
 )
+
+enum class AdminDashboardTab(val label: String) {
+    QUEUE("Queue"),
+    DEVICES("Devices"),
+    USERS("Users"),
+    AUDIT("Audit")
+}
 
 data class AdminDashboardUiState(
     val isAuthenticated: Boolean = false,
     val operatorRole: String? = null,
+    val hasSavedSession: Boolean = false,
+    val savedSessionUsername: String? = null,
+    val activeTab: AdminDashboardTab = AdminDashboardTab.QUEUE,
     val isLoading: Boolean = false,
     val health: AdminHealthDto? = null,
     val responders: List<ResponderDto> = emptyList(),
+    val devices: List<DeviceSummaryDto> = emptyList(),
+    val users: List<AdminUserDto> = emptyList(),
+    val auditLogs: List<AuditLogDto> = emptyList(),
+    val auditEventTypeFilter: String = "",
     val statusChains: Map<String, IncidentStatusChainDto> = emptyMap(),
     val selectedChainIncidentId: String? = null,
     val errorMessage: String? = null,
@@ -55,14 +78,36 @@ data class AdminDashboardUiState(
 )
 
 @HiltViewModel
-class AdminDashboardViewModel @Inject constructor(
+class AdminDashboardViewModel private constructor(
     private val sosPacketDao: SosPacketDao,
-    private val backendService: MeshBackendService
+    private val backendService: MeshBackendService,
+    private val adminSessionStore: AdminSessionStore?,
+    @Suppress("UNUSED_PARAMETER") unused: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        sosPacketDao: SosPacketDao,
+        backendService: MeshBackendService,
+        adminSessionStore: AdminSessionStore
+    ) : this(sosPacketDao, backendService, adminSessionStore, Unit)
+
+    @androidx.annotation.VisibleForTesting
+    constructor(
+        sosPacketDao: SosPacketDao,
+        backendService: MeshBackendService
+    ) : this(sosPacketDao, backendService, null, Unit)
 
     private var authHeader: String? = null
 
-    private val _uiState = MutableStateFlow(AdminDashboardUiState())
+    private val _uiState = MutableStateFlow(
+        adminSessionStore?.readSession()?.let { saved ->
+            AdminDashboardUiState(
+                hasSavedSession = true,
+                savedSessionUsername = saved.username
+            )
+        } ?: AdminDashboardUiState()
+    )
     val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
 
     private val _cloudIncidents = MutableStateFlow<List<SosSyncPacketDto>>(emptyList())
@@ -90,7 +135,9 @@ class AdminDashboardViewModel @Inject constructor(
                 originChannel = channel,
                 gatewayDeviceId = dto.gatewayDeviceId,
                 relayDeviceId = dto.relayDeviceId,
-                cloudSynced = true
+                cloudSynced = true,
+                latitude = dto.latitude,
+                longitude = dto.longitude
             )
         }
 
@@ -108,7 +155,9 @@ class AdminDashboardViewModel @Inject constructor(
                     originChannel = if (entity.hopCount > 0) "MESH_RELAY" else "LOCAL_MESH",
                     gatewayDeviceId = null,
                     relayDeviceId = null,
-                    cloudSynced = entity.cloudSynced
+                    cloudSynced = entity.cloudSynced,
+                    latitude = entity.latitude.takeIf { it != 0.0 || entity.longitude != 0.0 },
+                    longitude = entity.longitude.takeIf { entity.latitude != 0.0 || it != 0.0 }
                 )
             }
         }
@@ -144,7 +193,16 @@ class AdminDashboardViewModel @Inject constructor(
                     }
                 }
                 authHeader = bearerHeader
-                _uiState.update { it.copy(isAuthenticated = true) }
+                val resolvedRole = _uiState.value.operatorRole ?: "operator"
+                val cleanUser = username.trim().ifBlank { "operator" }
+                adminSessionStore?.saveSession(bearerHeader, cleanUser, resolvedRole)
+                _uiState.update {
+                    it.copy(
+                        isAuthenticated = true,
+                        hasSavedSession = adminSessionStore != null,
+                        savedSessionUsername = cleanUser
+                    )
+                }
                 refreshCloudData()
             } catch (e: Exception) {
                 _uiState.update {
@@ -158,6 +216,30 @@ class AdminDashboardViewModel @Inject constructor(
         }
     }
 
+    fun selectTab(tab: AdminDashboardTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun unlockSavedSession() {
+        val saved = adminSessionStore?.readSession() ?: run {
+            _uiState.update {
+                it.copy(hasSavedSession = false, savedSessionUsername = null, errorMessage = "No saved admin session available")
+            }
+            return
+        }
+        authHeader = saved.authHeader
+        _uiState.update {
+            it.copy(
+                isAuthenticated = true,
+                operatorRole = saved.role,
+                savedSessionUsername = saved.username,
+                errorMessage = null,
+                actionBanner = "Unlocked encrypted session for ${saved.username}"
+            )
+        }
+        refreshCloudData()
+    }
+
     fun refreshCloudData() {
         val header = authHeader ?: return
         viewModelScope.launch {
@@ -166,6 +248,10 @@ class AdminDashboardViewModel @Inject constructor(
                 val health = backendService.getAdminHealth(header)
                 val sosList = backendService.getSosIncidents(header)
                 val responders = runCatching { backendService.getResponders(header) }.getOrDefault(emptyList())
+                val devices = runCatching { backendService.listDevices(header) }.getOrDefault(emptyList())
+                val users = runCatching { backendService.listAdminUsers(header) }.getOrDefault(emptyList())
+                val eventFilter = _uiState.value.auditEventTypeFilter.trim().ifBlank { null }
+                val logs = runCatching { backendService.listAuditLogs(header, eventType = eventFilter, limit = 50) }.getOrDefault(emptyList())
                 _cloudIncidents.value = sosList
                 _uiState.update {
                     it.copy(
@@ -173,6 +259,9 @@ class AdminDashboardViewModel @Inject constructor(
                         isAuthenticated = true,
                         health = health,
                         responders = responders,
+                        devices = devices,
+                        users = users,
+                        auditLogs = logs,
                         errorMessage = null
                     )
                 }
@@ -184,6 +273,106 @@ class AdminDashboardViewModel @Inject constructor(
                         errorMessage = "Cloud sync error: ${e.message ?: "unreachable"}"
                     )
                 }
+            }
+        }
+    }
+
+    fun updateDeviceStatus(deviceId: String, targetStatus: String) {
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                val updated = backendService.updateDeviceStatus(
+                    deviceId = deviceId,
+                    req = DeviceStatusUpdateRequestDto(status = targetStatus),
+                    authHeader = header
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        devices = it.devices.map { d -> if (d.device_id == deviceId) updated else d },
+                        actionBanner = "Device $deviceId set to ${updated.status}"
+                    )
+                }
+                refreshCloudData()
+            } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
+                _uiState.update { it.copy(isLoading = false, errorMessage = "Device update failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun createUser(username: String, email: String?, password: String, role: String) {
+        val cleanUser = username.trim()
+        if (cleanUser.length < 3 || password.length < 6) {
+            _uiState.update { it.copy(errorMessage = "Username >= 3 chars and password >= 6 chars required.") }
+            return
+        }
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                val created = backendService.createAdminUser(
+                    req = AdminUserCreateRequestDto(
+                        username = cleanUser,
+                        email = email?.trim()?.ifBlank { null },
+                        password = password,
+                        role = role
+                    ),
+                    authHeader = header
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        users = listOf(created) + it.users,
+                        actionBanner = "Created ${created.role} account '${created.username}'"
+                    )
+                }
+                refreshCloudData()
+            } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
+                _uiState.update { it.copy(isLoading = false, errorMessage = "Create user failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun updateUser(userId: Int, role: String? = null, isActive: Boolean? = null) {
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
+            try {
+                val updated = backendService.updateAdminUser(
+                    userId = userId,
+                    req = AdminUserUpdateRequestDto(role = role, is_active = isActive),
+                    authHeader = header
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        users = it.users.map { u -> if (u.id == userId) updated else u },
+                        actionBanner = "Updated '${updated.username}' (${updated.role}, ${if (updated.is_active) "active" else "suspended"})"
+                    )
+                }
+                refreshCloudData()
+            } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
+                _uiState.update { it.copy(isLoading = false, errorMessage = "Update user failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun loadAuditLogs(eventTypeFilter: String = _uiState.value.auditEventTypeFilter) {
+        _uiState.update { it.copy(auditEventTypeFilter = eventTypeFilter) }
+        val header = authHeader ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val cleanFilter = eventTypeFilter.trim().ifBlank { null }
+                val logs = backendService.listAuditLogs(header, eventType = cleanFilter, limit = 50)
+                _uiState.update { it.copy(isLoading = false, auditLogs = logs) }
+            } catch (e: Exception) {
+                if (handleAuthFailureIfExpired(e)) return@launch
+                _uiState.update { it.copy(isLoading = false, errorMessage = "Audit query failed: ${e.message}") }
             }
         }
     }
@@ -331,11 +520,14 @@ class AdminDashboardViewModel @Inject constructor(
     private fun handleAuthFailureIfExpired(e: Exception): Boolean {
         if (e is HttpException && (e.code() == 401 || e.code() == 403)) {
             authHeader = null
+            adminSessionStore?.clear()
             _cloudIncidents.value = emptyList()
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     isAuthenticated = false,
+                    hasSavedSession = false,
+                    savedSessionUsername = null,
                     operatorRole = null,
                     errorMessage = "Session expired or unauthorized (${e.code()}) — sign in again."
                 )
@@ -347,6 +539,7 @@ class AdminDashboardViewModel @Inject constructor(
 
     fun signOut() {
         authHeader = null
+        adminSessionStore?.clear()
         _cloudIncidents.value = emptyList()
         _uiState.value = AdminDashboardUiState()
     }
