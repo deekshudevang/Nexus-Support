@@ -213,4 +213,65 @@ describe('Admin & Dispatch Console Upgrades (Part 2)', () => {
     fireEvent.click(screen.getByTestId('theme-toggle'));
     expect(document.documentElement.getAttribute('data-theme')).toBe('sunlight');
   });
+
+  it('inspects and replays Push Dead-Letter Queue items in HEALTH view', async () => {
+    class SimpleWs {
+      constructor() {
+        setTimeout(() => this.onopen && this.onopen(), 5);
+      }
+      close() {}
+    }
+    global.WebSocket = SimpleWs;
+
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({
+      actor_id: 'user:1',
+      username: 'cmd1',
+      role: 'admin',
+      permissions: ['incident:read', 'incident:triage', 'audit:read'],
+    });
+    vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
+    vi.spyOn(api, 'requestWsTicket').mockResolvedValue('ticket-dlq');
+    vi.spyOn(api, 'fetchAdminHealth').mockResolvedValue({
+      backend_status: 'ok',
+      database_status: 'ok',
+      websocket_subscribers: 1,
+      outbox_queue_size: 0,
+      devices: [],
+    });
+    vi.spyOn(api, 'fetchAdminPushDeliveries').mockResolvedValue({
+      summary: { PENDING_ACK: 0, ACKNOWLEDGED: 0, FAILED_DLQ: 1, EXPIRED: 0 },
+      deliveries: [],
+    });
+    vi.spyOn(api, 'fetchAdminPushDlq').mockResolvedValueOnce([
+      {
+        id: 'dlq-item-99',
+        message_id: 'sos-999',
+        channel: 'fcm',
+        recipient: 'fcm:responder1',
+        attempts: 3,
+        reason: 'FCM HTTP 503',
+      },
+    ]).mockResolvedValue([]);
+    const replaySpy = vi.spyOn(api, 'replayAdminPushDlq').mockResolvedValue({ status: 'REPLAYED' });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('nav-tab-health')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('nav-tab-health'));
+
+    const replayBtn = await screen.findByTestId('replay-dlq-dlq-item-99');
+    expect(screen.getByTestId('push-dlq-panel')).toBeInTheDocument();
+    expect(screen.getByText('sos-999')).toBeInTheDocument();
+
+    fireEvent.click(replayBtn);
+
+    await waitFor(() => {
+      expect(replaySpy).toHaveBeenCalledWith(api.COOKIE_SESSION_MARKER, 'dlq-item-99');
+    });
+  });
 });

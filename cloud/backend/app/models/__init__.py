@@ -15,6 +15,11 @@ from app.models.idempotency_key import IdempotencyKeyModel
 from app.models.device import DeviceModel
 from app.models.location_event import LocationEventModel
 from app.models.map_region import MapRegionModel, MapDeviceQuotaModel
+from app.models.push_delivery import (
+    PushSubscriptionModel,
+    PushDeliveryRecordModel,
+    PushDeadLetterModel,
+)
 
 __all__ = [
     "SosPacketModel",
@@ -35,4 +40,7 @@ __all__ = [
     "LocationEventModel",
     "MapRegionModel",
     "MapDeviceQuotaModel",
+    "PushSubscriptionModel",
+    "PushDeliveryRecordModel",
+    "PushDeadLetterModel",
 ]

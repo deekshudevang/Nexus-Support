@@ -360,6 +360,11 @@ export const fetchAuditLogs = (token, filters = {}) => {
   return authJsonFetch(token, `/api/v1/admin/audit-logs${query ? `?${query}` : ''}`);
 };
 
+export const fetchAdminPushDeliveries = (token) => authJsonFetch(token, '/api/v1/admin/push/deliveries');
+export const fetchAdminPushDlq = (token) => authJsonFetch(token, '/api/v1/admin/push/dlq');
+export const replayAdminPushDlq = (token, dlqId) =>
+  authJsonFetch(token, `/api/v1/admin/push/dlq/${encodeURIComponent(dlqId)}/replay`, { method: 'POST' });
+
 export async function exportAuditLogsCsv(token, filters = {}) {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/v1/admin/audit-logs/export`);

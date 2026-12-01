@@ -54,6 +54,7 @@ from app.core.config import (
     RATE_LIMIT_WINDOW_SEC,
     REDIS_URL,
     validate_production_configuration,
+    validate_push_configuration,
 )
 from app.core.redis_state import (
     check_sliding_window_rate_limit,
@@ -63,6 +64,7 @@ from app.core.redis_state import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    validate_push_configuration()
     if verify_redis_startup_or_fail_closed():
         alert_manager.start_pubsub()
     try:
@@ -198,6 +200,11 @@ from app.models.outbox_event import OutboxEventModel
 from app.models.assignment import AssignmentModel
 from app.models.responder import ResponderModel
 from app.models.location_event import LocationEventModel
+from app.models.push_delivery import (
+    PushSubscriptionModel,
+    PushDeliveryRecordModel,
+    PushDeadLetterModel,
+)
 from app.models.map_region import MapRegionModel, MapDeviceQuotaModel
 
 def _ensure_additive_columns_sqlite(target_engine):
@@ -1178,6 +1185,49 @@ def acknowledge_sos_delivery(
         "delivery_status": record.status if record else "NOT_FOUND",
         "delivered": push_fallback_service.is_delivered(sos_id),
     }
+
+class PushSubscribeRequest(BaseModel):
+    channel: str = Field(..., pattern="^(fcm|webpush)$")
+    token_or_endpoint: str = Field(..., min_length=8, max_length=2048)
+    p256dh: Optional[str] = Field(None, max_length=512)
+    auth_secret: Optional[str] = Field(None, max_length=256)
+
+
+@app.post("/api/v1/push/subscribe")
+def subscribe_push_notifications(
+    req: PushSubscribeRequest,
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
+):
+    with get_db() as db:
+        sub = push_fallback_service.subscribe_target(
+            db=db,
+            actor_id=actor.actor_id,
+            organization_id=actor.organization_id,
+            channel=req.channel,
+            token_or_endpoint=req.token_or_endpoint,
+            p256dh=req.p256dh,
+            auth_secret=req.auth_secret,
+        )
+        return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
+
+
+@app.post("/api/v1/push/web-subscribe")
+def subscribe_web_push_operator(
+    req: PushSubscribeRequest,
+    actor_token: str = Depends(verify_operator_read),
+):
+    with get_db() as db:
+        sub = push_fallback_service.subscribe_target(
+            db=db,
+            actor_id=f"operator:{actor_token[:8]}",
+            organization_id="org-default",
+            channel=req.channel,
+            token_or_endpoint=req.token_or_endpoint,
+            p256dh=req.p256dh,
+            auth_secret=req.auth_secret,
+        )
+        return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
+
 
 @app.get("/api/v1/sos/{sos_id}/delivery-status")
 def get_sos_delivery_status(

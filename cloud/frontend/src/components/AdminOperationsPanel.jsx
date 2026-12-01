@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Activity,
   Database,
@@ -25,6 +25,8 @@ export default function AdminOperationsPanel({
   const [devices, setDevices] = useState([]);
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [pushDlq, setPushDlq] = useState([]);
+  const [pushSummary, setPushSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
@@ -45,13 +47,32 @@ export default function AdminOperationsPanel({
   const canManageUsers = !actor || perms.has('user:manage') || role === 'admin';
   const canReadAudit = !actor || perms.has('audit:read') || role === 'admin' || role === 'commander';
 
+  const onRefreshHealthRef = useRef(onRefreshHealth);
+  onRefreshHealthRef.current = onRefreshHealth;
+
   const loadPanelData = useCallback(async () => {
     if (!token) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      if (mode === 'HEALTH' && onRefreshHealth) {
-        await onRefreshHealth();
+      if (mode === 'HEALTH') {
+        const tasks = [];
+        if (onRefreshHealthRef.current) tasks.push(onRefreshHealthRef.current());
+        if (typeof api.fetchAdminPushDeliveries === 'function') {
+          tasks.push(
+            api.fetchAdminPushDeliveries(token)
+              .then((res) => setPushSummary(res?.summary || null))
+              .catch(() => {})
+          );
+        }
+        if (canReadAudit && typeof api.fetchAdminPushDlq === 'function') {
+          tasks.push(
+            api.fetchAdminPushDlq(token)
+              .then((rows) => setPushDlq(Array.isArray(rows) ? rows : []))
+              .catch(() => {})
+          );
+        }
+        await Promise.all(tasks);
       } else if (mode === 'ADMIN') {
         const tasks = [api.fetchV1Devices(token)];
         if (canManageUsers) tasks.push(api.fetchAdminUsers(token).catch(() => []));
@@ -71,7 +92,7 @@ export default function AdminOperationsPanel({
     } finally {
       setLoading(false);
     }
-  }, [token, mode, canManageUsers, canReadAudit, auditEventType, auditActorFilter, onRefreshHealth]);
+  }, [token, mode, canManageUsers, canReadAudit, auditEventType, auditActorFilter]);
 
   useEffect(() => {
     loadPanelData();
@@ -305,6 +326,70 @@ export default function AdminOperationsPanel({
                         <td className="py-2 pr-3">{d.status}</td>
                         <td className="py-2 pr-3 font-mono">{formatTs(d.last_seen_at)}</td>
                         <td className="py-2 font-mono">{d.battery_level != null ? `${d.battery_level}%` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-2" data-testid="push-dlq-panel">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">
+                Push Delivery & Dead-Letter Queue ({pushDlq.length} pending replay)
+              </h3>
+              {pushSummary && (
+                <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
+                  <span>PENDING_ACK: {pushSummary.PENDING_ACK || 0}</span>
+                  <span>ACK: {pushSummary.ACKNOWLEDGED || 0}</span>
+                  <span>FAILED_DLQ: {pushSummary.FAILED_DLQ || 0}</span>
+                </div>
+              )}
+            </div>
+            {pushDlq.length === 0 ? (
+              <p className="text-xs text-[var(--text-dim)]">No failed push deliveries in dead-letter queue.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border-tactical)] text-[var(--text-muted)]">
+                      <th className="py-2 pr-3">Message ID</th>
+                      <th className="py-2 pr-3">Channel</th>
+                      <th className="py-2 pr-3">Recipient</th>
+                      <th className="py-2 pr-3">Attempts</th>
+                      <th className="py-2 pr-3">Reason</th>
+                      <th className="py-2">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pushDlq.map((item) => (
+                      <tr key={item.id} className="border-b border-[var(--border-tactical)]/40">
+                        <td className="py-2 pr-3 font-mono">{item.message_id}</td>
+                        <td className="py-2 pr-3 uppercase">{item.channel}</td>
+                        <td className="py-2 pr-3">{item.recipient}</td>
+                        <td className="py-2 pr-3 font-mono">{item.attempts}</td>
+                        <td className="py-2 pr-3 text-[var(--text-muted)]">{item.reason}</td>
+                        <td className="py-2">
+                          <button
+                            type="button"
+                            data-testid={`replay-dlq-${item.id}`}
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              setSuccessMsg(null);
+                              try {
+                                const res = await api.replayAdminPushDlq(token, item.id);
+                                setSuccessMsg(`DLQ ${item.id}: ${res.status}`);
+                                await loadPanelData();
+                              } catch (err) {
+                                setErrorMsg(err.message || 'Replay failed');
+                              }
+                            }}
+                            className="min-h-[36px] px-2.5 rounded bg-[var(--accent-blue)] text-white text-[11px] font-bold"
+                          >
+                            REPLAY
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -20,6 +20,7 @@ from app.models.incident import IncidentModel
 from app.models.incident_event import IncidentEventModel
 from app.models.node import NodeStatusModel
 from app.models.outbox_event import OutboxEventModel
+from app.models.push_delivery import PushDeadLetterModel, PushDeliveryRecordModel
 from app.models.sos import SosPacketModel
 from app.models.user import UserModel
 from app.services import dispatch_service, incident_service
@@ -528,3 +529,97 @@ def update_org_user(
     db.commit()
     db.refresh(user)
     return user
+
+
+# ── Persistent Push Delivery & Dead-Letter Queue Inspection / Replay ─────────
+
+@router.get("/admin/push/deliveries")
+def list_push_deliveries(
+    limit: int = Query(50, ge=1, le=200),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_READ)),
+    db: Session = Depends(get_db_session),
+):
+    rows = (
+        db.query(PushDeliveryRecordModel)
+        .filter(PushDeliveryRecordModel.organization_id == actor.organization_id)
+        .order_by(PushDeliveryRecordModel.updated_at.desc())
+        .limit(limit)
+        .all()
+    )
+    summary = {"PENDING_ACK": 0, "ACKNOWLEDGED": 0, "FAILED_DLQ": 0, "EXPIRED": 0}
+    for r in rows:
+        summary[r.status] = summary.get(r.status, 0) + 1
+    return {
+        "summary": summary,
+        "deliveries": [
+            {
+                "id": r.id,
+                "message_id": r.message_id,
+                "recipient": r.recipient,
+                "channel": r.channel,
+                "status": r.status,
+                "attempt_count": r.attempt_count,
+                "last_error": r.last_error,
+                "created_at": r.created_at,
+                "updated_at": r.updated_at,
+                "acknowledged_at": r.acknowledged_at,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.get("/admin/push/dlq")
+def list_push_dlq(
+    include_replayed: bool = Query(False),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.AUDIT_READ)),
+    db: Session = Depends(get_db_session),
+):
+    q = db.query(PushDeadLetterModel).filter(PushDeadLetterModel.organization_id == actor.organization_id)
+    if not include_replayed:
+        q = q.filter(PushDeadLetterModel.replayed_at.is_(None))
+    rows = q.order_by(PushDeadLetterModel.failed_at.desc()).limit(100).all()
+    return [
+        {
+            "id": r.id,
+            "delivery_id": r.delivery_id,
+            "message_id": r.message_id,
+            "recipient": r.recipient,
+            "channel": r.channel,
+            "attempts": r.attempts,
+            "reason": r.reason,
+            "failed_at": r.failed_at,
+            "replayed_at": r.replayed_at,
+            "replayed_by": r.replayed_by,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/admin/push/dlq/{dlq_id}/replay")
+async def replay_push_dlq(
+    dlq_id: str,
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_TRIAGE)),
+    db: Session = Depends(get_db_session),
+):
+    try:
+        res = await push_fallback_service.replay_dlq_entry(
+            db=db,
+            dlq_id=dlq_id,
+            actor_id=actor.actor_id,
+            organization_id=actor.organization_id,
+        )
+    except KeyError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Push DLQ entry not found")
+
+    record_audit_log(
+        db=db,
+        event_type="PUSH_DLQ_REPLAY",
+        actor_id=actor.actor_id,
+        organization_id=actor.organization_id,
+        target_type="push_dlq",
+        target_id=dlq_id,
+        details=res,
+    )
+    db.commit()
+    return res

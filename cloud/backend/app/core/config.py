@@ -88,6 +88,17 @@ MAPS_GENERATOR_URL = os.getenv("MAPS_GENERATOR_URL", "").strip()
 MAPS_BUILD_TIMEOUT_SEC = int(os.getenv("MAPS_BUILD_TIMEOUT_SEC", "600"))
 MAPS_TTL_SEC = int(os.getenv("MAPS_TTL_SEC", str(30 * 24 * 3600)))
 
+# ── Push Delivery Configuration (FCM HTTP v1 & WebPush VAPID) ───────────────
+PUSH_DELIVERY_ENABLED = os.getenv("PUSH_DELIVERY_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+FCM_PROJECT_ID = os.getenv("FCM_PROJECT_ID", "").strip()
+FCM_SERVICE_ACCOUNT_JSON = os.getenv("FCM_SERVICE_ACCOUNT_JSON", "").strip()
+FCM_SERVICE_ACCOUNT_FILE = os.getenv("FCM_SERVICE_ACCOUNT_FILE", "").strip()
+FCM_ENDPOINT_URL = os.getenv("FCM_ENDPOINT_URL", "").strip()
+FCM_TOKEN_URI = os.getenv("FCM_TOKEN_URI", "").strip()
+WEBPUSH_VAPID_PUBLIC_KEY = os.getenv("WEBPUSH_VAPID_PUBLIC_KEY", "").strip()
+WEBPUSH_VAPID_PRIVATE_KEY = os.getenv("WEBPUSH_VAPID_PRIVATE_KEY", "").strip()
+WEBPUSH_VAPID_SUBJECT = os.getenv("WEBPUSH_VAPID_SUBJECT", "").strip()
+
 
 def validate_production_configuration(
     environment: str,
@@ -152,6 +163,55 @@ def validate_production_configuration(
             raise RuntimeError(
                 f"Unsafe production configuration: valid REDIS_URL (redis:// or rediss://) is mandatory in production, got '{redis_url}'."
             )
+
+
+def load_fcm_service_account() -> Optional[dict]:
+    """Load and parse FCM service account JSON from env string or file path."""
+    import json
+
+    raw_json = (os.getenv("FCM_SERVICE_ACCOUNT_JSON") or FCM_SERVICE_ACCOUNT_JSON).strip()
+    raw_file = (os.getenv("FCM_SERVICE_ACCOUNT_FILE") or FCM_SERVICE_ACCOUNT_FILE).strip()
+    if raw_json:
+        return json.loads(raw_json)
+    if raw_file:
+        with open(raw_file, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    return None
+
+
+def validate_push_configuration() -> None:
+    """Fail closed when PUSH_DELIVERY_ENABLED=true without valid FCM or WebPush credentials."""
+    enabled = os.getenv("PUSH_DELIVERY_ENABLED", str(PUSH_DELIVERY_ENABLED)).strip().lower() in ("1", "true", "yes")
+    if not enabled:
+        return
+
+    fcm_project = (os.getenv("FCM_PROJECT_ID") or FCM_PROJECT_ID).strip()
+    sa = None
+    sa_error = None
+    if (os.getenv("FCM_SERVICE_ACCOUNT_JSON") or FCM_SERVICE_ACCOUNT_JSON or os.getenv("FCM_SERVICE_ACCOUNT_FILE") or FCM_SERVICE_ACCOUNT_FILE):
+        try:
+            sa = load_fcm_service_account()
+        except Exception as exc:
+            sa_error = str(exc)
+
+    fcm_ok = bool(
+        fcm_project
+        and isinstance(sa, dict)
+        and sa.get("client_email")
+        and sa.get("private_key")
+    )
+    vapid_pub = (os.getenv("WEBPUSH_VAPID_PUBLIC_KEY") or WEBPUSH_VAPID_PUBLIC_KEY).strip()
+    vapid_priv = (os.getenv("WEBPUSH_VAPID_PRIVATE_KEY") or WEBPUSH_VAPID_PRIVATE_KEY).strip()
+    vapid_sub = (os.getenv("WEBPUSH_VAPID_SUBJECT") or WEBPUSH_VAPID_SUBJECT).strip()
+    webpush_ok = bool(vapid_pub and vapid_priv and vapid_sub)
+
+    if not fcm_ok and not webpush_ok:
+        detail = f" (service account parse error: {sa_error})" if sa_error else ""
+        raise RuntimeError(
+            "PUSH_DELIVERY_ENABLED=true requires valid FCM credentials "
+            "(FCM_PROJECT_ID + FCM_SERVICE_ACCOUNT_JSON/FILE) or WebPush VAPID credentials "
+            "(WEBPUSH_VAPID_PUBLIC_KEY + WEBPUSH_VAPID_PRIVATE_KEY + WEBPUSH_VAPID_SUBJECT)" + detail
+        )
 
 
 validate_production_configuration(
