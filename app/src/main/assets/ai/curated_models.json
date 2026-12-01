@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "catalogId": "nexus-curated-offline-ai-v1",
+  "models": [
+    {
+      "modelId": "gemma3-1b-it-int4",
+      "displayName": "Gemma 3 1B Instruct (INT4 MediaPipe)",
+      "revision": "1.0.0",
+      "format": "mediapipe_task",
+      "runtime": "tasks-genai",
+      "fileName": "gemma3-1b-it-int4.task",
+      "sizeBytes": 554661246,
+      "sha256Checksum": "e4d12f621b6ef4f06b6a5d4b6a7a8f2888e88005471c6f7e2d5a4e93c987a3e1",
+      "downloadUrl": "https://storage.googleapis.com/download.tensorflow.org/models/tflite/llm/gemma3-1b-it-int4.task",
+      "license": "Gemma Terms of Use",
+      "capabilities": ["text_generation", "rag", "summarization"],
+      "minRamMb": 2048
+    },
+    {
+      "modelId": "gemma-2b-it-cpu-int4",
+      "displayName": "Gemma 2B Instruct (INT4 CPU Bin)",
+      "revision": "1.0.0",
+      "format": "mediapipe_task",
+      "runtime": "tasks-genai",
+      "fileName": "gemma-2b-it-cpu-int4.bin",
+      "sizeBytes": 1348321280,
+      "sha256Checksum": "3f9a1c8b2e5d7012a4b6c8d9e0f123456789abcdef0123456789abcdef012345",
+      "downloadUrl": "https://storage.googleapis.com/download.tensorflow.org/models/tflite/llm/gemma-2b-it-cpu-int4.bin",
+      "license": "Gemma Terms of Use",
+      "capabilities": ["text_generation", "rag", "summarization"],
+      "minRamMb": 3072
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -364,6 +365,51 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+
+                    val dlProgress by viewModel.modelDownloadProgress.collectAsState()
+                    if (dlProgress != null) {
+                        val p = dlProgress!!
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Downloading ${p.modelId}: ${p.percent}% (${p.bytesDownloaded / 1024} KB / ${p.totalBytes / 1024} KB)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            LinearProgressIndicator(
+                                progress = { p.percent / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    viewModel.curatedModels.forEach { curated ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = curated.displayName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${curated.sizeBytes / (1024 * 1024)} MB • SHA-256: ${curated.sha256Checksum.take(10)}...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.downloadCuratedModel(curated) },
+                                enabled = dlProgress == null,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("Download")
+                            }
+                        }
                     }
 
                     Row(

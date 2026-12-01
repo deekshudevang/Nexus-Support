@@ -23,6 +23,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.ai.data.CuratedModelCatalog
+import com.meshlink.app.ai.data.CuratedModelDownloader
+import com.meshlink.app.ai.data.CuratedModelEntry
+import com.meshlink.app.ai.data.ModelDownloadProgress
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
 import com.meshlink.app.ai.model.AiCapabilityState
 import kotlinx.coroutines.launch
@@ -45,7 +49,7 @@ sealed interface ConnectionTestState {
 }
 
 @HiltViewModel
-class SettingsViewModel @Inject constructor(
+class SettingsViewModel private constructor(
     private val nearbyRepository: NearbyRepository,
     private val locationTracker: LocationTracker,
     val aiCoordinator: OfflineAiCoordinator,
@@ -55,8 +59,69 @@ class SettingsViewModel @Inject constructor(
     private val batteryMonitor: BatteryMonitor,
     private val backendService: MeshBackendService,
     private val sosPacketDao: SosPacketDao,
-    @ApplicationContext private val context: Context
+    private val context: Context,
+    private val curatedModelCatalog: CuratedModelCatalog?,
+    private val curatedModelDownloader: CuratedModelDownloader?,
+    @Suppress("UNUSED_PARAMETER") unused: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        nearbyRepository: NearbyRepository,
+        locationTracker: LocationTracker,
+        aiCoordinator: OfflineAiCoordinator,
+        modelAssetManager: ModelAssetManager,
+        settingsRepository: SettingsRepository,
+        adaptiveScanController: AdaptiveScanController,
+        batteryMonitor: BatteryMonitor,
+        backendService: MeshBackendService,
+        sosPacketDao: SosPacketDao,
+        @ApplicationContext context: Context,
+        curatedModelCatalog: CuratedModelCatalog,
+        curatedModelDownloader: CuratedModelDownloader
+    ) : this(
+        nearbyRepository,
+        locationTracker,
+        aiCoordinator,
+        modelAssetManager,
+        settingsRepository,
+        adaptiveScanController,
+        batteryMonitor,
+        backendService,
+        sosPacketDao,
+        context,
+        curatedModelCatalog,
+        curatedModelDownloader,
+        Unit
+    )
+
+    @androidx.annotation.VisibleForTesting
+    constructor(
+        nearbyRepository: NearbyRepository,
+        locationTracker: LocationTracker,
+        aiCoordinator: OfflineAiCoordinator,
+        modelAssetManager: ModelAssetManager,
+        settingsRepository: SettingsRepository,
+        adaptiveScanController: AdaptiveScanController,
+        batteryMonitor: BatteryMonitor,
+        backendService: MeshBackendService,
+        sosPacketDao: SosPacketDao,
+        context: Context
+    ) : this(
+        nearbyRepository,
+        locationTracker,
+        aiCoordinator,
+        modelAssetManager,
+        settingsRepository,
+        adaptiveScanController,
+        batteryMonitor,
+        backendService,
+        sosPacketDao,
+        context,
+        null,
+        null,
+        Unit
+    )
 
     val useNearby: StateFlow<Boolean> = settingsRepository.useNearby
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -118,6 +183,31 @@ class SettingsViewModel @Inject constructor(
 
     private val _canRollback = MutableStateFlow(false)
     val canRollback: StateFlow<Boolean> = _canRollback.asStateFlow()
+
+    val curatedModels: List<CuratedModelEntry> by lazy {
+        curatedModelCatalog?.loadCatalog() ?: emptyList()
+    }
+
+    val modelDownloadProgress: StateFlow<ModelDownloadProgress?> =
+        curatedModelDownloader?.progress ?: MutableStateFlow(null)
+
+    fun downloadCuratedModel(entry: CuratedModelEntry) {
+        val downloader = curatedModelDownloader ?: return
+        viewModelScope.launch {
+            _importStatus.value = "Downloading ${entry.displayName} (SHA-256 verified)..."
+            when (val res = downloader.downloadAndInstall(entry)) {
+                is com.meshlink.app.ai.model.AiResult.Success -> {
+                    _importStatus.value = "Verified & initializing ${entry.displayName}..."
+                    aiCoordinator.initialize()
+                    _importStatus.value = "Ready: ${res.data.name}"
+                    refreshRollbackState()
+                }
+                is com.meshlink.app.ai.model.AiResult.Failure -> {
+                    _importStatus.value = res.error.userRecoveryText
+                }
+            }
+        }
+    }
 
     init {
         refreshRollbackState()

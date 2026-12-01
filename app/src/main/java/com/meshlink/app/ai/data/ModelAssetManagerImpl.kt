@@ -478,14 +478,15 @@ class ModelAssetManagerImpl @Inject constructor(
                     queryName.endsWith(".litertlm") -> ".litertlm"
                     queryName.endsWith(".task") -> ".task"
                     queryName.endsWith(".bin") -> ".bin"
+                    queryName.endsWith(".gguf") -> ".gguf"
                     else -> ""
                 }
 
                 if (ext.isBlank()) {
                     tempFile.delete()
-                    AiLogger.w("Invalid model format '$queryName'. Supported extensions: .task, .bin, .litertlm")
+                    AiLogger.w("Invalid model format '$queryName'. Supported extensions: .task, .bin, .litertlm, .gguf")
                     return@withContext AiResult.Failure(
-                        AiError.RuntimeError("Invalid candidate format. Only .task, .bin, or .litertlm are supported.")
+                        AiError.RuntimeError("Invalid candidate format. Only .task, .bin, .litertlm, or .gguf are supported.")
                     )
                 }
 
