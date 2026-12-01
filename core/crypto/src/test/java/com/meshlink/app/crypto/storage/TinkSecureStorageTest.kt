@@ -23,6 +23,7 @@ class TinkSecureStorageTest {
 
     @Before
     fun setUp() {
+        KeystoreSecurityMonitor.resetForTesting()
         context = ApplicationProvider.getApplicationContext()
         storage = TinkSecureStorage(context, "test_secure_storage", "test_master_key")
         storage.clear()
@@ -72,5 +73,21 @@ class TinkSecureStorageTest {
 
         assertNull(storage.getString("key1"))
         assertNull(storage.getString("key2"))
+    }
+
+    @Test
+    fun softwareFallback_recordsVisibleDegradationInKeystoreSecurityMonitor() {
+        val status = KeystoreSecurityMonitor.status.value
+        assertTrue(
+            "Expected degraded keystore status under Robolectric software fallback",
+            status.isDegraded
+        )
+        val entry = status.degradedComponents.firstOrNull { it.component == "secure_storage:test_secure_storage" }
+        assertNotNull(entry)
+        assertTrue(entry!!.reason.isNotBlank())
+        assertTrue(status.summaryMessage().contains("secure_storage:test_secure_storage"))
+
+        KeystoreSecurityMonitor.reportHardwareKeystoreActive("secure_storage:test_secure_storage")
+        assertFalse(KeystoreSecurityMonitor.status.value.isDegraded)
     }
 }

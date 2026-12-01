@@ -1,6 +1,8 @@
 package com.meshlink.app.ui.settings
 
 import com.meshlink.app.BuildConfig
+import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
+import com.meshlink.app.ui.components.KeystoreDegradationBanner
 import com.meshlink.app.ui.components.NexusCard
 
 import androidx.compose.foundation.layout.*
@@ -579,6 +581,35 @@ fun SettingsScreen(
                     .defaultMinSize(minHeight = 48.dp)
             ) {
                 Text("Open Command & Admin Console", fontWeight = FontWeight.Bold)
+            }
+
+            val keystoreStatus by KeystoreSecurityMonitor.status.collectAsState()
+            Text(
+                text = "Keystore & Storage Security",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            if (keystoreStatus.isDegraded) {
+                KeystoreDegradationBanner(status = keystoreStatus)
+            } else {
+                NexusCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = "Hardware Keystore Active",
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Text(
+                            text = "Hardware AndroidKeyStore active for Tink AEAD and database passphrase.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             if (BuildConfig.DEBUG) {

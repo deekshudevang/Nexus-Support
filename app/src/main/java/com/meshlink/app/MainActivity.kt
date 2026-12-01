@@ -38,11 +38,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
 import android.Manifest
 import com.meshlink.app.map.OfflineMapSyncWorker
 import com.meshlink.app.service.NearbyService
+import com.meshlink.app.ui.components.KeystoreDegradationBanner
 import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.MeshBottomNavBar
 import com.meshlink.app.ui.navigation.bottomNavItems
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by settingsRepository.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
+            val keystoreStatus by KeystoreSecurityMonitor.status.collectAsStateWithLifecycle()
             MeshLinkTheme(themeMode = themeMode) {
                 if (permissionsGranted) {
                     val navController = rememberNavController()
@@ -140,10 +143,19 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     ) { innerPadding ->
-                        MeshLinkNavHost(
-                            navController = navController,
-                            modifier      = Modifier.padding(innerPadding)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            KeystoreDegradationBanner(status = keystoreStatus)
+                            MeshLinkNavHost(
+                                navController = navController,
+                                modifier      = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                        }
                     }
                 } else {
                     Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->

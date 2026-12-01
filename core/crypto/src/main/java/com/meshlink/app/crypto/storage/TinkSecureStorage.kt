@@ -7,6 +7,7 @@ import com.google.crypto.tink.Aead
 import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import java.security.KeyStore
 import timber.log.Timber
 
 /**
@@ -28,15 +29,38 @@ class TinkSecureStorage(
         val masterKeyUri = "android-keystore://$masterKeyAlias"
         val keysetPrefName = "${prefFileName}_keyset"
         
+        val componentName = "secure_storage:$prefFileName"
         val keysetHandle = try {
-            AndroidKeysetManager.Builder()
-                .withSharedPref(context, keysetPrefName, prefFileName)
-                .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
-                .withMasterKeyUri(masterKeyUri)
-                .build()
-                .keysetHandle
+            if (isKeyStoreAvailable()) {
+                AndroidKeysetManager.Builder()
+                    .withSharedPref(context, keysetPrefName, prefFileName)
+                    .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+                    .withMasterKeyUri(masterKeyUri)
+                    .build()
+                    .keysetHandle
+                    .also {
+                        KeystoreSecurityMonitor.reportHardwareKeystoreActive(componentName)
+                    }
+            } else {
+                KeystoreSecurityMonitor.reportSoftwareKeysetFallback(
+                    component = componentName,
+                    reason = "AndroidKeyStore provider unavailable"
+                )
+                @Suppress("DEPRECATION")
+                AndroidKeysetManager.Builder()
+                    .withSharedPref(context, keysetPrefName, prefFileName)
+                    .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+                    .doNotUseKeystore()
+                    .build()
+                    .keysetHandle
+            }
         } catch (e: Exception) {
-            Timber.w(e, "TinkSecureStorage: KeyStore KMS unavailable ($masterKeyUri), falling back to software keyset")
+            KeystoreSecurityMonitor.reportSoftwareKeysetFallback(
+                component = componentName,
+                reason = e.message ?: e::class.java.simpleName,
+                throwable = e
+            )
+            @Suppress("DEPRECATION")
             AndroidKeysetManager.Builder()
                 .withSharedPref(context, keysetPrefName, prefFileName)
                 .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
@@ -45,6 +69,16 @@ class TinkSecureStorage(
                 .keysetHandle
         }
         aead = keysetHandle.getPrimitive(Aead::class.java)
+    }
+
+    private fun isKeyStoreAvailable(): Boolean {
+        return try {
+            val ks = KeyStore.getInstance("AndroidKeyStore")
+            ks.load(null)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**

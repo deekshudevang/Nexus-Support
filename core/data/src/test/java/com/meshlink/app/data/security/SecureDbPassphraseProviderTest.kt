@@ -2,6 +2,7 @@ package com.meshlink.app.data.security
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -22,6 +23,8 @@ class SecureDbPassphraseProviderTest {
 
     @Before
     fun setUp() {
+        KeystoreSecurityMonitor.resetForTesting()
+        SecureDbPassphraseProvider.resetForTesting()
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("meshlink_db_secure_prefs", Context.MODE_PRIVATE)
             .edit()
@@ -84,5 +87,15 @@ class SecureDbPassphraseProviderTest {
 
         // Clean up
         legacyPrefsFile.delete()
+    }
+
+    @Test
+    fun softwareFallback_updatesKeystoreSecurityMonitor() {
+        SecureDbPassphraseProvider.getOrGeneratePassphrase(context)
+        val status = KeystoreSecurityMonitor.status.value
+        assertTrue(status.isDegraded)
+        val entry = status.degradedComponents.firstOrNull { it.component == "database_passphrase" }
+        assertNotNull(entry)
+        assertTrue(entry!!.reason.isNotBlank())
     }
 }

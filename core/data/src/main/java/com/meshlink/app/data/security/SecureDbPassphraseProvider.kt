@@ -6,6 +6,7 @@ import com.google.crypto.tink.Aead
 import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
 import timber.log.Timber
 import java.io.File
 import java.security.KeyStore
@@ -44,6 +45,8 @@ object SecureDbPassphraseProvider {
         }
     }
 
+    private const val COMPONENT_NAME = "database_passphrase"
+
     private fun createAead(context: Context): Aead {
         AeadConfig.register()
         return try {
@@ -55,19 +58,32 @@ object SecureDbPassphraseProvider {
                     .build()
                     .keysetHandle
                     .getPrimitive(Aead::class.java)
+                    .also {
+                        KeystoreSecurityMonitor.reportHardwareKeystoreActive(COMPONENT_NAME)
+                    }
             } else {
+                KeystoreSecurityMonitor.reportSoftwareKeysetFallback(
+                    component = COMPONENT_NAME,
+                    reason = "AndroidKeyStore provider unavailable"
+                )
                 AndroidKeysetManager.Builder()
                     .withSharedPref(context, TINK_KEYSET_NAME, "meshlink_keyset_prefs")
                     .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+                    .doNotUseKeystore()
                     .build()
                     .keysetHandle
                     .getPrimitive(Aead::class.java)
             }
         } catch (e: Exception) {
-            Timber.w(e, "AndroidKeyStore KMS unavailable, falling back to software keyset")
+            KeystoreSecurityMonitor.reportSoftwareKeysetFallback(
+                component = COMPONENT_NAME,
+                reason = e.message ?: e::class.java.simpleName,
+                throwable = e
+            )
             AndroidKeysetManager.Builder()
                 .withSharedPref(context, TINK_KEYSET_NAME, "meshlink_keyset_prefs")
                 .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+                .doNotUseKeystore()
                 .build()
                 .keysetHandle
                 .getPrimitive(Aead::class.java)
@@ -135,5 +151,10 @@ object SecureDbPassphraseProvider {
             Timber.w(e, "Could not extract legacy passphrase during migration")
             null
         }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    fun resetForTesting() {
+        cachedAead = null
     }
 }
