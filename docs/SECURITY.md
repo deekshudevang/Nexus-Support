@@ -75,3 +75,18 @@ In `cloud/backend/main.py` and `app/services/dispatch_service.py`:
    While packet contents are encrypted with Tink AEAD, Nearby Connections advertisements and BLE beacon metadata are unencrypted at the physical radio layer. An adversary with a spectrum analyzer or BLE sniffer can detect the physical presence and packet frequency of mesh devices in their immediate vicinity.
 3. **Decentralized Key Distribution & Web-of-Trust**:
    Public keys are currently exchanged during direct pairing. In the absence of a global certificate authority or established web-of-trust, initial ad-hoc key exchanges without out-of-band verification remain vulnerable to active local man-in-the-middle attacks.
+
+---
+
+## 5. TLS Certificate Pinning & Pin-Rotation Procedure
+
+- **Enforcement Policy:** `core/data/build.gradle.kts` enables `BuildConfig.ENABLE_TLS_PINNING = true` strictly for `release` and `staging` build types (only `debug` builds leave pinning disabled so local `10.0.2.2` / HTTP dev testing works without a runtime bypass flag).
+- **Primary + Backup Pin Configuration:** Set both SPKI SHA-256 hashes at build time via Gradle properties, `local.properties`, or environment variables:
+  - `MESHLINK_TLS_HOST=api.yourdomain.org`
+  - `MESHLINK_TLS_PIN_PRIMARY=sha256/<current-leaf-or-intermediate-spki-base64>`
+  - `MESHLINK_TLS_PIN_BACKUP=sha256/<next-standby-key-spki-base64>`
+- **Zero-Downtime Pin Rotation Runbook:**
+  1. Generate a standby keypair offline and compute its SPKI hash (`openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`).
+  2. Ship an app release with `MESHLINK_TLS_PIN_PRIMARY` (live cert) and `MESHLINK_TLS_PIN_BACKUP` (standby cert).
+  3. Wait for active field installs to adopt the release containing the backup pin, then deploy the standby certificate on Caddy/ingress.
+  4. In the following app release, promote the new live pin to `MESHLINK_TLS_PIN_PRIMARY` and rotate in a fresh `MESHLINK_TLS_PIN_BACKUP`.

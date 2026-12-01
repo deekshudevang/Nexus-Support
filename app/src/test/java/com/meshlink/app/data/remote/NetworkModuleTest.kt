@@ -5,14 +5,21 @@ import com.meshlink.app.domain.repository.SettingsRepository
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.CertificatePinner
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.PublicKey
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLPeerUnverifiedException
 
 class NetworkModuleTest {
 
@@ -76,5 +83,48 @@ class NetworkModuleTest {
         assertEquals("c2lnbmF0dXJl", recorded.getHeader("X-Device-Signature"))
         assertNotNull(recorded.getHeader("X-Device-Timestamp"))
         assertFalse(recorded.getHeader("X-Device-Nonce").isNullOrBlank())
+    }
+
+    @Test
+    fun `certificate pinner is disabled only when enforcePinning is false and enforces primary plus backup pins when true`() {
+        assertNull(NetworkModule.buildCertificatePinner("", "", "", enforcePinning = false))
+
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(256)
+        val livePub: PublicKey = kpg.generateKeyPair().public
+        val backupPub: PublicKey = kpg.generateKeyPair().public
+        val wrongPub: PublicKey = kpg.generateKeyPair().public
+
+        val liveCert = mockk<X509Certificate>(relaxed = true) { every { publicKey } returns livePub }
+        val backupCert = mockk<X509Certificate>(relaxed = true) { every { publicKey } returns backupPub }
+        val wrongCert = mockk<X509Certificate>(relaxed = true) { every { publicKey } returns wrongPub }
+
+        val primaryPin = CertificatePinner.pin(liveCert)
+        val backupPin = CertificatePinner.pin(backupCert)
+        val pinner = NetworkModule.buildCertificatePinner(
+            host = "api.meshlink.example",
+            primaryPin = primaryPin,
+            backupPin = backupPin,
+            enforcePinning = true
+        )!!
+
+        // Primary and backup certs both pass
+        pinner.check("api.meshlink.example", listOf(liveCert))
+        pinner.check("api.meshlink.example", listOf(backupCert))
+
+        // Unpinned rogue cert throws SSLPeerUnverifiedException
+        var failed = false
+        try {
+            pinner.check("api.meshlink.example", listOf(wrongCert))
+        } catch (_: SSLPeerUnverifiedException) {
+            failed = true
+        }
+        assertTrue("Expected SSLPeerUnverifiedException for unpinned certificate", failed)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `certificate pinner rejects duplicate primary and backup pins in enforced mode`() {
+        val pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        NetworkModule.buildCertificatePinner("api.meshlink.example", pin, pin, enforcePinning = true)
     }
 }

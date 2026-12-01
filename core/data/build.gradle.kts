@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -20,6 +21,17 @@ val backendStagingUrl: String = (project.findProperty("MESHLINK_STAGING_URL") as
     ?: localProps.getProperty("meshlink.staging.url", "https://staging.meshlink.app/")
 val backendProdUrl: String = (project.findProperty("MESHLINK_PROD_URL") as? String)
     ?: localProps.getProperty("meshlink.prod.url", "https://unconfigured.meshlink.invalid/")
+val tlsPinHost: String = System.getenv("MESHLINK_TLS_HOST")
+    ?: (project.findProperty("MESHLINK_TLS_HOST") as? String)
+    ?: localProps.getProperty("meshlink.tls.host")
+    ?: URI.create(backendProdUrl).host
+    ?: "unconfigured.meshlink.invalid"
+val tlsPinPrimary: String = System.getenv("MESHLINK_TLS_PIN_PRIMARY")
+    ?: (project.findProperty("MESHLINK_TLS_PIN_PRIMARY") as? String)
+    ?: localProps.getProperty("meshlink.tls.pin.primary", "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+val tlsPinBackup: String = System.getenv("MESHLINK_TLS_PIN_BACKUP")
+    ?: (project.findProperty("MESHLINK_TLS_PIN_BACKUP") as? String)
+    ?: localProps.getProperty("meshlink.tls.pin.backup", "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=")
 
 android {
     namespace = "com.meshlink.app.data"
@@ -35,6 +47,10 @@ android {
             buildConfigField("String", "GATEWAY_KEY", "\"${project.findProperty("MESHLINK_GATEWAY_KEY") ?: ""}\"")
             buildConfigField("String", "BACKEND_BASE_URL", "\"$backendProdUrl\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_HTTP", "false")
+            buildConfigField("boolean", "ENABLE_TLS_PINNING", "true")
+            buildConfigField("String", "TLS_PIN_HOST", "\"$tlsPinHost\"")
+            buildConfigField("String", "TLS_PIN_PRIMARY", "\"$tlsPinPrimary\"")
+            buildConfigField("String", "TLS_PIN_BACKUP", "\"$tlsPinBackup\"")
         }
         create("staging") {
             initWith(getByName("debug"))
@@ -42,11 +58,19 @@ android {
             buildConfigField("String", "GATEWAY_KEY", "\"${project.findProperty("MESHLINK_STAGING_GATEWAY_KEY") ?: gatewayDevKey}\"")
             buildConfigField("String", "BACKEND_BASE_URL", "\"$backendStagingUrl\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_HTTP", "false")
+            buildConfigField("boolean", "ENABLE_TLS_PINNING", "true")
+            buildConfigField("String", "TLS_PIN_HOST", "\"${URI.create(backendStagingUrl).host ?: tlsPinHost}\"")
+            buildConfigField("String", "TLS_PIN_PRIMARY", "\"$tlsPinPrimary\"")
+            buildConfigField("String", "TLS_PIN_BACKUP", "\"$tlsPinBackup\"")
         }
         debug {
             buildConfigField("String", "GATEWAY_KEY", "\"$gatewayDevKey\"")
             buildConfigField("String", "BACKEND_BASE_URL", "\"$backendDevUrl\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_HTTP", "true")
+            buildConfigField("boolean", "ENABLE_TLS_PINNING", "false")
+            buildConfigField("String", "TLS_PIN_HOST", "\"\"")
+            buildConfigField("String", "TLS_PIN_PRIMARY", "\"\"")
+            buildConfigField("String", "TLS_PIN_BACKUP", "\"\"")
         }
     }
 

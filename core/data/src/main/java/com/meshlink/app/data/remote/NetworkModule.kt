@@ -7,6 +7,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import okhttp3.CertificatePinner
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okio.Buffer
@@ -24,6 +25,37 @@ object NetworkModule {
     internal const val PLACEHOLDER_HOST = "meshlink.local"
     private const val PLACEHOLDER_BASE_URL = "https://$PLACEHOLDER_HOST/"
 
+    @androidx.annotation.VisibleForTesting
+    fun buildCertificatePinner(
+        host: String,
+        primaryPin: String,
+        backupPin: String,
+        enforcePinning: Boolean
+    ): CertificatePinner? {
+        if (!enforcePinning) return null
+        val cleanHost = host.trim()
+        val cleanPrimary = primaryPin.trim()
+        val cleanBackup = backupPin.trim()
+        require(cleanHost.isNotEmpty()) { "TLS pinning host must be configured in non-debug builds" }
+        require(cleanPrimary.startsWith("sha256/") && cleanPrimary.length > 16) {
+            "Primary TLS SPKI pin must use sha256/... format"
+        }
+        require(cleanBackup.startsWith("sha256/") && cleanBackup.length > 16 && cleanBackup != cleanPrimary) {
+            "Backup TLS SPKI pin must be configured and distinct from primary pin"
+        }
+        return CertificatePinner.Builder()
+            .add(cleanHost, cleanPrimary, cleanBackup)
+            .build()
+    }
+
+    private fun defaultCertificatePinner(): CertificatePinner? =
+        buildCertificatePinner(
+            host = BuildConfig.TLS_PIN_HOST,
+            primaryPin = BuildConfig.TLS_PIN_PRIMARY,
+            backupPin = BuildConfig.TLS_PIN_BACKUP,
+            enforcePinning = BuildConfig.ENABLE_TLS_PINNING
+        )
+
     fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient =
         createOkHttpClient(settingsRepository, keyProvider = null)
 
@@ -36,12 +68,17 @@ object NetworkModule {
 
     internal fun createOkHttpClient(
         settingsRepository: SettingsRepository,
-        keyProvider: KeyProvider? = null
+        keyProvider: KeyProvider? = null,
+        certificatePinner: CertificatePinner? = defaultCertificatePinner()
     ): OkHttpClient {
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
+        if (certificatePinner != null) {
+            builder.certificatePinner(certificatePinner)
+        }
+        return builder
             .addInterceptor { chain ->
                 val original = chain.request()
                 val targetBaseStr = settingsRepository.getEffectiveBackendBaseUrl()
