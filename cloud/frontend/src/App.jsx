@@ -10,8 +10,8 @@ import DispatchPanel from './components/DispatchPanel';
 import EventTimeline from './components/EventTimeline';
 import AdminOperationsPanel from './components/AdminOperationsPanel';
 
-const TOKEN_STORAGE_KEY = 'meshlink_op_token';
 const THEME_STORAGE_KEY = 'meshlink_theme';
+const COOKIE_SESSION = api.COOKIE_SESSION_MARKER || '__cookie_session__';
 
 function mergeByUuid(existing, incoming) {
   const map = new Map();
@@ -27,7 +27,7 @@ function mergeByUuid(existing, incoming) {
 }
 
 export default function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_STORAGE_KEY) || null);
+  const [token, setToken] = useState(null);
   const [authError, setAuthError] = useState(null);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
 
@@ -58,6 +58,7 @@ export default function App() {
   const reconnectAttemptsRef = useRef(0);
   const soundEnabledRef = useRef(soundEnabled);
   const lastSeqRef = useRef(0);
+  const hasConnectedWsRef = useRef(false);
   soundEnabledRef.current = soundEnabled;
 
   useEffect(() => {
@@ -125,8 +126,12 @@ export default function App() {
       socket.onopen = async () => {
         setWsStatus('LIVE');
         reconnectAttemptsRef.current = 0;
+        const isReconnect = hasConnectedWsRef.current;
+        hasConnectedWsRef.current = true;
         // Backfill missed events & incidents from REST on every reconnect
-        await refreshTacticalState();
+        if (isReconnect) {
+          await refreshTacticalState();
+        }
         if (typeof api.fetchV1Replay === 'function' && lastSeqRef.current > 0) {
           try {
             const res = await api.fetchV1Replay(token, lastSeqRef.current, 100);
@@ -209,6 +214,25 @@ export default function App() {
   }, [token, refreshTacticalState]);
 
   useEffect(() => {
+    let active = true;
+    if (typeof api.fetchCurrentActor === 'function') {
+      api.fetchCurrentActor(COOKIE_SESSION)
+        .then((actorData) => {
+          if (active && actorData && (actorData.actor_id || actorData.username || actorData.role)) {
+            setActor(actorData);
+            setToken(COOKIE_SESSION);
+          }
+        })
+        .catch(() => {
+          // No active HttpOnly cookie session
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (token) {
       requestNotificationPermission();
       refreshTacticalState({ showSpinner: true });
@@ -229,21 +253,13 @@ export default function App() {
     setIsAuthenticating(true);
     setAuthError(null);
     try {
-      const initialSos = await api.fetchSosPackets(inputTokenOrPassword);
-      if (Array.isArray(initialSos)) {
-        setIncidents((prev) => mergeByUuid(prev, initialSos));
+      const res = await api.loginOperator(inputTokenOrPassword, username);
+      if (res?.csrf_token && typeof api.setCsrfToken === 'function') {
+        api.setCsrfToken(res.csrf_token);
       }
-      sessionStorage.setItem(TOKEN_STORAGE_KEY, inputTokenOrPassword);
-      setToken(inputTokenOrPassword);
+      setToken(COOKIE_SESSION);
     } catch {
-      try {
-        const res = await api.loginOperator(inputTokenOrPassword, username);
-        const validToken = res.access_token || res.token || inputTokenOrPassword;
-        sessionStorage.setItem(TOKEN_STORAGE_KEY, validToken);
-        setToken(validToken);
-      } catch {
-        setAuthError('Invalid operator token or password. Access Denied.');
-      }
+      setAuthError('Invalid operator token or password. Access Denied.');
     } finally {
       setIsAuthenticating(false);
     }
@@ -255,7 +271,10 @@ export default function App() {
       wsRef.current.close();
     }
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (typeof api.logoutOperator === 'function') {
+      api.logoutOperator(token).catch(() => {});
+    }
+    hasConnectedWsRef.current = false;
     setToken(null);
     setIncidents([]);
     setNodes([]);

@@ -12,7 +12,15 @@ from urllib.parse import urlparse
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from app.core.rbac import AuthenticatedActor, verify_gateway_actor
+from app.core.rbac import (
+    AuthenticatedActor,
+    clear_auth_cookies,
+    extract_actor_token,
+    set_auth_cookies,
+    should_use_secure_cookie,
+    validate_cookie_csrf,
+    verify_gateway_actor,
+)
 from app.core.security import (
     hash_password,
     verify_password,
@@ -112,6 +120,33 @@ async def rate_limit_middleware(request: Request, call_next):
     recent.append(now)
     _ip_request_history[client_ip] = recent
     response = await call_next(request)
+    return response
+
+
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https://*.tile.openstreetmap.org; "
+    "connect-src 'self' https: wss: http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000; "
+    "font-src 'self' data:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", CSP_POLICY)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(self), camera=(), microphone=(), payment=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if should_use_secure_cookie(request):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
 
 # ── Database Models & Unified Session Management ──────────────────────────────
@@ -317,12 +352,15 @@ def verify_sync_write(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
 def verify_operator_read(
+    request: Request,
     authorization: Optional[str] = Header(None),
     x_operator_token: Optional[str] = Header(None)
 ) -> str:
-    cred = _extract_credential(authorization, x_operator_token)
+    cred, used_cookie = extract_actor_token(request, authorization, x_operator_token)
     if not cred:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Operator authentication required")
+    if used_cookie:
+        validate_cookie_csrf(request)
 
     if cred in REVOKED_CREDENTIALS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operator token has been revoked")
@@ -473,28 +511,40 @@ def register_user(req: UserCreateRequest, _: str = Depends(verify_operator_read)
     return {"status": "success", "username": req.username, "role": req.role}
 
 @app.post("/api/auth/token")
-def operator_token_login(req: OperatorLoginRequest):
+def operator_token_login(req: OperatorLoginRequest, request: Request, response: Response):
     # 1. First check against persistent users database
     with get_db() as db:
         user = db.query(UserModel).filter(UserModel.username == req.username, UserModel.is_active == True).first()
         if user and verify_password(req.password, user.password_hash):
             token = next(iter(OPERATOR_TOKENS))
+            csrf_token = set_auth_cookies(response, request, token, max_age=86400)
             return {
                 "access_token": token,
                 "token_type": "bearer",
-                "role": user.role
+                "role": user.role,
+                "username": user.username,
+                "csrf_token": csrf_token,
             }
 
     # 2. Fallback check against configured bootstrap operator tokens
     if any(secrets.compare_digest(req.password, op_token) for op_token in OPERATOR_TOKENS):
         token = next(iter(OPERATOR_TOKENS))
+        csrf_token = set_auth_cookies(response, request, token, max_age=86400)
         return {
             "access_token": token,
             "token_type": "bearer",
-            "role": "operator"
+            "role": "operator",
+            "username": req.username or "operator",
+            "csrf_token": csrf_token,
         }
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+
+
+@app.post("/api/auth/logout")
+def operator_logout(request: Request, response: Response):
+    clear_auth_cookies(response, request)
+    return {"status": "SUCCESS", "message": "Session cookies cleared"}
 
 @app.post("/api/auth/ws-ticket")
 def issue_ws_ticket(_: str = Depends(verify_operator_read)):

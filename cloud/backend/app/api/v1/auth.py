@@ -4,7 +4,7 @@ import secrets
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -12,9 +12,11 @@ from app.core.config import OPERATOR_TOKENS
 from app.core.database import get_db_session
 from app.core.rbac import (
     AuthenticatedActor,
+    clear_auth_cookies,
     create_access_token,
     get_current_actor,
     require_permission,
+    set_auth_cookies,
     Permission,
 )
 from app.core.security import generate_ws_ticket, verify_password
@@ -35,6 +37,7 @@ class LoginResponse(BaseModel):
     username: str
     user_id: Optional[int] = None
     expires_in: int = 86400
+    csrf_token: Optional[str] = None
 
 
 class MeResponse(BaseModel):
@@ -52,7 +55,7 @@ class WsTicketResponse(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(req: LoginRequest, db: Session = Depends(get_db_session)):
+def login(req: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db_session)):
     """Authenticate user with username/password or bootstrap operator credentials."""
     user = db.query(UserModel).filter(UserModel.username == req.username).first()
 
@@ -74,6 +77,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db_session)):
             token_version=user.token_version,
             expires_in_sec=86400,
         )
+        csrf_token = set_auth_cookies(response, request, token, max_age=86400)
         return LoginResponse(
             token=token,
             token_type="Bearer",
@@ -81,12 +85,14 @@ def login(req: LoginRequest, db: Session = Depends(get_db_session)):
             username=user.username,
             user_id=user.id,
             expires_in=86400,
+            csrf_token=csrf_token,
         )
 
     # Check for legacy bootstrap operator token when logging in as operator/admin
     if req.username in ("operator", "admin"):
         for valid_op in OPERATOR_TOKENS:
             if secrets.compare_digest(req.password, valid_op):
+                csrf_token = set_auth_cookies(response, request, valid_op, max_age=86400)
                 return LoginResponse(
                     token=valid_op,
                     token_type="Bearer",
@@ -94,6 +100,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db_session)):
                     username=req.username,
                     user_id=0,
                     expires_in=86400,
+                    csrf_token=csrf_token,
                 )
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
@@ -101,15 +108,18 @@ def login(req: LoginRequest, db: Session = Depends(get_db_session)):
 
 @router.post("/logout")
 def logout(
+    request: Request,
+    response: Response,
     actor: AuthenticatedActor = Depends(get_current_actor),
     db: Session = Depends(get_db_session),
 ):
-    """Invalidate session by bumping user token version."""
+    """Invalidate session by bumping user token version and clearing auth cookies."""
     if actor.user_id and actor.user_id > 0:
         user = db.query(UserModel).filter(UserModel.id == actor.user_id).first()
         if user:
             user.token_version += 1
             db.commit()
+    clear_auth_cookies(response, request)
     return {"status": "SUCCESS", "message": "Logged out and tokens invalidated"}
 
 

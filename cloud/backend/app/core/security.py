@@ -4,7 +4,7 @@ import os
 import secrets
 import time
 from typing import Dict, Optional
-from fastapi import HTTPException, Header, status
+from fastapi import HTTPException, Header, Request, status
 from app.core.config import GATEWAY_API_KEYS, OPERATOR_TOKENS, REVOKED_CREDENTIALS
 
 def hash_password(password: str) -> str:
@@ -55,12 +55,17 @@ def verify_gateway_write(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid gateway API key")
 
 def verify_operator_read(
+    request: Request,
     authorization: Optional[str] = Header(None),
     x_operator_token: Optional[str] = Header(None)
 ) -> str:
-    cred = extract_credential(authorization, x_operator_token)
+    from app.core.rbac import extract_actor_token, validate_cookie_csrf
+
+    cred, used_cookie = extract_actor_token(request, authorization, x_operator_token)
     if not cred:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Operator token required")
+    if used_cookie:
+        validate_cookie_csrf(request)
 
     if cred in REVOKED_CREDENTIALS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operator token has been revoked")

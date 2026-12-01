@@ -32,7 +32,6 @@ describe('Admin & Dispatch Console Upgrades (Part 2)', () => {
     }
     global.WebSocket = MultiSocketMock;
 
-    sessionStorage.setItem('meshlink_op_token', 'valid-token');
     const fetchSosSpy = vi
       .spyOn(api, 'fetchSosPackets')
       .mockResolvedValueOnce([
@@ -149,7 +148,6 @@ describe('Admin & Dispatch Console Upgrades (Part 2)', () => {
     }
     global.WebSocket = SimpleWs;
 
-    sessionStorage.setItem('meshlink_op_token', 'viewer-token');
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([
       {
         uuid: 'sos-chain-9',

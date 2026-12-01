@@ -45,7 +45,7 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
       },
     ];
 
-    sessionStorage.setItem('meshlink_op_token', 'valid-op-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue(mockPackets);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
@@ -90,7 +90,7 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
       },
     ];
 
-    sessionStorage.setItem('meshlink_op_token', 'valid-op-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue(mockPackets);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'fetchV1Responders').mockResolvedValue(mockResponders);
@@ -132,7 +132,7 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
   });
 
   it('expands stream audit timeline and displays buffered stream events', async () => {
-    sessionStorage.setItem('meshlink_op_token', 'valid-op-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
@@ -179,7 +179,7 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
       },
     ];
 
-    sessionStorage.setItem('meshlink_op_token', 'valid-op-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue(mockPackets);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'fetchV1Responders').mockResolvedValue(mockResponders);

@@ -1,5 +1,45 @@
 // API client configuration for MeshLink Dashboard
-// HARD RULE: Zero secrets in VITE_* environment variables or client bundle.
+// HARD RULE: Zero secrets in VITE_* environment variables, sessionStorage, or localStorage.
+
+export const COOKIE_SESSION_MARKER = '__cookie_session__';
+const CSRF_COOKIE_NAME = 'meshlink_csrf';
+let inMemoryCsrfToken = null;
+
+export function setCsrfToken(value) {
+  inMemoryCsrfToken = value || null;
+}
+
+export function getCsrfToken() {
+  if (typeof document !== 'undefined' && document.cookie) {
+    const cookies = document.cookie.split(';');
+    for (const part of cookies) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const key = part.slice(0, idx).trim();
+      if (key === CSRF_COOKIE_NAME) {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      }
+    }
+  }
+  return inMemoryCsrfToken;
+}
+
+export function buildAuthHeaders(token, method = 'GET', extra = {}) {
+  const headers = {
+    Accept: 'application/json',
+    ...extra,
+  };
+  if (token && token !== COOKIE_SESSION_MARKER) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method || 'GET').toUpperCase())) {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
+  }
+  return headers;
+}
 
 export const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.trim()) {
@@ -38,10 +78,8 @@ export async function fetchSosPackets(token, severityMin = null) {
   }
 
   const response = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET'),
   });
 
   if (!response.ok) {
@@ -56,10 +94,8 @@ export async function fetchSosPackets(token, severityMin = null) {
 export async function fetchNodes(token) {
   const baseUrl = getApiBaseUrl();
   const response = await fetch(`${baseUrl}/api/nodes`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET'),
   });
 
   if (!response.ok) {
@@ -76,19 +112,15 @@ export async function requestWsTicket(token) {
   // Try v1 first, fall back to legacy
   let response = await fetch(`${baseUrl}/api/v1/auth/ws-ticket`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'POST'),
   }).catch(() => null);
 
   if (!response || !response.ok) {
     response = await fetch(`${baseUrl}/api/auth/ws-ticket`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
+      credentials: 'include',
+      headers: buildAuthHeaders(token, 'POST'),
     });
   }
 
@@ -107,16 +139,19 @@ export async function loginOperator(password, username = 'operator') {
   if (username && username.trim() && username.trim() !== 'operator') {
     const v1Resp = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ username: username.trim(), password }),
     });
     if (v1Resp.ok) {
       const data = await v1Resp.json();
-      return { access_token: data.token, token: data.token, role: data.role, username: data.username };
+      if (data?.csrf_token) setCsrfToken(data.csrf_token);
+      return { role: data.role, username: data.username, csrf_token: data.csrf_token };
     }
   }
   const response = await fetch(`${baseUrl}/api/auth/token`, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -132,7 +167,22 @@ export async function loginOperator(password, username = 'operator') {
     throw new Error(errorBody.detail || 'Invalid operator credentials');
   }
 
-  return response.json();
+  const data = await response.json();
+  if (data?.csrf_token) setCsrfToken(data.csrf_token);
+  return data;
+}
+
+export async function logoutOperator(token = COOKIE_SESSION_MARKER) {
+  const baseUrl = getApiBaseUrl();
+  try {
+    await fetch(`${baseUrl}/api/v1/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAuthHeaders(token, 'POST'),
+    });
+  } finally {
+    inMemoryCsrfToken = null;
+  }
 }
 
 // --- V1 Enhanced API Services ---
@@ -145,10 +195,8 @@ export async function fetchV1Incidents(token, params = {}) {
   if (params.severity_min) url.searchParams.set('severity_min', params.severity_min);
 
   const response = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET'),
   });
 
   if (!response.ok) {
@@ -166,10 +214,8 @@ export async function fetchV1Responders(token, params = {}) {
   if (params.responder_type) url.searchParams.set('responder_type', params.responder_type);
 
   const response = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET'),
   });
 
   if (!response.ok) {
@@ -183,10 +229,8 @@ export async function fetchV1Responders(token, params = {}) {
 export async function fetchV1Teams(token) {
   const baseUrl = getApiBaseUrl();
   const response = await fetch(`${baseUrl}/api/v1/teams`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET'),
   });
 
   if (!response.ok) {
@@ -209,11 +253,8 @@ export async function createV1Assignment(token, assignmentData) {
   };
   const response = await fetch(`${baseUrl}/api/v1/incidents/${encodeURIComponent(incidentId)}/assignments`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'POST', { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
 
@@ -232,10 +273,8 @@ export async function fetchV1Replay(token, sinceSeq = 0, limit = 50) {
   url.searchParams.set('limit', limit);
 
   const response = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET'),
   });
 
   if (!response.ok) {
@@ -248,14 +287,14 @@ export async function fetchV1Replay(token, sinceSeq = 0, limit = 50) {
 
 async function authJsonFetch(token, path, options = {}) {
   const baseUrl = getApiBaseUrl();
+  const method = options.method || 'GET';
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
+    credentials: 'include',
+    headers: buildAuthHeaders(token, method, {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {}),
-    },
+    }),
   });
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
@@ -328,7 +367,8 @@ export async function exportAuditLogsCsv(token, filters = {}) {
   if (filters.actor_id) url.searchParams.set('actor_id', filters.actor_id);
   if (filters.target_type) url.searchParams.set('target_type', filters.target_type);
   const response = await fetch(url.toString(), {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'text/csv' },
+    credentials: 'include',
+    headers: buildAuthHeaders(token, 'GET', { Accept: 'text/csv' }),
   });
   if (!response.ok) {
     throw new Error(`Audit CSV export failed (${response.status})`);

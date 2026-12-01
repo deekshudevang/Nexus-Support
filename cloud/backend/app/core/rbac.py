@@ -8,9 +8,9 @@ import secrets
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core import config as core_config
@@ -23,6 +23,82 @@ from app.core.config import (
 from app.core.database import get_db_session
 from app.models.device import DeviceModel
 from app.models.user import UserModel
+
+
+SESSION_COOKIE_NAME = "meshlink_session"
+CSRF_COOKIE_NAME = "meshlink_csrf"
+CSRF_HEADER_NAME = "x-csrf-token"
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def should_use_secure_cookie(request: Request) -> bool:
+    """Enforce Secure cookies outside local plain-HTTP dev mode."""
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").strip().lower()
+    return (not core_config.IS_DEV) or request.url.scheme == "https" or forwarded_proto == "https"
+
+
+def set_auth_cookies(response: Response, request: Request, token: str, max_age: int = 86400) -> str:
+    """Set HttpOnly + SameSite=Strict (+ Secure in HTTPS/prod) auth cookie plus CSRF cookie."""
+    secure_flag = should_use_secure_cookie(request)
+    csrf_token = secrets.token_urlsafe(32)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=max_age,
+        httponly=True,
+        secure=secure_flag,
+        samesite="strict",
+        path="/",
+    )
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=csrf_token,
+        max_age=max_age,
+        httponly=False,
+        secure=secure_flag,
+        samesite="strict",
+        path="/",
+    )
+    return csrf_token
+
+
+def clear_auth_cookies(response: Response, request: Request) -> None:
+    """Clear auth and CSRF cookies cleanly on logout."""
+    secure_flag = should_use_secure_cookie(request)
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", samesite="strict", secure=secure_flag)
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/", samesite="strict", secure=secure_flag)
+
+
+def validate_cookie_csrf(request: Request) -> None:
+    """Verify double-submit CSRF header matches CSRF cookie on cookie-authenticated mutations."""
+    if request.method.upper() not in _STATE_CHANGING_METHODS:
+        return
+    csrf_cookie = (request.cookies.get(CSRF_COOKIE_NAME) or "").strip()
+    csrf_header = (request.headers.get(CSRF_HEADER_NAME) or "").strip()
+    if not csrf_cookie or not csrf_header or not secrets.compare_digest(csrf_cookie, csrf_header):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Missing or invalid CSRF token",
+        )
+
+
+def extract_actor_token(
+    request: Request,
+    authorization: Optional[str],
+    x_operator_token: Optional[str],
+) -> Tuple[Optional[str], bool]:
+    """Return (token, authenticated_via_cookie)."""
+    if authorization:
+        parts = authorization.split()
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            return parts[1].strip(), False
+        return authorization.strip(), False
+    if x_operator_token:
+        return x_operator_token.strip(), False
+    cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if cookie_token and cookie_token.strip():
+        return cookie_token.strip(), True
+    return None, False
 
 
 class Role(str, Enum):
@@ -243,18 +319,20 @@ async def get_current_actor(
     3. Legacy Operator Token (Authorization: Bearer <op_token> or X-Operator-Token)
     4. Legacy Gateway Key (Authorization: Bearer <gw_key> or X-Gateway-Key)
     """
-    # ── Channel 1 & 3: Bearer or Custom Operator Token ──────────────────────────
-    token = None
-    if authorization:
-        parts = authorization.split()
-        if len(parts) == 2 and parts[0].lower() == "bearer":
-            token = parts[1].strip()
-        else:
-            token = authorization.strip()
-    elif x_operator_token:
-        token = x_operator_token.strip()
+    # ── Channel 1 & 3: Explicit Bearer/Custom Header, or Cookie fallback ────────
+    has_explicit_device_or_gateway = bool(
+        x_gateway_key or (x_device_id and x_device_timestamp and x_device_signature)
+    )
+    if authorization or x_operator_token:
+        token, used_cookie = extract_actor_token(request, authorization, x_operator_token)
+    elif has_explicit_device_or_gateway:
+        token, used_cookie = None, False
+    else:
+        token, used_cookie = extract_actor_token(request, None, None)
 
     if token:
+        if used_cookie:
+            validate_cookie_csrf(request)
         if token in REVOKED_CREDENTIALS:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token credential has been revoked")
 

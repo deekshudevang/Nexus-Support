@@ -85,6 +85,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
       },
     ];
 
+    vi.spyOn(api, 'loginOperator').mockResolvedValue({ role: 'commander', username: 'operator', csrf_token: 'csrf-123' });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue(mockPackets);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([{ deviceId: 'node-alpha-123', displayName: 'Alpha Unit' }]);
     vi.spyOn(api, 'requestWsTicket').mockResolvedValue('valid-ws-ticket-123');
@@ -100,11 +101,9 @@ describe('MeshLink Tactical Responder Dashboard', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/MESHLINK COMMAND \/\/ INCIDENT DISPATCH/i)).toBeInTheDocument();
+      expect(screen.getAllByText('Severe injuries at station')[0]).toBeInTheDocument();
+      expect(screen.getAllByText('Need potable water')[0]).toBeInTheDocument();
     });
-
-    // Check incident cards rendered
-    expect(screen.getAllByText('Severe injuries at station')[0]).toBeInTheDocument();
-    expect(screen.getAllByText('Need potable water')[0]).toBeInTheDocument();
 
     // Check hop count badges
     const hopBadges = screen.getAllByTestId('hop-badge');
@@ -145,7 +144,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
       },
     ];
 
-    sessionStorage.setItem('meshlink_op_token', 'valid-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue(mockPackets);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'requestWsTicket').mockResolvedValue('test-ticket');
@@ -200,7 +199,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
       },
     ];
 
-    sessionStorage.setItem('meshlink_op_token', 'valid-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue(mockPackets);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'requestWsTicket').mockResolvedValue('test-ticket');
@@ -221,7 +220,8 @@ describe('MeshLink Tactical Responder Dashboard', () => {
   });
 
   it('handles operator logout and clears session', async () => {
-    sessionStorage.setItem('meshlink_op_token', 'valid-token');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
+    const logoutSpy = vi.spyOn(api, 'logoutOperator').mockResolvedValue(undefined);
     vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'requestWsTicket').mockResolvedValue('test-ticket');
@@ -235,10 +235,11 @@ describe('MeshLink Tactical Responder Dashboard', () => {
     fireEvent.click(screen.getByTestId('logout-button'));
 
     expect(screen.getByTestId('token-input')).toBeInTheDocument();
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem('meshlink_op_token')).toBeNull();
   });
 
-  it('stores returned JWT access_token on password fallback login and ingests live sos_alert WS events', async () => {
+  it('authenticates via HttpOnly cookie session without writing tokens to sessionStorage and ingests live sos_alert WS events', async () => {
     let capturedWs = null;
     class CapturingMockWebSocket {
       constructor(url) {
@@ -253,10 +254,8 @@ describe('MeshLink Tactical Responder Dashboard', () => {
     }
     global.WebSocket = CapturingMockWebSocket;
 
-    vi.spyOn(api, 'fetchSosPackets')
-      .mockRejectedValueOnce(new Error('Not a raw token'))
-      .mockResolvedValue([]);
-    vi.spyOn(api, 'loginOperator').mockResolvedValue({ access_token: 'jwt.header.sig', token_type: 'bearer' });
+    vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
+    vi.spyOn(api, 'loginOperator').mockResolvedValue({ role: 'commander', username: 'operator', csrf_token: 'csrf-tok-xyz' });
     vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
     vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
     vi.spyOn(api, 'requestWsTicket').mockResolvedValue('ticket-ws-live');
@@ -266,7 +265,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
     fireEvent.click(screen.getByTestId('auth-submit'));
 
     await waitFor(() => {
-      expect(sessionStorage.getItem('meshlink_op_token')).toBe('jwt.header.sig');
+      expect(sessionStorage.getItem('meshlink_op_token')).toBeNull();
       expect(capturedWs).not.toBeNull();
     });
 
@@ -309,5 +308,20 @@ describe('MeshLink Tactical Responder Dashboard', () => {
     expect(fetchSpy.mock.calls[1][0]).toContain('/api/v1/incidents/inc-9/assignments');
     expect(fetchSpy.mock.calls[1][1].method).toBe('POST');
     expect(JSON.parse(fetchSpy.mock.calls[1][1].body)).toEqual({ responder_id: 'resp-4', team_id: 'team-1' });
+  });
+
+  it('uses credentials include and X-CSRF-Token header without exposing token in Authorization for cookie sessions', async () => {
+    api.setCsrfToken('csrf-cookie-value-42');
+    const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'assign-1' }),
+    });
+
+    await api.createV1Assignment(api.COOKIE_SESSION_MARKER, { incident_id: 'inc-11', responder_id: 'resp-7' });
+    const reqInit = fetchSpy.mock.calls[0][1];
+    expect(reqInit.credentials).toBe('include');
+    expect(reqInit.headers.Authorization).toBeUndefined();
+    expect(reqInit.headers['X-CSRF-Token']).toBe('csrf-cookie-value-42');
+    api.setCsrfToken(null);
   });
 });
