@@ -202,6 +202,7 @@ from app.api.v1.dispatch import router as dispatch_v1_router
 from app.api.v1.events import router as events_v1_router
 from app.api.v1.incidents import router as incidents_v1_router
 from app.api.v1.maps import router as maps_v1_router
+from app.api.v1.handover import router as handover_v1_router
 
 def _mount_root_router(target_app: FastAPI, router) -> None:
     for route in router.routes:
@@ -221,6 +222,7 @@ app.include_router(dispatch_v1_router, prefix="/api/v1")
 app.include_router(events_v1_router, prefix="/api/v1")
 app.include_router(admin_v1_router, prefix="/api/v1")
 app.include_router(maps_v1_router, prefix="/api/v1")
+app.include_router(handover_v1_router, prefix="/api/v1")
 
 __all__ = [
     "app",

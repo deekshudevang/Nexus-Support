@@ -93,6 +93,17 @@ const hasValidGps = (lat, lon) => {
   );
 };
 
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const r = 6371.0;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 const TILE_PRESETS = {
   RF_MESH: {
     id: 'RF_MESH',
@@ -201,6 +212,41 @@ export default function TacticalMap({
     }
     return edges;
   }, [validNodes, validIncidents]);
+
+  const routePlan = useMemo(() => {
+    if (!selectedIncident || !hasValidGps(selectedIncident.latitude, selectedIncident.longitude)) {
+      return null;
+    }
+    const iLat = Number(selectedIncident.latitude);
+    const iLon = Number(selectedIncident.longitude);
+    const candidates = validResponders.filter((r) => String(r.availability || '').toUpperCase() !== 'OFFLINE');
+    if (candidates.length === 0) return null;
+
+    let chosen = null;
+    let bestDistKm = Infinity;
+    for (const r of candidates) {
+      if (selectedIncident.assignedResponderId && r.id === selectedIncident.assignedResponderId) {
+        chosen = r;
+        bestDistKm = haversineKm(Number(r.lat), Number(r.lon), iLat, iLon);
+        break;
+      }
+      const d = haversineKm(Number(r.lat), Number(r.lon), iLat, iLon);
+      if (d < bestDistKm) {
+        bestDistKm = d;
+        chosen = r;
+      }
+    }
+    if (!chosen || !Number.isFinite(bestDistKm)) return null;
+    // Assume 35 km/h average disaster terrain transit speed for straight-line ETA estimation
+    const etaMinutes = Math.max(1, Math.round((bestDistKm / 35) * 60));
+    return {
+      callsign: chosen.callsign || chosen.name || chosen.id,
+      distKm: bestDistKm,
+      etaMinutes,
+      from: [Number(chosen.lat), Number(chosen.lon)],
+      to: [iLat, iLon],
+    };
+  }, [selectedIncident, validResponders]);
 
   return (
     <main className="relative flex-1 h-full tactical-map-container overflow-hidden">
@@ -334,6 +380,17 @@ export default function TacticalMap({
           <Polyline key={`edge-${idx}`} positions={edge} color="#0ea5e9" weight={1.5} dashArray="4 4" opacity={0.65} />
         ))}
 
+        {routePlan && (
+          <Polyline
+            key="responder-eta-route"
+            positions={[routePlan.from, routePlan.to]}
+            color="#f59e0b"
+            weight={3}
+            dashArray="8 6"
+            opacity={0.95}
+          />
+        )}
+
         {validNodes.map((node) => (
           <Marker key={node.deviceId} position={[Number(node.latitude), Number(node.longitude)]} icon={createNodeIcon(node.needsHelp)}>
             <Popup>
@@ -409,6 +466,15 @@ export default function TacticalMap({
             </button>
           </div>
           <p className="text-xs text-[var(--text-main)]">{formatPayload(selectedIncident.message || selectedIncident, 'SOS').summary}</p>
+          {routePlan && (
+            <div
+              data-testid="map-eta-badge"
+              className="p-2 rounded border border-amber-500/60 bg-amber-950/40 text-amber-100 text-[11px] font-mono flex items-center justify-between gap-2"
+            >
+              <span>ETA {routePlan.callsign}: ~{routePlan.etaMinutes} min</span>
+              <span>{routePlan.distKm.toFixed(1)} km est.</span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-1">
               <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />

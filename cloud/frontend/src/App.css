@@ -186,3 +186,26 @@
   min-height: 44px;
   min-width: 44px;
 }
+
+@media print {
+  html, body, #root {
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .sitrep-print-sheet {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #334155 !important;
+    overflow: visible !important;
+    height: auto !important;
+    padding: 16px !important;
+  }
+}

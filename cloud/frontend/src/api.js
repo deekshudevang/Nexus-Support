@@ -380,3 +380,18 @@ export async function exportAuditLogsCsv(token, filters = {}) {
   }
   return response.text();
 }
+
+export const fetchShiftHandovers = (token, limit = 50) =>
+  authJsonFetch(token, `/api/v1/admin/shift-handover?limit=${encodeURIComponent(limit)}`);
+
+export const createShiftHandover = (token, payload) =>
+  authJsonFetch(token, '/api/v1/admin/shift-handover', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const acknowledgeIncident = (token, incidentId, note = null) =>
+  authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/ack`, {
+    method: 'POST',
+    body: JSON.stringify({ note: note || null }),
+  });

@@ -17,6 +17,8 @@ import {
   ServerCog,
   FileText,
   Layers,
+  ClipboardList,
+  Timer,
 } from 'lucide-react';
 
 function CountUpNumber({ value = 0 }) {
@@ -69,6 +71,8 @@ export default function TopHUD({
   actor = null,
   adminHealth = null,
   isSyncing = false,
+  muteRemainingSec = 0,
+  onToggleMuteTimer,
 }) {
   const isLive = wsStatus === 'LIVE';
   const dbHealthy = !adminHealth || adminHealth.database_status === 'ok';
@@ -85,13 +89,14 @@ export default function TopHUD({
 
   const workspaceTabs = [
     { id: 'OPS', label: 'OPERATIONS', icon: Layers, visible: true },
+    { id: 'HANDOVER', label: 'LOGBOOK / SITREP', icon: ClipboardList, visible: true },
     { id: 'HEALTH', label: 'HEALTH', icon: Activity, visible: true },
     { id: 'ADMIN', label: 'DEVICES & USERS', icon: ServerCog, visible: canViewAdmin },
     { id: 'AUDIT', label: 'AUDIT LOG', icon: FileText, visible: canViewAudit },
   ].filter((t) => t.visible);
 
   return (
-    <header className="flex flex-col bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 z-40">
+    <header className="no-print flex flex-col bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 z-40">
       {/* Main Command Bar */}
       <div className="min-h-12 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 flex-wrap">
         {/* Brand & Title */}
@@ -208,6 +213,24 @@ export default function TopHUD({
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--accent-healthy)]" aria-hidden="true" /> : <VolumeX className="w-4 h-4 text-[var(--text-dim)]" aria-hidden="true" />}
           </button>
+
+          {/* Persistent 15m Alert Mute Timer */}
+          {onToggleMuteTimer && (
+            <button
+              type="button"
+              data-testid="mute-timer-button"
+              onClick={onToggleMuteTimer}
+              aria-label={muteRemainingSec > 0 ? `Alerts muted for ${Math.ceil(muteRemainingSec / 60)} minutes. Click to unmute.` : 'Mute audio alerts for 15 minutes'}
+              className={`min-h-[44px] px-2.5 rounded border text-xs font-mono font-bold flex items-center gap-1.5 ${
+                muteRemainingSec > 0
+                  ? 'border-amber-500 bg-amber-950/80 text-amber-100'
+                  : 'border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-muted)]'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{muteRemainingSec > 0 ? `MUTED ${Math.ceil(muteRemainingSec / 60)}m` : '15M MUTE'}</span>
+            </button>
+          )}
 
           {/* Refresh */}
           <button

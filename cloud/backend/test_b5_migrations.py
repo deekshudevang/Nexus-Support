@@ -50,6 +50,7 @@ def test_sqlite_upgrade_downgrade_upgrade_roundtrip():
                     "push_subscriptions",
                     "push_delivery_records",
                     "push_dead_letter_queue",
+                    "shift_handovers",
                 }.issubset(tables_up)
             finally:
                 eng.dispose()
@@ -66,7 +67,7 @@ def test_sqlite_upgrade_downgrade_upgrade_roundtrip():
             eng_reup = create_engine(url)
             try:
                 tables_reup = set(inspect(eng_reup).get_table_names())
-                assert {"users", "incidents", "push_dead_letter_queue"}.issubset(tables_reup)
+                assert {"users", "incidents", "push_dead_letter_queue", "shift_handovers"}.issubset(tables_reup)
             finally:
                 eng_reup.dispose()
         finally:

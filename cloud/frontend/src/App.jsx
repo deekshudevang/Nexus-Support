@@ -9,8 +9,11 @@ import TacticalMap from './components/TacticalMap';
 import DispatchPanel from './components/DispatchPanel';
 import EventTimeline from './components/EventTimeline';
 import AdminOperationsPanel from './components/AdminOperationsPanel';
+import ShiftHandoverSitrepPanel from './components/ShiftHandoverSitrepPanel';
 
 const THEME_STORAGE_KEY = 'meshlink_theme';
+const MUTE_UNTIL_STORAGE_KEY = 'meshlink_alert_mute_until';
+const MUTE_DURATION_MS = 15 * 60 * 1000;
 const COOKIE_SESSION = api.COOKIE_SESSION_MARKER || '__cookie_session__';
 
 function mergeByUuid(existing, incoming) {
@@ -40,8 +43,16 @@ export default function App() {
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [wsStatus, setWsStatus] = useState('CLOSED');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [muteUntilMs, setMuteUntilMs] = useState(() => {
+    const raw = Number(localStorage.getItem(MUTE_UNTIL_STORAGE_KEY) || '0');
+    return Number.isFinite(raw) && raw > Date.now() ? raw : 0;
+  });
+  const [muteRemainingSec, setMuteRemainingSec] = useState(() =>
+    muteUntilMs > Date.now() ? Math.ceil((muteUntilMs - Date.now()) / 1000) : 0
+  );
   const [unreadIds, setUnreadIds] = useState(() => new Set());
   const [statusChains, setStatusChains] = useState({});
+  const [acknowledgedMap, setAcknowledgedMap] = useState({});
   const [actor, setActor] = useState(null);
   const [adminHealth, setAdminHealth] = useState(null);
   const [isLoadingQueue, setIsLoadingQueue] = useState(false);
@@ -57,9 +68,32 @@ export default function App() {
   const reconnectTimerRef = useRef(null);
   const reconnectAttemptsRef = useRef(0);
   const soundEnabledRef = useRef(soundEnabled);
+  const muteUntilRef = useRef(muteUntilMs);
   const lastSeqRef = useRef(0);
   const hasConnectedWsRef = useRef(false);
   soundEnabledRef.current = soundEnabled;
+  muteUntilRef.current = muteUntilMs;
+
+  useEffect(() => {
+    if (!muteUntilMs || muteUntilMs <= Date.now()) {
+      setMuteRemainingSec(0);
+      localStorage.removeItem(MUTE_UNTIL_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(MUTE_UNTIL_STORAGE_KEY, String(muteUntilMs));
+    setMuteRemainingSec(Math.ceil((muteUntilMs - Date.now()) / 1000));
+    const timer = setInterval(() => {
+      const left = Math.ceil((muteUntilMs - Date.now()) / 1000);
+      if (left <= 0) {
+        setMuteUntilMs(0);
+        setMuteRemainingSec(0);
+        localStorage.removeItem(MUTE_UNTIL_STORAGE_KEY);
+      } else {
+        setMuteRemainingSec(left);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [muteUntilMs]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -164,7 +198,7 @@ export default function App() {
                 return next;
               });
             }
-            if (soundEnabledRef.current) {
+            if (soundEnabledRef.current && Date.now() >= muteUntilRef.current) {
               playEmergencyAlert(pkt.severity || 5);
             }
             sendBrowserNotification(
@@ -326,6 +360,36 @@ export default function App() {
     }
   };
 
+  const handleAcknowledgeIncident = async (inc) => {
+    if (!token || !inc?.uuid || typeof api.acknowledgeIncident !== 'function') return;
+    try {
+      const ack = await api.acknowledgeIncident(token, inc.uuid, 'Dispatcher acknowledged alert');
+      setAcknowledgedMap((prev) => ({
+        ...prev,
+        [inc.uuid]: {
+          acknowledged_by: ack?.acknowledged_by || actor?.username || 'dispatcher',
+          acknowledged_at: ack?.acknowledged_at || Math.floor(Date.now() / 1000),
+        },
+      }));
+      setUnreadIds((prev) => {
+        const next = new Set(prev);
+        next.delete(inc.uuid);
+        return next;
+      });
+      await Promise.all([refreshTacticalState(), handleLoadStatusChain(inc.uuid)]);
+    } catch {
+      // Best-effort ack UI
+    }
+  };
+
+  const handleToggleMuteTimer = () => {
+    if (muteUntilMs > Date.now()) {
+      setMuteUntilMs(0);
+    } else {
+      setMuteUntilMs(Date.now() + MUTE_DURATION_MS);
+    }
+  };
+
   const openDispatchModal = (inc, mode = 'assign') => {
     setSelectedIncident(inc);
     setDispatchModalMode(mode);
@@ -366,6 +430,8 @@ export default function App() {
         onLogout={handleLogout}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled(!soundEnabled)}
+        muteRemainingSec={muteRemainingSec}
+        onToggleMuteTimer={handleToggleMuteTimer}
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'sunlight' : 'dark'))}
         activeWorkspace={activeWorkspace}
@@ -378,12 +444,13 @@ export default function App() {
       {/* Responsive Mobile Tab Switcher (390px - 1024px) */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="flex lg:hidden bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 overflow-x-auto"
+        className="no-print flex lg:hidden bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 overflow-x-auto"
       >
         {[
           { id: 'QUEUE', label: `QUEUE (${incidents.length})` },
           { id: 'MAP', label: 'RADAR MAP' },
           { id: 'DISPATCH', label: `UNITS (${responders.length})` },
+          { id: 'HANDOVER', label: 'SITREP' },
           { id: 'HEALTH', label: 'HEALTH' },
           { id: 'ADMIN', label: 'ADMIN' },
           { id: 'AUDIT', label: 'AUDIT' },
@@ -396,7 +463,7 @@ export default function App() {
               data-testid={`mobile-tab-${tab.id.toLowerCase()}`}
               onClick={() => {
                 setMobileTab(tab.id);
-                if (tab.id === 'HEALTH' || tab.id === 'ADMIN' || tab.id === 'AUDIT') {
+                if (tab.id === 'HANDOVER' || tab.id === 'HEALTH' || tab.id === 'ADMIN' || tab.id === 'AUDIT') {
                   setActiveWorkspace(tab.id);
                 } else {
                   setActiveWorkspace('OPS');
@@ -415,8 +482,18 @@ export default function App() {
       </nav>
 
       {/* Main Content */}
-      {activeWorkspace !== 'OPS' ? (
+      {activeWorkspace === 'HANDOVER' ? (
         <div className="flex-1 min-h-0 flex flex-col">
+          <ShiftHandoverSitrepPanel
+            token={token}
+            incidents={incidents}
+            responders={responders}
+            adminHealth={adminHealth}
+            actor={actor}
+          />
+        </div>
+      ) : activeWorkspace !== 'OPS' ? (
+        <div className="no-print flex-1 min-h-0 flex flex-col">
           <AdminOperationsPanel
             token={token}
             mode={activeWorkspace}
@@ -426,7 +503,7 @@ export default function App() {
           />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[360px_1fr_340px]">
+        <div className="no-print flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[360px_1fr_340px]">
           <div className={`${mobileTab === 'QUEUE' ? 'flex' : 'hidden'} lg:flex flex-col min-h-0 flex-1 overflow-hidden`}>
             <IncidentQueue
               incidents={incidents}
@@ -444,8 +521,10 @@ export default function App() {
               onDispatchClick={openDispatchModal}
               onEscalateClick={handleEscalateIncident}
               onCloseClick={(inc) => openDispatchModal(inc, 'close')}
+              onAcknowledgeClick={handleAcknowledgeIncident}
               onLoadStatusChain={handleLoadStatusChain}
               statusChains={statusChains}
+              acknowledgedMap={acknowledgedMap}
               unreadIds={unreadIds}
               isLoading={isLoadingQueue}
               loadError={queueError}
@@ -492,11 +571,13 @@ export default function App() {
         </div>
       )}
 
-      <EventTimeline
-        streamEvents={streamEvents}
-        lastSeq={lastStreamSeq}
-        onTriggerReplay={handleTriggerReplay}
-      />
+      <div className="no-print">
+        <EventTimeline
+          streamEvents={streamEvents}
+          lastSeq={lastStreamSeq}
+          onTriggerReplay={handleTriggerReplay}
+        />
+      </div>
     </div>
   );
 }

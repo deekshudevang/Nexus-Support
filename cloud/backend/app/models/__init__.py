@@ -20,6 +20,7 @@ from app.models.push_delivery import (
     PushDeliveryRecordModel,
     PushDeadLetterModel,
 )
+from app.models.shift_handover import ShiftHandoverModel
 
 __all__ = [
     "SosPacketModel",
@@ -43,4 +44,5 @@ __all__ = [
     "PushSubscriptionModel",
     "PushDeliveryRecordModel",
     "PushDeadLetterModel",
+    "ShiftHandoverModel",
 ]

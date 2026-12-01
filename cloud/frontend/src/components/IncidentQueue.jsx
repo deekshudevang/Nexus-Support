@@ -53,8 +53,10 @@ export default function IncidentQueue({
   onDispatchClick,
   onEscalateClick,
   onCloseClick,
+  onAcknowledgeClick,
   onLoadStatusChain,
   statusChains = {},
+  acknowledgedMap = {},
   unreadIds = new Set(),
   isLoading = false,
   loadError = null,
@@ -239,6 +241,7 @@ export default function IncidentQueue({
             const relayLabel = inc.relayDeviceId || inc.gatewayDeviceId;
             const chain = statusChains[inc.uuid];
             const showChain = expandedChainId === inc.uuid;
+            const ackInfo = acknowledgedMap[inc.uuid];
 
             return (
               <article
@@ -332,14 +335,34 @@ export default function IncidentQueue({
                         <span>LOCATION UNAVAILABLE</span>
                       </span>
                     )}
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-tactical)] text-[var(--text-main)] font-bold uppercase">
-                      {inc.status || 'REPORTED'}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {ackInfo && (
+                        <span
+                          data-testid={`ack-badge-${inc.uuid || index}`}
+                          className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/60 text-emerald-200 text-[10px] font-bold"
+                        >
+                          ACK: {ackInfo.acknowledged_by} @ {formatTime(ackInfo.acknowledged_at)}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-tactical)] text-[var(--text-main)] font-bold uppercase">
+                        {inc.status || 'REPORTED'}
+                      </span>
+                    </div>
                   </div>
                 </button>
 
                 {/* Action Bar (>= 44px touch targets) */}
                 <div className="px-3 pb-2.5 flex items-center gap-1.5 flex-wrap">
+                  {canTriage && !isResolved && onAcknowledgeClick && (
+                    <button
+                      type="button"
+                      data-testid={`ack-btn-${inc.uuid || index}`}
+                      onClick={() => onAcknowledgeClick(inc)}
+                      className="min-h-[44px] px-2.5 py-1 bg-sky-800 hover:bg-sky-700 text-white rounded text-xs font-bold"
+                    >
+                      ACK
+                    </button>
+                  )}
                   {canDispatch && !isResolved && (
                     <button
                       type="button"
