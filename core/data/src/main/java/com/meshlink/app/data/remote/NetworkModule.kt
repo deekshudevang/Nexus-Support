@@ -1,5 +1,6 @@
 package com.meshlink.app.data.remote
 
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.BuildConfig
 import com.meshlink.app.domain.repository.SettingsRepository
 import dagger.Module
@@ -8,8 +9,11 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okio.Buffer
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -20,9 +24,20 @@ object NetworkModule {
     internal const val PLACEHOLDER_HOST = "meshlink.local"
     private const val PLACEHOLDER_BASE_URL = "https://$PLACEHOLDER_HOST/"
 
+    fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient =
+        createOkHttpClient(settingsRepository, keyProvider = null)
+
     @Provides
     @Singleton
-    fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient {
+    fun provideOkHttpClient(
+        settingsRepository: SettingsRepository,
+        keyProvider: KeyProvider
+    ): OkHttpClient = createOkHttpClient(settingsRepository, keyProvider = keyProvider)
+
+    internal fun createOkHttpClient(
+        settingsRepository: SettingsRepository,
+        keyProvider: KeyProvider? = null
+    ): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
@@ -37,6 +52,7 @@ object NetworkModule {
                 val requestBuilder = original.newBuilder()
                 @Suppress("DEPRECATION")
                 val origUrl = original.url()
+                var resolvedUrl = origUrl
 
                 @Suppress("DEPRECATION")
                 if (targetBase != null && origUrl.host() == PLACEHOLDER_HOST) {
@@ -44,13 +60,38 @@ object NetworkModule {
                     val reqPathSegments = origUrl.encodedPathSegments().filter { it.isNotEmpty() }
                     val mergedPath = "/" + (basePathSegments + reqPathSegments).joinToString("/")
 
-                    val newUrl = origUrl.newBuilder()
+                    resolvedUrl = origUrl.newBuilder()
                         .scheme(targetBase.scheme())
                         .host(targetBase.host())
                         .port(targetBase.port())
                         .encodedPath(mergedPath)
                         .build()
-                    requestBuilder.url(newUrl)
+                    requestBuilder.url(resolvedUrl)
+                }
+
+                // Attach per-device ECDSA request signature (with timestamp + nonce anti-replay) when KeyProvider is available
+                if (keyProvider != null && original.header("X-Device-Signature") == null) {
+                    val bodyBytes = original.body()?.let { body ->
+                        val buffer = Buffer()
+                        body.writeTo(buffer)
+                        buffer.readByteArray()
+                    } ?: ByteArray(0)
+                    val bodyHashHex = MessageDigest.getInstance("SHA-256")
+                        .digest(bodyBytes)
+                        .joinToString("") { "%02x".format(it) }
+                    val ts = (System.currentTimeMillis() / 1000L).toString()
+                    val nonce = UUID.randomUUID().toString()
+                    @Suppress("DEPRECATION")
+                    val path = resolvedUrl.encodedPath()
+                    val canonical = "${original.method().uppercase()}:$path:$ts:$nonce:$bodyHashHex"
+                    val sig = keyProvider.sign(canonical.toByteArray(Charsets.UTF_8))
+
+                    if (original.header("X-Device-Id") == null) {
+                        requestBuilder.header("X-Device-Id", keyProvider.deviceId)
+                    }
+                    requestBuilder.header("X-Device-Timestamp", ts)
+                    requestBuilder.header("X-Device-Nonce", nonce)
+                    requestBuilder.header("X-Device-Signature", sig)
                 }
 
                 val effectiveKey = settingsRepository.getEffectiveGatewayKey()

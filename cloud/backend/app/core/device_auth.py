@@ -2,8 +2,9 @@
 
 import base64
 import hashlib
+import threading
 import time
-from typing import Optional
+from typing import Dict, Optional
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -13,11 +14,46 @@ from sqlalchemy.orm import Session
 
 from app.models.device import DeviceModel
 
+_replay_lock = threading.Lock()
+_replay_cache: Dict[str, int] = {}
 
-def compute_canonical_message(method: str, path: str, timestamp_str: str, body_bytes: bytes) -> bytes:
+
+def clear_replay_cache() -> None:
+    """Clear in-process signature replay cache (used by isolated test fixtures)."""
+    with _replay_lock:
+        _replay_cache.clear()
+
+
+def _check_and_record_replay(replay_key: str, now_ts: int, ttl_sec: int) -> None:
+    """Reject replayed signed device requests inside the timestamp drift window."""
+    exp_ts = now_ts + ttl_sec
+    with _replay_lock:
+        if len(_replay_cache) > 4096:
+            expired = [k for k, exp in _replay_cache.items() if exp < now_ts]
+            for k in expired:
+                _replay_cache.pop(k, None)
+        existing_exp = _replay_cache.get(replay_key)
+        if existing_exp is not None and existing_exp >= now_ts:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Replayed device request signature rejected",
+            )
+        _replay_cache[replay_key] = exp_ts
+
+
+def compute_canonical_message(
+    method: str,
+    path: str,
+    timestamp_str: str,
+    body_bytes: bytes,
+    nonce: Optional[str] = None,
+) -> bytes:
     """Build deterministic canonical message for ECDSA signature verification."""
     body_hash = hashlib.sha256(body_bytes).hexdigest()
-    canonical_str = f"{method.upper()}:{path}:{timestamp_str}:{body_hash}"
+    if nonce:
+        canonical_str = f"{method.upper()}:{path}:{timestamp_str}:{nonce.strip()}:{body_hash}"
+    else:
+        canonical_str = f"{method.upper()}:{path}:{timestamp_str}:{body_hash}"
     return canonical_str.encode("utf-8")
 
 
@@ -57,9 +93,11 @@ def verify_device_signature(
     body_bytes: bytes,
     db: Session,
     max_drift_sec: int = 300,
+    nonce: Optional[str] = None,
+    claimed_organization_id: Optional[str] = None,
 ) -> DeviceModel:
     """
-    Validate device request signature and replay protection window.
+    Validate device request signature, anti-replay window/nonce, and tenant binding.
     """
     try:
         ts = int(timestamp_str)
@@ -89,7 +127,14 @@ def verify_device_signature(
             detail=f"Device '{device_id}' is revoked or suspended (status={device.status})",
         )
 
-    canonical_msg = compute_canonical_message(method, path, timestamp_str, body_bytes)
+    device_org = getattr(device, "organization_id", "org-default") or "org-default"
+    if claimed_organization_id and claimed_organization_id.strip() != device_org:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cross-tenant X-Organization-Id header spoofing rejected",
+        )
+
+    canonical_msg = compute_canonical_message(method, path, timestamp_str, body_bytes, nonce=nonce)
     sig_der = decode_signature_bytes(signature_b64)
 
     try:
@@ -98,11 +143,16 @@ def verify_device_signature(
             raise ValueError("Key is not an Elliptic Curve public key")
 
         public_key.verify(sig_der, canonical_msg, ec.ECDSA(hashes.SHA256()))
-    except (InvalidSignature, ValueError) as e:
+    except (InvalidSignature, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Cryptographic device signature verification failed",
         )
+
+    # Anti-replay check: same signed request / nonce must never succeed twice within the replay window
+    replay_material = f"{device_id}:{timestamp_str}:{(nonce or '').strip()}:{sig_der.hex()}"
+    replay_key = hashlib.sha256(replay_material.encode("utf-8")).hexdigest()
+    _check_and_record_replay(replay_key, now, max_drift_sec)
 
     # Update last seen timestamp
     device.last_seen_at = now
@@ -120,8 +170,9 @@ def sign_device_request(
     path: str,
     timestamp_str: str,
     body_bytes: bytes,
+    nonce: Optional[str] = None,
 ) -> str:
     """Helper for testing or clients to generate base64 DER signature."""
-    canonical_msg = compute_canonical_message(method, path, timestamp_str, body_bytes)
+    canonical_msg = compute_canonical_message(method, path, timestamp_str, body_bytes, nonce=nonce)
     sig_der = private_key.sign(canonical_msg, ec.ECDSA(hashes.SHA256()))
     return base64.b64encode(sig_der).decode("utf-8")

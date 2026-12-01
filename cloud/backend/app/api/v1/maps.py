@@ -10,9 +10,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import MAPS_CACHE_DIR, MAPS_CACHE_MAX_BYTES, MAPS_COUNTRY, OPERATOR_TOKENS, REVOKED_CREDENTIALS
+from app.core.config import MAPS_CACHE_DIR, MAPS_CACHE_MAX_BYTES, MAPS_COUNTRY
 from app.core.database import get_db_session
-from app.core.security import verify_gateway_write
+from app.core.rbac import AuthenticatedActor, get_current_actor
 from app.models.map_region import MapRegionModel
 from app.services import map_region_service
 
@@ -22,24 +22,11 @@ _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
 def verify_map_client(
-    authorization: Optional[str] = Header(None),
-    x_gateway_key: Optional[str] = Header(None),
-    x_operator_token: Optional[str] = Header(None),
+    actor: AuthenticatedActor = Depends(get_current_actor),
     x_device_id: Optional[str] = Header(None),
 ) -> str:
-    """Authenticate map client via gateway key, operator token, or enrolled non-revoked credential."""
-    try:
-        cred = verify_gateway_write(authorization=authorization, x_gateway_key=x_gateway_key)
-        return (x_device_id or cred)[:128]
-    except HTTPException:
-        token = x_operator_token or (
-            authorization.split(" ", 1)[1].strip()
-            if authorization and authorization.lower().startswith("bearer ")
-            else None
-        )
-        if token and token not in REVOKED_CREDENTIALS and token in OPERATOR_TOKENS:
-            return (x_device_id or token)[:128]
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required for map service")
+    """Authenticate map client via ECDSA device signature, operator JWT, or dev-only gateway key."""
+    return (actor.device_id or x_device_id or actor.actor_id)[:128]
 
 
 class MapRegionRequest(BaseModel):

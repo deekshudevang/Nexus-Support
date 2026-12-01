@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from app.core.rbac import AuthenticatedActor, verify_gateway_actor
 from app.core.security import (
     hash_password,
     verify_password,
@@ -505,7 +506,7 @@ def issue_ws_ticket(_: str = Depends(verify_operator_read)):
 @app.post("/api/v1/sync/sos")
 async def sync_sos(
     packets: List[SosPacket],
-    _: str = Depends(verify_gateway_write),
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
     x_device_id: Optional[str] = Header(None),
     x_organization_id: Optional[str] = Header(None),
     x_ack_assignment_ids: Optional[str] = Header(None),
@@ -518,8 +519,10 @@ async def sync_sos(
     if len(packets) > 500:
         raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 500 packets")
 
-    caller_org = x_organization_id or organization_id or "org-default"
-    dev_id = x_device_id or device_id or "unspecified"
+    caller_org = actor.organization_id
+    if organization_id and organization_id.strip() != caller_org and actor.device_id:
+        raise HTTPException(status_code=403, detail="Cross-tenant organization query spoofing rejected")
+    dev_id = actor.device_id or x_device_id or device_id or "unspecified"
 
     with get_db() as db:
         count = 0
@@ -813,19 +816,19 @@ def ack_downlink_assignment(
     req: Optional[AssignmentAckRequest] = None,
     x_device_id: Optional[str] = Header(None),
     x_organization_id: Optional[str] = Header(None),
-    _: str = Depends(verify_gateway_write)
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
 ):
     with get_db() as db:
         asgn = db.query(AssignmentModel).filter(AssignmentModel.id == assignment_id).first()
         if not asgn:
             raise HTTPException(status_code=404, detail="Assignment not found")
 
-        caller_org = x_organization_id or "org-default"
+        caller_org = actor.organization_id
         if asgn.organization_id != caller_org:
             raise HTTPException(status_code=404, detail="Assignment not found")
 
         # Device scoping check: verify device is authorized for this assignment
-        dev_id = x_device_id or (req.device_id if req else None)
+        dev_id = actor.device_id or x_device_id or (req.device_id if req else None)
         if dev_id:
             responder = db.query(ResponderModel).filter(
                 (ResponderModel.device_id == dev_id) | (ResponderModel.id == dev_id),
@@ -879,7 +882,7 @@ def ack_downlink_assignment(
         }
 
 @app.post("/api/sync/nodes")
-def sync_nodes(nodes: List[NodeStatus], _: str = Depends(verify_gateway_write)):
+def sync_nodes(nodes: List[NodeStatus], _: AuthenticatedActor = Depends(verify_gateway_actor)):
     if len(nodes) > 1000:
         raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 1000 nodes")
 
@@ -923,12 +926,12 @@ def sync_nodes(nodes: List[NodeStatus], _: str = Depends(verify_gateway_write)):
 def sync_location_events(
     events: List[LocationEventIn],
     x_organization_id: Optional[str] = Header(None),
-    _: str = Depends(verify_sync_write)
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
 ):
     if len(events) > 5000:
         raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 5000 location events")
 
-    caller_org = x_organization_id or "org-default"
+    caller_org = actor.organization_id
 
     with get_db() as db:
         count = 0
@@ -982,14 +985,13 @@ def fetch_location_events(
     sinceTimestamp: Optional[int] = Query(0),
     limit: int = Query(500, ge=1, le=5000),
     x_organization_id: Optional[str] = Header(None),
-    _: str = Depends(verify_sync_write)
+    actor: AuthenticatedActor = Depends(verify_gateway_actor),
 ):
-    caller_org = x_organization_id or "org-default"
+    caller_org = actor.organization_id
     with get_db() as db:
         query = db.query(LocationEventModel).filter(LocationEventModel.organization_id == caller_org)
         if sinceTimestamp and sinceTimestamp > 0:
             query = query.filter(LocationEventModel.timestamp > sinceTimestamp)
-        records = query.order_by(LocationEventModel.timestamp.asc()).limit(limit).all()
         records = query.order_by(LocationEventModel.timestamp.asc()).limit(limit).all()
         return [
             {

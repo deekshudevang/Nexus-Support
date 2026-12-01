@@ -13,6 +13,7 @@ from typing import Callable, Dict, List, Optional, Set
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core import config as core_config
 from app.core.config import (
     GATEWAY_API_KEYS,
     JWT_SECRET,
@@ -232,6 +233,7 @@ async def get_current_actor(
     x_device_id: Optional[str] = Header(None),
     x_device_timestamp: Optional[str] = Header(None),
     x_device_signature: Optional[str] = Header(None),
+    x_device_nonce: Optional[str] = Header(None),
     db: Session = Depends(get_db_session),
 ) -> AuthenticatedActor:
     """
@@ -303,9 +305,11 @@ async def get_current_actor(
             path=request.url.path,
             body_bytes=body_bytes,
             db=db,
+            nonce=x_device_nonce,
+            claimed_organization_id=x_organization_id,
         )
         perms = ROLE_PERMISSIONS[Role.DEVICE.value]
-        org_id = getattr(device, "organization_id", "org-default")
+        org_id = getattr(device, "organization_id", "org-default") or "org-default"
         return AuthenticatedActor(
             actor_id=f"device:{device.device_id}",
             username=f"node_{device.device_id[:8]}",
@@ -315,7 +319,7 @@ async def get_current_actor(
             device_id=device.device_id,
         )
 
-    # ── Channel 4: Legacy Gateway API Key ───────────────────────────────────────
+    # ── Channel 4: Legacy Gateway API Key (Strictly disabled outside development) ──
     gw_key = x_gateway_key or token
     if gw_key:
         if gw_key in REVOKED_CREDENTIALS:
@@ -323,16 +327,129 @@ async def get_current_actor(
 
         for valid_gw in GATEWAY_API_KEYS:
             if secrets.compare_digest(gw_key, valid_gw):
-                org_id = x_organization_id or "org-default"
+                if not core_config.IS_DEV:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Legacy static gateway key is disabled outside development; per-device ECDSA signature required",
+                    )
+                org_id = "org-default"
+                if x_device_id:
+                    enrolled = db.query(DeviceModel).filter(DeviceModel.device_id == x_device_id).first()
+                    if enrolled:
+                        enrolled_org = getattr(enrolled, "organization_id", "org-default") or "org-default"
+                        if x_organization_id and x_organization_id.strip() != enrolled_org:
+                            raise HTTPException(
+                                status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Cross-tenant X-Organization-Id header mismatch rejected",
+                            )
+                        org_id = enrolled_org
+                    elif x_organization_id:
+                        org_id = x_organization_id.strip()
+                elif x_organization_id:
+                    org_id = x_organization_id.strip()
                 return AuthenticatedActor(
                     actor_id="gateway:legacy",
                     username="mesh_gateway",
                     role=Role.DEVICE.value,
                     permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
                     organization_id=org_id,
+                    device_id=x_device_id,
                 )
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication credentials required")
+
+
+async def verify_gateway_actor(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_gateway_key: Optional[str] = Header(None),
+    x_organization_id: Optional[str] = Header(None),
+    x_device_id: Optional[str] = Header(None),
+    x_device_timestamp: Optional[str] = Header(None),
+    x_device_signature: Optional[str] = Header(None),
+    x_device_nonce: Optional[str] = Header(None),
+    db: Session = Depends(get_db_session),
+) -> AuthenticatedActor:
+    """
+    Gateway/device sync authenticator:
+    - Always accepts enrolled per-device ECDSA P-256 signature bound to DB organization_id.
+    - Rejects operator tokens on gateway write routes (role separation).
+    - Hard-disables legacy static X-Gateway-Key outside development (ENVIRONMENT=production/staging).
+    """
+    if x_device_timestamp or x_device_signature:
+        if not (x_device_id and x_device_timestamp and x_device_signature):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Incomplete ECDSA device authentication headers",
+            )
+        from app.core.device_auth import verify_device_signature
+        body_bytes = await request.body()
+        device = verify_device_signature(
+            device_id=x_device_id,
+            timestamp_str=x_device_timestamp,
+            signature_b64=x_device_signature,
+            method=request.method,
+            path=request.url.path,
+            body_bytes=body_bytes,
+            db=db,
+            nonce=x_device_nonce,
+            claimed_organization_id=x_organization_id,
+        )
+        org_id = getattr(device, "organization_id", "org-default") or "org-default"
+        return AuthenticatedActor(
+            actor_id=f"device:{device.device_id}",
+            username=f"node_{device.device_id[:8]}",
+            role=Role.DEVICE.value,
+            permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
+            organization_id=org_id,
+            device_id=device.device_id,
+        )
+
+    cred: Optional[str] = None
+    if x_gateway_key:
+        cred = x_gateway_key.strip()
+    elif authorization:
+        parts = authorization.split()
+        cred = parts[1].strip() if len(parts) == 2 and parts[0].lower() == "bearer" else authorization.strip()
+
+    if not cred:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Gateway credentials required")
+
+    if cred in REVOKED_CREDENTIALS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Gateway credential has been revoked")
+
+    for valid_gw in GATEWAY_API_KEYS:
+        if secrets.compare_digest(cred, valid_gw):
+            if not core_config.IS_DEV:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Legacy static gateway key is disabled outside development; per-device ECDSA signature required",
+                )
+            org_id = "org-default"
+            if x_device_id:
+                enrolled = db.query(DeviceModel).filter(DeviceModel.device_id == x_device_id).first()
+                if enrolled:
+                    enrolled_org = getattr(enrolled, "organization_id", "org-default") or "org-default"
+                    if x_organization_id and x_organization_id.strip() != enrolled_org:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Cross-tenant X-Organization-Id header mismatch rejected",
+                        )
+                    org_id = enrolled_org
+                elif x_organization_id:
+                    org_id = x_organization_id.strip()
+            elif x_organization_id:
+                org_id = x_organization_id.strip()
+            return AuthenticatedActor(
+                actor_id="gateway:legacy",
+                username="mesh_gateway",
+                role=Role.DEVICE.value,
+                permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
+                organization_id=org_id,
+                device_id=x_device_id,
+            )
+
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid gateway credentials")
 
 
 def require_permission(permission: Permission) -> Callable:
