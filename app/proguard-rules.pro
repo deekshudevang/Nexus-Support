@@ -121,3 +121,12 @@
 -keep,allowobfuscation,allowshrinking class * {
     <init>(...);
 }
+
+# ── Security, Boot Receiver, & OkHttp ─────────────────────────────────────────
+-keep class com.meshlink.app.service.BootCompletedReceiver { *; }
+-keep class com.meshlink.app.service.NearbyService { *; }
+-keep class com.meshlink.app.data.security.** { *; }
+-keep class com.meshlink.app.crypto.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**

@@ -1,3 +1,7 @@
+// tasks-genai:0.10.35 marks LlmInference & ProgressListener deprecated ahead of LiteRT-LM;
+// no non-deprecated replacement engine class ships in 0.10.35.
+@file:Suppress("DEPRECATION")
+
 package com.meshlink.app.ai.inference
 
 import android.content.Context
