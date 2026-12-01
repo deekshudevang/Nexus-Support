@@ -5,7 +5,7 @@ import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import OPERATOR_TOKENS
@@ -26,8 +26,16 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=256)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username_non_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or any(ord(ch) < 32 for ch in cleaned):
+            raise ValueError("Invalid username")
+        return cleaned
 
 
 class LoginResponse(BaseModel):

@@ -90,3 +90,17 @@ In `cloud/backend/main.py` and `app/services/dispatch_service.py`:
   2. Ship an app release with `MESHLINK_TLS_PIN_PRIMARY` (live cert) and `MESHLINK_TLS_PIN_BACKUP` (standby cert).
   3. Wait for active field installs to adopt the release containing the backup pin, then deploy the standby certificate on Caddy/ingress.
   4. In the following app release, promote the new live pin to `MESHLINK_TLS_PIN_PRIMARY` and rotate in a fresh `MESHLINK_TLS_PIN_BACKUP`.
+
+---
+
+## 6. Secret Audit, Git History Findings & Key Rotation Checklist
+
+1. **Working Tree & History Scan Scope:**
+   - Verified zero `.jks`, `.keystore`, `.pem`, `.p12`, `.env`, or `local.properties` files tracked in git (`git ls-files` and `git log --all --stat --full-history`).
+   - Verified zero leaked third-party cloud/API secrets (`AKIA...`, `AIza...`, `ghp_...`, `sk-...`, `hf_...`) across non-log commits (`git grep` over `git rev-list --all`).
+   - **Historical Logcat Finding:** Commits prior to `6bcf7e1` tracked `logs/startup_logcat.txt` containing Nearby Connections runtime log output (`ClientCert` / `serverCert` `-----BEGIN PRIVATE KEY-----` markers). `logs/` was untracked and gitignored in `6bcf7e1`.
+   - **Development Placeholder Tokens:** Dev defaults (`meshlink_gw_dev_secret`, `meshlink_op_dev_secret`, `op_token_valid_1`) remain in `.env.example`, dev docs, and test fixtures only; `validate_production_configuration()` rejects startup in production/staging if any dev default is active.
+2. **Mandatory Pre-Production Rotation List:**
+   - Replace and rotate `JWT_SECRET`, `OPERATOR_TOKENS`, `GATEWAY_API_KEYS` (and `POSTGRES_PASSWORD`) with high-entropy secrets injected solely via deployment environment / secret store.
+   - Re-enroll any physical field devices that ever synced with development keys via per-device ECDSA P-256 enrollment (`/api/v1/devices/enroll`) and leave legacy static `X-Gateway-Key` disabled in production.
+   - Keep Android release signing keystores (`*.jks` / `*.keystore`) and `local.properties` strictly outside git and backup only in encrypted offline key vaults.

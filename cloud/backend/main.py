@@ -89,7 +89,15 @@ app.include_router(maps_v1_router, prefix="/api/v1")
 
 # ── Rate Limiter ─────────────────────────────────────────────────────────────
 _ip_request_history: Dict[str, List[float]] = {}
+_auth_request_history: Dict[str, List[float]] = {}
 _ip_lock = asyncio.Lock() if hasattr(asyncio, "Lock") else None
+AUTH_RATE_LIMIT_REQUESTS = int(os.getenv("AUTH_RATE_LIMIT_REQUESTS", "10"))
+AUTH_RATE_LIMIT_WINDOW_SEC = int(os.getenv("AUTH_RATE_LIMIT_WINDOW_SEC", "60"))
+_AUTH_RATE_LIMITED_PATHS = frozenset({
+    "/api/v1/auth/login",
+    "/api/auth/token",
+    "/api/auth/register",
+})
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
@@ -99,6 +107,23 @@ async def rate_limit_middleware(request: Request, call_next):
 
     client_ip = request.client.host if request.client else "unknown"
     now = time.time()
+
+    # Stricter rate limit on authentication & registration endpoints against brute force
+    if request.url.path in _AUTH_RATE_LIMITED_PATHS and request.method.upper() == "POST":
+        auth_cutoff = now - AUTH_RATE_LIMIT_WINDOW_SEC
+        auth_key = f"{client_ip}:{request.url.path}"
+        auth_recent = [t for t in _auth_request_history.get(auth_key, []) if t > auth_cutoff]
+        if len(auth_recent) >= AUTH_RATE_LIMIT_REQUESTS:
+            _auth_request_history[auth_key] = auth_recent
+            logger.warning("Auth rate limit exceeded for %s on %s", client_ip, request.url.path)
+            return Response(
+                content=json.dumps({"detail": "Too many authentication attempts. Please retry later."}),
+                status_code=429,
+                media_type="application/json",
+                headers={"Retry-After": str(AUTH_RATE_LIMIT_WINDOW_SEC)},
+            )
+        auth_recent.append(now)
+        _auth_request_history[auth_key] = auth_recent
 
     # Clean old entries and prune inactive IP buckets to prevent unbounded growth
     cutoff = now - RATE_LIMIT_WINDOW_SEC

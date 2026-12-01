@@ -7,3 +7,17 @@ os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173,http://localhost:30
 os.environ.setdefault("GATEWAY_API_KEYS", "gw_key_valid_1,gw_key_valid_2,meshlink_gw_dev_secret")
 os.environ.setdefault("OPERATOR_TOKENS", "op_token_valid_1,op_token_valid_2,meshlink_op_dev_secret")
 os.environ.setdefault("REVOKED_CREDENTIALS", "gw_revoked_key,op_revoked_token")
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_in_process_rate_limiters():
+    """Keep tests isolated from shared in-process auth/IP rate limit buckets."""
+    yield
+    try:
+        import main
+        main._ip_request_history.clear()
+        main._auth_request_history.clear()
+    except Exception:
+        pass
