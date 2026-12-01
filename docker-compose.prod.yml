@@ -8,6 +8,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-rescuemesh_app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     # No host port published in production; reachable only inside internal Docker network
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,11 +26,13 @@ services:
       - internal
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: rescuemesh-prod-redis
     restart: unless-stopped
     command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
     read_only: true
+    security_opt:
+      - no-new-privileges:true
     tmpfs:
       - /tmp
     volumes:
@@ -59,10 +63,13 @@ services:
         condition: service_healthy
     user: "1000:1000"
     read_only: true
+    security_opt:
+      - no-new-privileges:true
     tmpfs:
       - /tmp
     environment:
       ENVIRONMENT: production
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set}
@@ -70,6 +77,8 @@ services:
       OPERATOR_TOKENS: ${OPERATOR_TOKENS:?OPERATOR_TOKENS must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       REVOKED_CREDENTIALS: ${REVOKED_CREDENTIALS:-}
+      ECDSA_DEVICE_AUTH_REQUIRED: ${ECDSA_DEVICE_AUTH_REQUIRED:-true}
+      PUSH_DELIVERY_ENABLED: ${PUSH_DELIVERY_ENABLED:-false}
       RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-120}
       RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
       MAPS_DATA_DIR: /app/maps_data
@@ -109,11 +118,36 @@ services:
       JAVACMD_OPTIONS: "-Xmx2048m"
     volumes:
       - maps_prod_data:/app/maps_data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     deploy:
       resources:
         limits:
           cpus: "2.0"
           memory: 2560M
+    networks:
+      - internal
+
+  maps-refresh:
+    build:
+      context: ./cloud/map-generator
+      dockerfile: Dockerfile
+    profiles: ["cron"]
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAPS_DATA_DIR: /app/maps_data
+      MAPS_COUNTRY: ${MAPS_COUNTRY:-india}
+    volumes:
+      - maps_prod_data:/app/maps_data
+    command: ["/app/cron_refresh.sh", "--prebuild-presets"]
     networks:
       - internal
 
@@ -130,10 +164,15 @@ services:
       backend:
         condition: service_healthy
     read_only: true
+    security_opt:
+      - no-new-privileges:true
     tmpfs:
-      - /var/cache/nginx
-      - /var/run
       - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     deploy:
       resources:
         limits:
@@ -143,12 +182,19 @@ services:
       - internal
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.9-alpine
     container_name: rescuemesh-prod-caddy
     restart: unless-stopped
     depends_on:
-      - frontend
-      - backend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
     ports:
       - "80:80"
       - "443:443"
