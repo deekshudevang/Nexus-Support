@@ -23,7 +23,8 @@ RUN useradd -m -u 1000 -s /bin/bash mapgen && \
     chown -R mapgen:mapgen /home/mapgen /app
 
 WORKDIR /app
-COPY --chown=mapgen:mapgen generator_server.py /app/generator_server.py
+COPY --chown=mapgen:mapgen generator_server.py seed_extract.py cron_refresh.sh /app/
+RUN chmod +x /app/cron_refresh.sh
 
 USER mapgen
 ENV HOME=/home/mapgen

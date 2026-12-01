@@ -86,6 +86,8 @@ def build_map_from_pbf(region_id: str, bbox: Tuple[float, float, float, float], 
                     capture_output=True,
                     text=True,
                 )
+            except subprocess.TimeoutExpired as exc:
+                raise TimeoutError(f"{cmd_name} timed out after {BUILD_TIMEOUT_SEC}s") from exc
             except subprocess.CalledProcessError as exc:
                 err_tail = (exc.stderr or exc.stdout or "").strip()[-300:]
                 raise RuntimeError(f"{cmd_name} failed (exit {exc.returncode}): {err_tail}") from exc
@@ -128,9 +130,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             extract_file = EXTRACT_DIR / f"{COUNTRY}-latest.osm.pbf"
+            meta_file = EXTRACT_DIR / "extract_meta.json"
+            data_version = None
+            if meta_file.exists():
+                try:
+                    data_version = json.loads(meta_file.read_text(encoding="utf-8")).get("data_version")
+                except Exception:
+                    data_version = None
             self._send_json(
                 200,
-                {"status": "ok", "country": COUNTRY, "extract_present": extract_file.exists()},
+                {
+                    "status": "ok",
+                    "country": COUNTRY,
+                    "extract_present": extract_file.exists(),
+                    "data_version": data_version,
+                },
             )
             return
         self._send_json(404, {"detail": "Not found"})
@@ -148,8 +162,14 @@ class Handler(BaseHTTPRequestHandler):
             dest = CACHE_DIR / f"{region_id}.map"
             size, sha = build_map_from_pbf(region_id, bbox, extract_file, dest)
             self._send_json(200, {"region_id": region_id, "size_bytes": size, "sha256": sha})
-        except Exception as e:
+        except FileNotFoundError as e:
+            self._send_json(503, {"detail": str(e)[:400]})
+        except TimeoutError as e:
+            self._send_json(504, {"detail": str(e)[:400]})
+        except ValueError as e:
             self._send_json(400, {"detail": str(e)[:400]})
+        except Exception as e:
+            self._send_json(500, {"detail": str(e)[:400]})
 
 
 if __name__ == "__main__":

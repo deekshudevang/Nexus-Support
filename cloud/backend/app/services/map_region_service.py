@@ -7,8 +7,10 @@ import logging
 import math
 import os
 import re
+import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -242,6 +244,12 @@ def enqueue_or_get_region(
             return existing, False
 
     check_and_increment_device_quota(db, device_key)
+    ok, reason = check_map_generator_readiness()
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=reason,
+        )
     bbox = compute_cell_bbox(lat_idx, lon_idx, r)
     expires_at = now + MAPS_TTL_SEC
 
@@ -310,10 +318,14 @@ def _execute_generator_job(region_id: str, bbox: List[float], dest_path: Path) -
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=MAPS_BUILD_TIMEOUT_SEC) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"map-generator HTTP {resp.status}")
-            meta = json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=MAPS_BUILD_TIMEOUT_SEC) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"map-generator HTTP {resp.status}")
+                meta = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+            raise RuntimeError(f"map-generator HTTP {exc.code}: {err_body}") from exc
         ok, size, sha = verify_mapsforge_file(dest_path)
         if not ok or not sha:
             raise RuntimeError("Generator container produced invalid or missing .map file")
@@ -368,6 +380,8 @@ def _execute_generator_job(region_id: str, bbox: List[float], dest_path: Path) -
                     capture_output=True,
                     text=True,
                 )
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(f"{cmd_name} timed out after {MAPS_BUILD_TIMEOUT_SEC}s") from exc
             except subprocess.CalledProcessError as exc:
                 err_tail = (exc.stderr or exc.stdout or "").strip()[-300:]
                 raise RuntimeError(f"{cmd_name} failed (exit {exc.returncode}): {err_tail}") from exc
@@ -385,8 +399,82 @@ def _execute_generator_job(region_id: str, bbox: List[float], dest_path: Path) -
                     pass
 
 
+_DEFAULT_GENERATOR_RUNNER = _execute_generator_job
+
+
+def local_extract_available() -> bool:
+    """Return True when a country OSM extract is present on local disk."""
+    return (Path(MAPS_EXTRACT_DIR) / f"{MAPS_COUNTRY}-latest.osm.pbf").exists()
+
+
+def check_map_generator_readiness() -> Tuple[bool, str]:
+    """Return (ready, reason) for serving new offline map region builds without silent hangs."""
+    if _execute_generator_job is not _DEFAULT_GENERATOR_RUNNER:
+        return True, "custom_runner"
+
+    if MAPS_GENERATOR_URL:
+        health_url = f"{MAPS_GENERATOR_URL.rstrip('/')}/health"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(health_url, method="GET"), timeout=2.0) as resp:
+                if resp.status != 200:
+                    return False, f"Map generator unhealthy (HTTP {resp.status})"
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return False, f"Map generator service unreachable at {MAPS_GENERATOR_URL}: {exc}"
+        if not data.get("extract_present"):
+            return (
+                False,
+                f"OSM extract '{MAPS_COUNTRY}-latest.osm.pbf' not seeded in map-generator volume. Run seed_extract.py first.",
+            )
+        return True, "generator_ready"
+
+    extract_file = Path(MAPS_EXTRACT_DIR) / f"{MAPS_COUNTRY}-latest.osm.pbf"
+    if not extract_file.exists():
+        return (
+            False,
+            f"OSM extract '{extract_file}' not seeded and MAPS_GENERATOR_URL is not configured.",
+        )
+    if not shutil.which("osmium") or not shutil.which("osmosis"):
+        return (
+            False,
+            "Map build CLI tools (osmium/osmosis) not installed and MAPS_GENERATOR_URL is not configured.",
+        )
+    return True, "local_ready"
+
+
+def reap_stale_building_jobs(db: Session, timeout_sec: Optional[int] = None) -> int:
+    """Recover jobs stuck in 'building' beyond MAPS_BUILD_TIMEOUT_SEC by retrying or marking failed."""
+    effective_timeout = max(1, int(timeout_sec if timeout_sec is not None else MAPS_BUILD_TIMEOUT_SEC))
+    cutoff = int(time.time()) - effective_timeout
+    stale_jobs = (
+        db.query(MapRegionModel)
+        .filter(MapRegionModel.status == "building", MapRegionModel.updated_at < cutoff)
+        .all()
+    )
+    if not stale_jobs:
+        return 0
+    now = int(time.time())
+    for job in stale_jobs:
+        try:
+            dest_path = safe_resolve_map_path(MAPS_CACHE_DIR, job.id)
+            for candidate in (dest_path, dest_path.with_suffix(".map.tmp")):
+                if candidate.exists():
+                    candidate.unlink()
+        except Exception:
+            pass
+        job.status = "queued" if (job.attempts or 0) < MAX_BUILD_ATTEMPTS else "failed"
+        job.error_message = f"Map build timed out after {effective_timeout}s"
+        job.size_bytes = 0
+        job.sha256 = None
+        job.updated_at = now
+    db.commit()
+    logger.warning("Reaped %d stale map region build job(s)", len(stale_jobs))
+    return len(stale_jobs)
+
+
 def process_next_map_job(db: Session) -> Optional[str]:
     """Claim and build the oldest queued map region job with retries and failed-build cleanup."""
+    reap_stale_building_jobs(db)
     job = (
         db.query(MapRegionModel)
         .filter(MapRegionModel.status == "queued")

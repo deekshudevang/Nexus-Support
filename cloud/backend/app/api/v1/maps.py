@@ -109,7 +109,7 @@ def request_map_region(
         map_region_service.parse_cell_id(req.cell)
         map_region_service.validate_radius_km(req.radius_km)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
 
     region, created = map_region_service.enqueue_or_get_region(
         db=db,
@@ -117,10 +117,44 @@ def request_map_region(
         radius_km=req.radius_km,
         device_key=device_key,
     )
-    if (created or region.status == "queued") and map_region_service.MAPS_GENERATOR_URL:
+    if (created or region.status == "queued") and (
+        map_region_service.MAPS_GENERATOR_URL or map_region_service.local_extract_available()
+    ):
         background_tasks.add_task(_process_queued_background)
     response.status_code = status.HTTP_202_ACCEPTED if region.status in ("queued", "building") or created else status.HTTP_200_OK
     return _to_response(region)
+
+
+@router.post("/maps/regions/{region_id}/retry", response_model=MapRegionResponse)
+def retry_map_region(
+    region_id: str,
+    background_tasks: BackgroundTasks,
+    _device_key: str = Depends(verify_map_client),
+    db: Session = Depends(get_db_session),
+):
+    try:
+        map_region_service.validate_region_id(region_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+
+    row = db.query(MapRegionModel).filter(MapRegionModel.id == region_id).first()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Map region not found")
+    if row.status == "ready":
+        return _to_response(row)
+
+    ok, reason = map_region_service.check_map_generator_readiness()
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=reason)
+
+    row.status = "queued"
+    row.attempts = 0
+    row.error_message = None
+    row.updated_at = int(time.time())
+    db.commit()
+    db.refresh(row)
+    background_tasks.add_task(_process_queued_background)
+    return _to_response(row)
 
 
 @router.get("/maps/regions/{region_id}", response_model=MapRegionResponse)
@@ -132,7 +166,7 @@ def get_map_region_status(
     try:
         map_region_service.validate_region_id(region_id)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
 
     row = db.query(MapRegionModel).filter(MapRegionModel.id == region_id).first()
     if not row:
@@ -222,14 +256,18 @@ def get_maps_health(
     _device_key: str = Depends(verify_map_client),
     db: Session = Depends(get_db_session),
 ):
+    map_region_service.reap_stale_building_jobs(db)
     queued = db.query(MapRegionModel).filter(MapRegionModel.status == "queued").count()
     building = db.query(MapRegionModel).filter(MapRegionModel.status == "building").count()
     ready = db.query(MapRegionModel).filter(MapRegionModel.status == "ready").all()
     failed = db.query(MapRegionModel).filter(MapRegionModel.status == "failed").count()
     used_bytes = sum(int(r.size_bytes or 0) for r in ready)
+    generator_ready, generator_reason = map_region_service.check_map_generator_readiness()
     return {
         "country": MAPS_COUNTRY,
         "data_version": map_region_service.current_data_version(),
+        "generator_ready": generator_ready,
+        "generator_reason": generator_reason,
         "queued": queued,
         "building": building,
         "ready": len(ready),
