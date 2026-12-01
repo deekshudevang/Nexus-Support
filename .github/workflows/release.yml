@@ -1,32 +1,22 @@
-name: Production Release Pipeline
+name: Release Build & Publish
 
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*.*.*'
   workflow_dispatch:
-    inputs:
-      version_name:
-        description: 'Release version name (e.g. 1.0.0)'
-        required: false
-        default: ''
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  build-and-sign-release:
-    name: Build & Package Production Artifacts
+  android-release:
+    name: Build Signed Android Release APK/AAB
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -35,57 +25,77 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Grant Execute Permission for Gradlew
-        run: chmod +x gradlew
-
-      - name: Configure Keystore from CI Secrets (if provided)
-        id: keystore-setup
+      - name: Verify Signing Secrets Configured
         env:
-          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Decoding release keystore from GitHub Actions secrets..."
-            echo "$KEYSTORE_BASE64" | base64 -d > app/release-keystore.jks
-            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No signing keystore secret configured; building unsigned release artifacts for inspection."
-            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "ERROR: Missing Android release keystore GitHub Actions secrets." >&2
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          cat > keystore.properties <<EOF
+          storeFile=$RUNNER_TEMP/release.jks
+          storePassword=$KEYSTORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
 
-      - name: Build Production APK & AAB Bundle
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Grant Execute Permission & Build Release
         run: |
-          ./gradlew assembleRelease bundleRelease --stacktrace
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
 
-      - name: Clean Keystore File
+      - name: Shred Temporary Keystore
         if: always()
-        run: |
-          rm -f app/release-keystore.jks
+        run: rm -f "$RUNNER_TEMP/release.jks" keystore.properties
 
-      - name: Organize Release Artifacts & Checksums
-        run: |
-          mkdir -p release-artifacts
-          find app/build/outputs/apk/release/ -name "*.apk" -exec cp {} release-artifacts/ \;
-          find app/build/outputs/bundle/release/ -name "*.aab" -exec cp {} release-artifacts/ \;
-          cd release-artifacts
-          sha256sum * > SHA256SUMS.txt
-          echo "Release artifacts generated:"
-          ls -la
-
-      - name: Create GitHub Release & Upload Artifacts
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
         with:
-          files: |
-            release-artifacts/*.apk
-            release-artifacts/*.aab
-            release-artifacts/SHA256SUMS.txt
-          draft: true
-          prerelease: false
-          generate_release_notes: true
+          name: nexus-support-android-${{ github.ref_name }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/mapping/release/mapping.txt
+
+  container-release:
+    name: Build & Push Production Containers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push Backend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./cloud/backend
+          push: true
+          tags: ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
+
+      - name: Build and Push Map Generator Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./cloud/map-generator
+          push: true
+          tags: ghcr.io/${{ github.repository }}/map-generator:${{ github.ref_name }}
+
+      - name: Build and Push Frontend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./cloud/frontend
+          push: true
+          build-args: |
+            VITE_API_URL=${{ vars.PROD_VITE_API_URL }}
+            VITE_WS_URL=${{ vars.PROD_VITE_WS_URL }}
+          tags: ghcr.io/${{ github.repository }}/frontend:${{ github.ref_name }}

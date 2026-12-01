@@ -98,6 +98,32 @@ jobs:
   backend-tests:
     name: Cloud Backend Pytest
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_DB: rescuemesh
+          POSTGRES_USER: rescuemesh
+          POSTGRES_PASSWORD: rescuemesh_dev_secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U rescuemesh -d rescuemesh"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=3s
+          --health-retries=5
+    env:
+      REDIS_URL: redis://127.0.0.1:6379/0
+      TEST_POSTGRES_URL: postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -277,6 +303,8 @@ jobs:
           files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
           patterns = [
               ("AWS Access Key", re.compile(r"AKIA[0-9A-Z]{16}")),
+              ("Google API Key", re.compile(r"AIza[0-9A-Za-z_-]{35}")),
+              ("OpenAI / Anthropic Key", re.compile(r"sk-[A-Za-z0-9_-]{24,}")),
               ("Private Key Material", re.compile(r"-----BEGIN (?:RSA|EC|OPENSSH|PRIVATE) KEY-----")),
               ("GitHub PAT", re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}")),
           ]
@@ -297,3 +325,25 @@ jobs:
               sys.exit(1)
           print(f"Secret scan clean across {len(files)} tracked files.")
           PY
+
+  container-compose-gate:
+    name: Container Build & Compose Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Production Compose & Build Images
+        env:
+          POSTGRES_PASSWORD: ci_smoke_pg_password_32chars_ok
+          DATABASE_URL: postgresql://rescuemesh_app:ci_smoke_pg_password_32chars_ok@db:5432/rescuemesh
+          CORS_ORIGINS: https://dispatch.meshlink.example
+          GATEWAY_API_KEYS: ci-smoke-gw-key-0123456789abcdef
+          OPERATOR_TOKENS: ci-smoke-op-tok-0123456789abcdef
+          JWT_SECRET: ci-smoke-jwt-secret-0123456789abcdef
+          VITE_API_URL: https://dispatch.meshlink.example
+          VITE_WS_URL: wss://dispatch.meshlink.example
+          CADDY_SITE: dispatch.meshlink.example
+        run: |
+          docker compose -f docker-compose.prod.yml config -q
+          docker compose -f docker-compose.prod.yml build backend frontend
