@@ -903,7 +903,8 @@ class MeshRouter(
         }
 
         if (msg.isSos) {
-            if (packet.originId != myDeviceId && packet.senderName != "Unverified Nearby SOS") {
+            val isUnverifiedBeacon = packet.senderName == "Unverified Nearby SOS"
+            if (!isUnverifiedBeacon && packet.originId != myDeviceId) {
                 val parsed = SosPacketData.fromJson(contentStr)
                 val peerSos = if (parsed != null) {
                     parsed.copy(
@@ -937,24 +938,26 @@ class MeshRouter(
                     Timber.w(t, "MeshRouter: failed to persist peer SOS into sos_packets")
                 }
             }
-            val sender = packet.senderName.ifEmpty { "Unknown Peer" }
-            val text = com.meshlink.app.domain.message.MessageContentMapper.mapPreview(
-                rawText = String(plaintext, Charsets.UTF_8),
-                isSos = true,
-                id = packet.messageId
-            )
-            try {
-                val notification = android.app.Notification.Builder(context, "sos_channel")
-                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                    .setContentTitle("EMERGENCY SOS: $sender")
-                    .setContentText(text)
-                    .setStyle(android.app.Notification.BigTextStyle().bigText(text))
-                    .setCategory(android.app.Notification.CATEGORY_ALARM)
-                    .setAutoCancel(true)
-                    .build()
-                notificationManager.notify(packet.originId.hashCode(), notification)
-            } catch (t: Throwable) {
-                Timber.w(t, "MeshRouter: unable to post system notification")
+            if (!isUnverifiedBeacon) {
+                val sender = packet.senderName.ifEmpty { "Unknown Peer" }
+                val text = com.meshlink.app.domain.message.MessageContentMapper.mapPreview(
+                    rawText = String(plaintext, Charsets.UTF_8),
+                    isSos = true,
+                    id = packet.messageId
+                )
+                try {
+                    val notification = android.app.Notification.Builder(context, "sos_channel")
+                        .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                        .setContentTitle("EMERGENCY SOS: $sender")
+                        .setContentText(text)
+                        .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+                        .setCategory(android.app.Notification.CATEGORY_ALARM)
+                        .setAutoCancel(true)
+                        .build()
+                    notificationManager.notify(packet.originId.hashCode(), notification)
+                } catch (t: Throwable) {
+                    Timber.w(t, "MeshRouter: unable to post system notification")
+                }
             }
         }
 

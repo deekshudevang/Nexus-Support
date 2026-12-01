@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.ConnectionsClient
 import com.meshlink.app.crypto.identity.KeyProvider
+import com.meshlink.app.crypto.storage.TinkSecureStorage
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.mesh.battery.AdaptiveScanController
 import com.meshlink.app.mesh.repository.NearbyRepositoryImpl
@@ -69,6 +70,20 @@ object NearbyProvideModule {
     @Singleton
     fun provideSosNonceGenerator(@ApplicationContext context: Context): com.meshlink.app.mesh.transport.SosNonceGenerator =
         com.meshlink.app.mesh.transport.SosNonceGenerator(context)
+
+    @Provides
+    @Singleton
+    fun provideSosBeaconKeyStore(@ApplicationContext context: Context): com.meshlink.app.mesh.transport.SosBeaconKeyStore =
+        com.meshlink.app.mesh.transport.SosBeaconKeyStore(
+            TinkSecureStorage(context, "meshlink_beacon_keys", "meshlink_beacon_master_key")
+        )
+
+    @Provides
+    @Singleton
+    fun provideSosBeaconAuthenticator(
+        keyStore: com.meshlink.app.mesh.transport.SosBeaconKeyStore
+    ): com.meshlink.app.mesh.transport.SosBeaconAuthenticator =
+        com.meshlink.app.mesh.transport.SosBeaconAuthenticator(keyStore)
 }
 
 @Module

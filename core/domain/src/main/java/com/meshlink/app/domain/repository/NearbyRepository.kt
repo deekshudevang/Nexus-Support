@@ -6,6 +6,7 @@ import com.meshlink.app.domain.model.MeshDiagnosticsSnapshot
 import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.PendingConnectionRequest
+import com.meshlink.app.domain.model.QuarantinedSosBeacon
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,7 @@ interface NearbyRepository {
     val lastError: StateFlow<MeshErrorEvent?> get() = MutableStateFlow(null)
     val sasTokens: StateFlow<Map<String, String>> get() = MutableStateFlow(emptyMap())
     val diagnosticsSnapshot: StateFlow<MeshDiagnosticsSnapshot> get() = MutableStateFlow(MeshDiagnosticsSnapshot())
+    val quarantinedBeacons: StateFlow<List<QuarantinedSosBeacon>> get() = MutableStateFlow(emptyList())
 
     fun startAdvertisingAndDiscovery()
 
@@ -164,6 +166,9 @@ interface NearbyRepository {
      * Prunes old DISCONNECTED entries from [connectionStates] to prevent memory growth.
      */
     fun pruneDisconnectedEntries(now: Long = System.currentTimeMillis(), maxAgeMs: Long = 300_000L) {}
+
+    /** Clears the quarantined unauthenticated BLE beacon display list. */
+    fun clearQuarantinedBeacons() {}
 
     /** Clean up resources and coroutines */
     fun cleanup()

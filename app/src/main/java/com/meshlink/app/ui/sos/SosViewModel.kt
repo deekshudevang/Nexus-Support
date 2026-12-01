@@ -84,6 +84,13 @@ class SosViewModel @Inject constructor(
         .map { list -> list.filter { it.senderId != myDeviceId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val quarantinedBeacons: StateFlow<List<com.meshlink.app.domain.model.QuarantinedSosBeacon>> =
+        nearbyRepository.quarantinedBeacons
+
+    fun clearQuarantinedBeacons() {
+        nearbyRepository.clearQuarantinedBeacons()
+    }
+
     enum class SosDeliveryState {
         IDLE,
         PENDING,
@@ -108,7 +115,7 @@ class SosViewModel @Inject constructor(
         // Collect incoming packets for SOS notification and peer ACKs
         viewModelScope.launch {
             nearbyRepository.incomingPackets.collect { packet ->
-                if (packet.type == MeshPacket.PacketType.SOS) {
+                if (packet.type == MeshPacket.PacketType.SOS && packet.senderName != "Unverified Nearby SOS") {
                     try {
                         aiCoordinator.onSosActivated()
                     } catch (t: Throwable) {

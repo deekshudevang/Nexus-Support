@@ -91,6 +91,7 @@ fun SosScreen(
     val connectedPeerCount by viewModel.connectedPeerCount.collectAsState()
     val lastMeshError by viewModel.lastMeshError.collectAsState()
     val receivedSosAlerts by viewModel.receivedSosAlerts.collectAsState()
+    val quarantinedBeacons by viewModel.quarantinedBeacons.collectAsState()
 
     val bg = MaterialTheme.colorScheme.background
     val primary = MaterialTheme.colorScheme.primary
@@ -413,6 +414,41 @@ fun SosScreen(
             }
         }
 
+        if (quarantinedBeacons.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Quarantined Unauthenticated BLE (${quarantinedBeacons.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable { viewModel.clearQuarantinedBeacons() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            Text(
+                text = "Silent quarantine only — no alarm sound or notification escalation.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            quarantinedBeacons.forEach { beacon ->
+                QuarantinedBeaconCard(beacon = beacon)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+
         Spacer(modifier = Modifier.height(24.dp))
 
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -689,5 +725,45 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = textColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun QuarantinedBeaconCard(beacon: com.meshlink.app.domain.model.QuarantinedSosBeacon) {
+    val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
+    val timeText = formatter.format(Date(beacon.receivedAtMs))
+    val coords = if (beacon.latitude != null && beacon.longitude != null) {
+        String.format(Locale.US, "%.5f, %.5f", beacon.latitude, beacon.longitude)
+    } else {
+        "No coordinates"
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "${beacon.label} • ${beacon.emergencyType} (sev ${beacon.severity})",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Reason: ${beacon.reason}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Hash ${beacon.deviceIdHash} • $coords • $timeText",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

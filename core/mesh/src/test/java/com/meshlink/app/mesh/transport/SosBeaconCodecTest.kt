@@ -78,6 +78,39 @@ class SosBeaconCodecTest {
     fun `decode returns null for non-18 non-19 sizes`() {
         assertNull(SosBeaconCodec.decode(ByteArray(17)))
         assertNull(SosBeaconCodec.decode(ByteArray(20)))
-        assertNull(SosBeaconCodec.decode(ByteArray(24)))
+        assertNull(SosBeaconCodec.decode(ByteArray(23)))
+    }
+
+    @Test
+    fun `encode and decode v2 authenticated beacon verifies matching peer key and rejects tamper`() {
+        val nowMs = 1_750_000_120_000L
+        val peerSecret = ByteArray(32) { (it + 7).toByte() }
+        val encoded = SosBeaconCodec.encode(
+            deviceId = "peer-alpha",
+            latitude = 12.9716,
+            longitude = 77.5946,
+            emergencyType = SosBeaconCodec.EmergencyType.SECURITY,
+            severity = 5,
+            nowMs = nowMs,
+            nonce = 0x1A,
+            authSecret = peerSecret
+        )
+
+        assertEquals(SosBeaconCodec.BEACON_V2_AUTH_SIZE, encoded.size)
+        val decoded = SosBeaconCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(true, decoded!!.isAuthenticatedFormat)
+
+        val peerKey = SosBeaconCodec.PeerBeaconKey("peer-alpha", "Alpha", peerSecret)
+        val matched = SosBeaconCodec.verifyAuthTag(decoded, listOf(peerKey), nowMs = nowMs + 15_000L)
+        assertNotNull(matched)
+        assertEquals("peer-alpha", matched!!.deviceId)
+
+        // Wrong secret rejected
+        val wrongKey = SosBeaconCodec.PeerBeaconKey("peer-alpha", "Alpha", ByteArray(32) { 0x11 })
+        assertNull(SosBeaconCodec.verifyAuthTag(decoded, listOf(wrongKey), nowMs = nowMs))
+
+        // Expired timestamp (>300s clock skew) rejected
+        assertNull(SosBeaconCodec.verifyAuthTag(decoded, listOf(peerKey), nowMs = nowMs + 600_000L))
     }
 }

@@ -24,6 +24,7 @@ import com.meshlink.app.domain.model.MeshErrorCode
 import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.PendingConnectionRequest
+import com.meshlink.app.domain.model.QuarantinedSosBeacon
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
@@ -91,7 +92,9 @@ class NearbyRepositoryImpl @Inject constructor(
     private val settingsRepository: com.meshlink.app.domain.repository.SettingsRepository? = null,
     private val sosRepository: SosRepository? = null,
     @Named("autoConnectOnDiscovery") private val autoConnectOnDiscovery: Boolean = false,
-    @Named("autoAcceptConnections") private val autoAcceptConnections: Boolean = false
+    @Named("autoAcceptConnections") private val autoAcceptConnections: Boolean = false,
+    private val sosBeaconKeyStore: com.meshlink.app.mesh.transport.SosBeaconKeyStore = com.meshlink.app.mesh.transport.SosBeaconKeyStore(),
+    private val sosBeaconAuthenticator: com.meshlink.app.mesh.transport.SosBeaconAuthenticator = com.meshlink.app.mesh.transport.SosBeaconAuthenticator(sosBeaconKeyStore)
 ) : NearbyRepository {
 
     /**
@@ -180,6 +183,13 @@ class NearbyRepositoryImpl @Inject constructor(
 
     private val _sasTokens = MutableStateFlow<Map<String, String>>(emptyMap())
     override val sasTokens: StateFlow<Map<String, String>> = _sasTokens.asStateFlow()
+
+    override val quarantinedBeacons: StateFlow<List<QuarantinedSosBeacon>>
+        get() = sosBeaconAuthenticator.quarantinedBeacons
+
+    override fun clearQuarantinedBeacons() {
+        sosBeaconAuthenticator.clearQuarantined()
+    }
 
     private val messagesSentCount = AtomicInteger(0)
     private val messagesReceivedCount = AtomicInteger(0)
@@ -488,7 +498,25 @@ class NearbyRepositoryImpl @Inject constructor(
                 return
             }
 
-            // Link-layer AES-256-GCM decryption for SOS & ACK packets
+            // Link-layer AES-256-GCM decryption for SOS, ACK, and encrypted beacon-key exchange packets
+            if (packet.type == MeshPacket.PacketType.STATUS_UPDATE && packet.content.startsWith("ENC1:")) {
+                val decryptedJson = decryptLinkPayload(endpointId, packet.content.removePrefix("ENC1:"), sessionKey) ?: return
+                try {
+                    val obj = org.json.JSONObject(decryptedJson)
+                    val secretB64 = obj.optString("beaconAuthSecret", "")
+                    if (secretB64.isNotBlank()) {
+                        val peerId = endpointIdToDeviceId[endpointId] ?: packet.senderId
+                        val peerName = obj.optString("displayName", "").ifBlank { peerId }
+                        val secretBytes = Base64.decode(secretB64, Base64.NO_WRAP)
+                        sosBeaconKeyStore.registerPeerBeaconSecret(peerId, peerName, secretBytes)
+                        Timber.i("Registered authenticated BLE beacon secret for peer=$peerId")
+                    }
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to parse encrypted beacon key exchange from $endpointId")
+                }
+                return
+            }
+
             val effectivePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
                 val decryptedStr = decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
                 meshLogger.logEvent("DECRYPT_OK", "ep=$endpointId type=${packet.type} msgId=${packet.messageId}")
@@ -600,34 +628,44 @@ class NearbyRepositoryImpl @Inject constructor(
 
         scope.launch {
             sosBeaconAdvertiser.detectedBeacons.collect { beacon ->
-                val beaconJson = if (beacon.hasValidLocation && beacon.latitude != null && beacon.longitude != null) {
-                    """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "lat": ${beacon.latitude}, "lon": ${beacon.longitude}, "unverifiedBleBeacon": true}"""
-                } else {
-                    """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "unverifiedBleBeacon": true}"""
-                }.trimIndent()
+                when (val outcome = sosBeaconAuthenticator.verifyAndClassify(beacon)) {
+                    is com.meshlink.app.mesh.transport.SosBeaconAuthenticator.VerificationOutcome.Verified -> {
+                        val beaconJson = if (beacon.hasValidLocation && beacon.latitude != null && beacon.longitude != null) {
+                            """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "lat": ${beacon.latitude}, "lon": ${beacon.longitude}, "verifiedBleBeacon": true}"""
+                        } else {
+                            """{"emergencyType": "${beacon.emergencyType.name}", "severity": ${beacon.severity}, "verifiedBleBeacon": true}"""
+                        }.trimIndent()
 
-                val domainPacket = MeshPacket(
-                    senderId = beacon.deviceIdHash.toString(),
-                    receiverId = MeshPacket.BROADCAST_DEST,
-                    content = beaconJson,
-                    timestamp = System.currentTimeMillis(),
-                    type = MeshPacket.PacketType.SOS,
-                    messageId = if (beacon.nonce != null) {
-                        "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}-${beacon.nonce}"
-                    } else {
-                        "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}"
-                    },
-                    originId = beacon.deviceIdHash.toString(),
-                    finalDestId = MeshPacket.BROADCAST_DEST,
-                    hopCount = 0,
-                    maxHops = 3,
-                    priority = 100,
-                    senderName = "Unverified Nearby SOS"
-                )
+                        val domainPacket = MeshPacket(
+                            senderId = outcome.deviceId,
+                            receiverId = MeshPacket.BROADCAST_DEST,
+                            content = beaconJson,
+                            timestamp = System.currentTimeMillis(),
+                            type = MeshPacket.PacketType.SOS,
+                            messageId = if (beacon.nonce != null) {
+                                "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}-${beacon.nonce}"
+                            } else {
+                                "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}"
+                            },
+                            originId = outcome.deviceId,
+                            finalDestId = MeshPacket.BROADCAST_DEST,
+                            hopCount = 0,
+                            maxHops = 3,
+                            priority = 100,
+                            senderName = "${outcome.displayName} (Verified BLE)"
+                        )
 
-                val result = meshRouter.route("sos-beacon", domainPacket, _connectionStates.value.mapValues { it.key })
-                handleRoutingResult(result, domainPacket, "sos-beacon")
-                _incomingPackets.emit(domainPacket)
+                        val result = meshRouter.route("sos-beacon-verified", domainPacket, _connectionStates.value.mapValues { it.key })
+                        handleRoutingResult(result, domainPacket, "sos-beacon-verified")
+                        _incomingPackets.emit(domainPacket)
+                    }
+                    is com.meshlink.app.mesh.transport.SosBeaconAuthenticator.VerificationOutcome.Quarantined -> {
+                        meshLogger.logEvent(
+                            "BLE_BEACON_QUARANTINED",
+                            "hash=${beacon.deviceIdHash} reason=${outcome.reason} listed=${outcome.acceptedIntoList}"
+                        )
+                    }
+                }
             }
         }
 
@@ -702,6 +740,32 @@ class NearbyRepositoryImpl @Inject constructor(
                 pending.forEach { target -> dispatchToNearby(target) }
 
                 locationSyncManager.onPeerConnected(packet.senderId)
+                sessionKeyStore.getSessionKey(endpointId)?.let { sessionKey ->
+                    try {
+                        val beaconJson = org.json.JSONObject().apply {
+                            put("beaconAuthSecret", Base64.encodeToString(sosBeaconKeyStore.getOrCreateLocalSecret(), Base64.NO_WRAP))
+                            put("displayName", userProfileManager.getDisplayName())
+                        }.toString()
+                        val encBytes = encryptionService.encrypt(beaconJson.toByteArray(Charsets.UTF_8), sessionKey)
+                        val keyPacket = MeshPacket(
+                            senderId = localDeviceId,
+                            receiverId = packet.senderId,
+                            content = "ENC1:" + Base64.encodeToString(encBytes, Base64.NO_WRAP),
+                            timestamp = System.currentTimeMillis(),
+                            type = MeshPacket.PacketType.STATUS_UPDATE,
+                            originId = localDeviceId,
+                            finalDestId = packet.senderId
+                        )
+                        nearbyClient.sendPayload(
+                            endpointId = endpointId,
+                            payload = Payload.fromBytes(keyPacket.toBytes()),
+                            onSuccess = { Timber.d("Shared encrypted BLE beacon secret with ${packet.senderId}") },
+                            onFailure = { e -> Timber.w(e, "Failed to share BLE beacon secret with ${packet.senderId}") }
+                        )
+                    } catch (e: Exception) {
+                        Timber.w(e, "Failed encrypting BLE beacon secret for ${packet.senderId}")
+                    }
+                }
                 meshLogger.logEvent("HANDSHAKE_OK", "ep=$endpointId peer=${packet.senderId} sas=$sas flushed=${pending.size}")
                 refreshDiagnostics()
             } else {
@@ -1165,7 +1229,8 @@ class NearbyRepositoryImpl @Inject constructor(
                 emergencyType = emergencyType,
                 severity = severity,
                 nowMs = nowMs,
-                nonce = nonce
+                nonce = nonce,
+                authSecret = sosBeaconKeyStore.getOrCreateLocalSecret()
             )
             sosBeaconAdvertiser.startAdvertising(encoded)
         }
