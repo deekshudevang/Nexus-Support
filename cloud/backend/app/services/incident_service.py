@@ -6,6 +6,7 @@ import uuid
 from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, status
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.models.incident import IncidentModel
@@ -39,6 +40,86 @@ def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> 
     )
     c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
     return R * c
+
+
+def find_nearby_duplicate_candidates(
+    db: Session,
+    latitude: float,
+    longitude: float,
+    category: str,
+    organization_id: str,
+    recent_threshold: int,
+    exclude_incident_id: str,
+    radius_m: float = 500.0,
+) -> List[Tuple[str, float]]:
+    """
+    Find active same-category, same-org incidents within [radius_m] meters.
+    Uses PostgreSQL PostGIS ST_DWithin / ST_Distance (accelerated by GiST index) on PostgreSQL,
+    and falls back to Python Haversine strictly for SQLite tests.
+    Returns list of (incident_id, distance_meters) sorted ascending by distance.
+    """
+    dialect_name = db.bind.dialect.name if db.bind is not None else "sqlite"
+    active_statuses = ("REPORTED", "TRIAGED", "DISPATCHED", "ON_SCENE")
+
+    if dialect_name == "postgresql":
+        stmt = text(
+            """
+            SELECT id,
+                   ST_Distance(
+                       geom::geography,
+                       ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+                   ) AS dist_m
+              FROM incidents
+             WHERE organization_id = :org_id
+               AND category = :category
+               AND status IN :statuses
+               AND created_at >= :recent_threshold
+               AND id != :exclude_id
+               AND geom IS NOT NULL
+               AND ST_DWithin(
+                       geom::geography,
+                       ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+                       :radius_m
+                   )
+             ORDER BY dist_m ASC
+            """
+        ).bindparams(bindparam("statuses", expanding=True))
+        rows = db.execute(
+            stmt,
+            {
+                "lat": latitude,
+                "lon": longitude,
+                "org_id": organization_id,
+                "category": category.upper(),
+                "statuses": list(active_statuses),
+                "recent_threshold": recent_threshold,
+                "exclude_id": exclude_incident_id,
+                "radius_m": radius_m,
+            },
+        ).fetchall()
+        return [(str(r[0]), float(r[1])) for r in rows]
+
+    # SQLite dialect fallback for unit tests
+    candidates = (
+        db.query(IncidentModel)
+        .filter(
+            IncidentModel.category == category.upper(),
+            IncidentModel.organization_id == organization_id,
+            IncidentModel.status.in_(active_statuses),
+            IncidentModel.created_at >= recent_threshold,
+            IncidentModel.latitude.is_not(None),
+            IncidentModel.longitude.is_not(None),
+            IncidentModel.id != exclude_incident_id,
+        )
+        .all()
+    )
+    matches: List[Tuple[str, float]] = []
+    for cand in candidates:
+        dist = haversine_distance_m(latitude, longitude, cand.latitude, cand.longitude)
+        if dist <= radius_m:
+            matches.append((cand.id, dist))
+    matches.sort(key=lambda item: item[1])
+    return matches
 
 
 def create_incident(
@@ -146,36 +227,31 @@ def create_incident(
 
     # Duplicate detection: Find existing active incidents in same category within 500m and 1 hour in same org
     if latitude is not None and longitude is not None:
+        db.flush()
         recent_threshold = now - 3600
-        candidates = (
-            db.query(IncidentModel)
-            .filter(
-                IncidentModel.category == category.upper(),
-                IncidentModel.organization_id == organization_id,
-                IncidentModel.status.in_(["REPORTED", "TRIAGED", "DISPATCHED", "ON_SCENE"]),
-                IncidentModel.created_at >= recent_threshold,
-                IncidentModel.latitude.is_not(None),
-                IncidentModel.longitude.is_not(None),
-                IncidentModel.id != inc_id,
-            )
-            .all()
+        matches = find_nearby_duplicate_candidates(
+            db=db,
+            latitude=latitude,
+            longitude=longitude,
+            category=category,
+            organization_id=organization_id,
+            recent_threshold=recent_threshold,
+            exclude_incident_id=inc_id,
+            radius_m=500.0,
         )
-        for cand in candidates:
-            dist = haversine_distance_m(latitude, longitude, cand.latitude, cand.longitude)
-            if dist <= 500.0:
-                # Create duplicate suggestion link
-                conf_val = round(max(0.5, 1.0 - (dist / 1000.0)), 2)
-                db.add(
-                    IncidentLinkModel(
-                        id=f"link_{uuid.uuid4().hex[:12]}",
-                        incident_id=inc_id,
-                        target_incident_id=cand.id,
-                        link_type="DUPLICATE",
-                        reason=f"Proximity duplicate: {int(dist)}m away within 1h (conf {conf_val}) in category {category}",
-                        reviewer_id=actor_id,
-                        created_at=now,
-                    )
+        for cand_id, dist in matches:
+            conf_val = round(max(0.5, 1.0 - (dist / 1000.0)), 2)
+            db.add(
+                IncidentLinkModel(
+                    id=f"link_{uuid.uuid4().hex[:12]}",
+                    incident_id=inc_id,
+                    target_incident_id=cand_id,
+                    link_type="DUPLICATE",
+                    reason=f"Proximity duplicate: {int(dist)}m away within 1h (conf {conf_val}) in category {category}",
+                    reviewer_id=actor_id,
+                    created_at=now,
                 )
+            )
 
     db.commit()
     db.refresh(incident)
