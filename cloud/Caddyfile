@@ -12,7 +12,7 @@
     }
 
     @backend {
-        path /api/* /ws/* /health /health/* /healthz /readyz /metrics
+        path /api/* /ws/* /health /health/* /healthz /readyz
     }
 
     handle @backend {

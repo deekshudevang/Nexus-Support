@@ -1,0 +1,66 @@
+groups:
+  - name: meshlink_backend_alerts
+    rules:
+      - alert: MeshLinkBackendDown
+        expr: up{job="meshlink-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MeshLink backend scrape failing"
+          description: "Prometheus cannot scrape /metrics from the MeshLink backend for > 1 minute."
+
+      - alert: MeshLinkDependencyDown
+        expr: meshlink_dependency_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Core dependency down ({{ $labels.component }})"
+          description: "PostgreSQL or Redis dependency readiness gauge has remained 0 for 1 minute."
+
+      - alert: MeshLinkHighHttp5xxRate
+        expr: |
+          (
+            sum(rate(meshlink_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(meshlink_http_requests_total[5m])), 1e-6)
+          ) > 0.05
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High backend 5xx error ratio (> 5%)"
+          description: "Server errors exceed 5% over a 5-minute window."
+
+      - alert: MeshLinkHighAverageLatency
+        expr: |
+          (
+            sum(rate(meshlink_http_request_duration_seconds_sum[5m]))
+            /
+            clamp_min(sum(rate(meshlink_http_request_duration_seconds_count[5m])), 1e-6)
+          ) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backend mean request latency > 1s"
+          description: "Average API response latency exceeded 1.0s over 5 minutes."
+
+      - alert: MeshLinkPushDlqBacklog
+        expr: meshlink_push_dlq_pending > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unreplayed push DLQ backlog"
+          description: "More than 10 failed emergency push notifications remain un-replayed in push_dead_letter_queue."
+
+      - alert: MeshLinkOutboxBacklog
+        expr: meshlink_outbox_unpublished > 25
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox publisher backlog growing"
+          description: "More than 25 domain outbox events are awaiting publication."
