@@ -23,11 +23,12 @@ def upgrade() -> None:
     dialect_name = bind.dialect.name
 
     if dialect_name == "postgresql":
-        # Enable PostGIS extension if permissions allow
-        try:
-            op.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
-        except Exception:
-            pass
+        # Enable PostGIS extension inside a savepoint if superuser/extension privileges permit
+        with bind.begin_nested() as sp:
+            try:
+                op.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
+            except Exception:
+                sp.rollback()
 
         # 1. Incidents Spatial Column & GIST Index
         op.execute("""

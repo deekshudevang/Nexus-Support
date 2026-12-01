@@ -22,22 +22,33 @@ TABLES = ["users", "incidents", "responders", "teams", "assignments", "devices"]
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
     for table in TABLES:
-        try:
+        if not inspector.has_table(table):
+            continue
+        existing_cols = {c["name"] for c in inspector.get_columns(table)}
+        if "organization_id" not in existing_cols:
             op.add_column(
                 table,
-                sa.Column("organization_id", sa.String(length=64), nullable=False, server_default="org-default")
+                sa.Column("organization_id", sa.String(length=64), nullable=False, server_default="org-default"),
             )
-            op.create_index(f"ix_{table}_organization_id", table, ["organization_id"])
-        except Exception:
-            # Handles idempotent reruns or SQLite schemas
-            pass
+        existing_idxs = {idx["name"] for idx in inspector.get_indexes(table)}
+        idx_name = f"ix_{table}_organization_id"
+        if idx_name not in existing_idxs:
+            op.create_index(idx_name, table, ["organization_id"])
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
     for table in reversed(TABLES):
-        try:
-            op.drop_index(f"ix_{table}_organization_id", table_name=table)
+        if not inspector.has_table(table):
+            continue
+        existing_idxs = {idx["name"] for idx in inspector.get_indexes(table)}
+        idx_name = f"ix_{table}_organization_id"
+        if idx_name in existing_idxs:
+            op.drop_index(idx_name, table_name=table)
+        existing_cols = {c["name"] for c in inspector.get_columns(table)}
+        if "organization_id" in existing_cols:
             op.drop_column(table, "organization_id")
-        except Exception:
-            pass
