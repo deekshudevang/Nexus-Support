@@ -80,20 +80,35 @@ def verify_operator_read(
 _ws_tickets: Dict[str, float] = {}
 
 def generate_ws_ticket() -> str:
+    from app.core.redis_state import store_ws_ticket
+
     ticket = secrets.token_urlsafe(32)
-    _ws_tickets[ticket] = time.time() + 30.0
+    if not store_ws_ticket(ticket, ttl_sec=30):
+        _ws_tickets[ticket] = time.time() + 30.0
     return ticket
 
 def consume_ws_ticket(ticket: str) -> bool:
     if not ticket:
         return False
+    from app.core.redis_state import consume_ws_ticket_redis, delete_ws_ticket_redis
+
     now = time.time()
     expired = [t for t, exp in _ws_tickets.items() if exp < now]
     for t in expired:
         _ws_tickets.pop(t, None)
+        delete_ws_ticket_redis(t)
 
-    if ticket in _ws_tickets and _ws_tickets[ticket] >= now:
+    if ticket in _ws_tickets:
+        if _ws_tickets[ticket] >= now:
+            _ws_tickets.pop(ticket, None)
+            delete_ws_ticket_redis(ticket)
+            return True
         _ws_tickets.pop(ticket, None)
-        return True
+        delete_ws_ticket_redis(ticket)
+        return False
+
+    redis_result = consume_ws_ticket_redis(ticket)
+    if redis_result is not None:
+        return redis_result
     return False
 

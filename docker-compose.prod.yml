@@ -55,6 +55,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     user: "1000:1000"
     read_only: true
     tmpfs:
@@ -62,6 +64,7 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set}
       GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:?GATEWAY_API_KEYS must be set}
       OPERATOR_TOKENS: ${OPERATOR_TOKENS:?OPERATOR_TOKENS must be set}

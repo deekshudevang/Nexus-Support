@@ -26,6 +26,17 @@ def clear_replay_cache() -> None:
 
 def _check_and_record_replay(replay_key: str, now_ts: int, ttl_sec: int) -> None:
     """Reject replayed signed device requests inside the timestamp drift window."""
+    from app.core.redis_state import check_and_record_device_replay_redis
+
+    redis_ok = check_and_record_device_replay_redis(replay_key, ttl_sec)
+    if redis_ok is False:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Replayed device request signature rejected",
+        )
+    if redis_ok is True:
+        return
+
     exp_ts = now_ts + ttl_sec
     with _replay_lock:
         if len(_replay_cache) > 4096:

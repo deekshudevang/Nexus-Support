@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import json
 import logging
 import os
@@ -52,14 +52,31 @@ from app.core.config import (
     JWT_SECRET,
     RATE_LIMIT_REQUESTS,
     RATE_LIMIT_WINDOW_SEC,
+    REDIS_URL,
     validate_production_configuration,
 )
+from app.core.redis_state import (
+    check_sliding_window_rate_limit,
+    verify_redis_startup_or_fail_closed,
+)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if verify_redis_startup_or_fail_closed():
+        alert_manager.start_pubsub()
+    try:
+        yield
+    finally:
+        await alert_manager.stop_pubsub()
+
 
 app = FastAPI(
     title="MeshLink Gateway Backend",
     version="1.0.0",
     docs_url="/docs" if ENVIRONMENT != "production" else None,
-    redoc_url=None
+    redoc_url=None,
+    lifespan=lifespan,
 )
 
 # CORS configured with explicit allowlist (no wildcard in production)
@@ -110,11 +127,14 @@ async def rate_limit_middleware(request: Request, call_next):
 
     # Stricter rate limit on authentication & registration endpoints against brute force
     if request.url.path in _AUTH_RATE_LIMITED_PATHS and request.method.upper() == "POST":
-        auth_cutoff = now - AUTH_RATE_LIMIT_WINDOW_SEC
-        auth_key = f"{client_ip}:{request.url.path}"
-        auth_recent = [t for t in _auth_request_history.get(auth_key, []) if t > auth_cutoff]
-        if len(auth_recent) >= AUTH_RATE_LIMIT_REQUESTS:
-            _auth_request_history[auth_key] = auth_recent
+        auth_key = f"auth:{client_ip}:{request.url.path}"
+        auth_allowed, _ = check_sliding_window_rate_limit(
+            bucket=auth_key,
+            limit=AUTH_RATE_LIMIT_REQUESTS,
+            window_sec=AUTH_RATE_LIMIT_WINDOW_SEC,
+            in_memory_store=_auth_request_history,
+        )
+        if not auth_allowed:
             logger.warning("Auth rate limit exceeded for %s on %s", client_ip, request.url.path)
             return Response(
                 content=json.dumps({"detail": "Too many authentication attempts. Please retry later."}),
@@ -122,19 +142,14 @@ async def rate_limit_middleware(request: Request, call_next):
                 media_type="application/json",
                 headers={"Retry-After": str(AUTH_RATE_LIMIT_WINDOW_SEC)},
             )
-        auth_recent.append(now)
-        _auth_request_history[auth_key] = auth_recent
 
-    # Clean old entries and prune inactive IP buckets to prevent unbounded growth
-    cutoff = now - RATE_LIMIT_WINDOW_SEC
-    recent = [t for t in _ip_request_history.get(client_ip, []) if t > cutoff]
-    if len(_ip_request_history) > 2048:
-        stale_ips = [ip for ip, ts in _ip_request_history.items() if not ts or ts[-1] <= cutoff]
-        for stale_ip in stale_ips:
-            _ip_request_history.pop(stale_ip, None)
-
-    if len(recent) >= RATE_LIMIT_REQUESTS:
-        _ip_request_history[client_ip] = recent
+    ip_allowed, _ = check_sliding_window_rate_limit(
+        bucket=f"ip:{client_ip}",
+        limit=RATE_LIMIT_REQUESTS,
+        window_sec=RATE_LIMIT_WINDOW_SEC,
+        in_memory_store=_ip_request_history,
+    )
+    if not ip_allowed:
         logger.warning("Rate limit exceeded for client %s", client_ip)
         return Response(
             content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
@@ -142,8 +157,6 @@ async def rate_limit_middleware(request: Request, call_next):
             media_type="application/json"
         )
 
-    recent.append(now)
-    _ip_request_history[client_ip] = recent
     response = await call_next(request)
     return response
 

@@ -68,6 +68,7 @@ _raw_revoked = os.getenv("REVOKED_CREDENTIALS", "")
 REVOKED_CREDENTIALS: Set[str] = {k.strip() for k in _raw_revoked.split(",") if k.strip()}
 
 JWT_SECRET = os.getenv("JWT_SECRET", _DEV_DEFAULT_JWT_SECRET if IS_DEV else "").strip()
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0" if IS_DEV else "").strip()
 
 RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10000" if ENVIRONMENT != "production" else "120"))
 RATE_LIMIT_WINDOW_SEC = int(os.getenv("RATE_LIMIT_WINDOW_SEC", "60"))
@@ -95,8 +96,9 @@ def validate_production_configuration(
     allowed_origins: List[str],
     database_url: Optional[str] = None,
     jwt_secret: Optional[str] = None,
+    redis_url: Optional[str] = None,
 ) -> None:
-    """Fail closed when production would start with dev credentials, insecure origins, SQLite, or weak JWT secret."""
+    """Fail closed when production would start with dev credentials, insecure origins, SQLite, or missing Redis."""
     if environment.strip().lower() != "production":
         return
 
@@ -144,6 +146,13 @@ def validate_production_configuration(
                 f"CRITICAL SAFETY INVARIANT 9 VIOLATION: Invalid PostgreSQL database URL scheme for production: {db_target}"
             )
 
+    if redis_url is not None:
+        r_target = redis_url.strip().lower()
+        if not r_target or not (r_target.startswith("redis://") or r_target.startswith("rediss://")):
+            raise RuntimeError(
+                f"Unsafe production configuration: valid REDIS_URL (redis:// or rediss://) is mandatory in production, got '{redis_url}'."
+            )
+
 
 validate_production_configuration(
     ENVIRONMENT,
@@ -152,4 +161,5 @@ validate_production_configuration(
     CORS_ORIGINS,
     DATABASE_URL,
     JWT_SECRET,
+    REDIS_URL,
 )

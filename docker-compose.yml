@@ -40,11 +40,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: ${DATABASE_URL:-postgresql://rescuemesh:rescuemesh_dev_secret@db:5432/rescuemesh}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}
       GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-meshlink_gw_dev_secret}
       OPERATOR_TOKENS: ${OPERATOR_TOKENS:-meshlink_op_dev_secret}

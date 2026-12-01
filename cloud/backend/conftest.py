@@ -13,11 +13,13 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _reset_in_process_rate_limiters():
-    """Keep tests isolated from shared in-process auth/IP rate limit buckets."""
+    """Keep tests isolated from shared in-process and local Redis rate limit buckets."""
     yield
     try:
         import main
+        from app.core.redis_state import clear_rate_limit_prefix
         main._ip_request_history.clear()
         main._auth_request_history.clear()
+        clear_rate_limit_prefix()
     except Exception:
         pass
