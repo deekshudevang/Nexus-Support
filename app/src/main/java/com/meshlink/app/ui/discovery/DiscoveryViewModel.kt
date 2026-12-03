@@ -8,11 +8,15 @@ import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.PendingConnectionRequest
 import com.meshlink.app.domain.repository.NearbyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -53,6 +57,8 @@ class DiscoveryViewModel @Inject constructor(
     private val _navigateToChat = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 1)
     val navigateToChat: SharedFlow<Pair<String, String>> = _navigateToChat.asSharedFlow()
 
+    private var pendingNavigationJob: Job? = null
+
     fun startAdvertisingOnly() = nearbyRepository.startAdvertisingOnly()
     fun stopAdvertisingOnly() = nearbyRepository.stopAdvertisingOnly()
     fun startDiscoveryOnly() = nearbyRepository.startDiscoveryOnly()
@@ -80,16 +86,24 @@ class DiscoveryViewModel @Inject constructor(
             }
             else -> {
                 nearbyRepository.requestConnection(device.endpointId)
-                viewModelScope.launch {
-                    connectionStates.collect { states ->
-                        val current = states[device.endpointId]
-                        if (current == ConnectionState.CONNECTED || current == ConnectionState.AUTHENTICATED) {
-                            _navigateToChat.emit(device.endpointId to device.name)
-                            return@collect
+                pendingNavigationJob?.cancel()
+                pendingNavigationJob = viewModelScope.launch {
+                    var seenActiveAttempt = false
+                    val terminal = connectionStates
+                        .map { it[device.endpointId] }
+                        .filter { current ->
+                            if (current == ConnectionState.CONNECTING || current == ConnectionState.HANDSHAKING) {
+                                seenActiveAttempt = true
+                                false
+                            } else {
+                                current == ConnectionState.CONNECTED ||
+                                    current == ConnectionState.AUTHENTICATED ||
+                                    (seenActiveAttempt && current == ConnectionState.DISCONNECTED)
+                            }
                         }
-                        if (current == ConnectionState.DISCONNECTED) {
-                            return@collect
-                        }
+                        .firstOrNull()
+                    if (terminal == ConnectionState.CONNECTED || terminal == ConnectionState.AUTHENTICATED) {
+                        _navigateToChat.emit(device.endpointId to device.name)
                     }
                 }
             }

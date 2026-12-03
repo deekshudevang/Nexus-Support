@@ -91,12 +91,13 @@ def test_postgres_clean_upgrade_downgrade_upgrade_roundtrip():
 
     admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     try:
-        try:
-            with admin_engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-        except Exception as exc:
-            pytest.skip(f"Local PostgreSQL server unavailable: {exc}")
+        with admin_engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception as exc:
+        admin_engine.dispose()
+        pytest.skip(f"Local PostgreSQL server unavailable: {exc}")
 
+    try:
         with admin_engine.connect() as conn:
             conn.execute(text(f"DROP DATABASE IF EXISTS {scratch_db} WITH (FORCE)"))
             conn.execute(text(f"CREATE DATABASE {scratch_db}"))

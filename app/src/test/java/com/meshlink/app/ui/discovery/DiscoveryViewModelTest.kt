@@ -127,4 +127,28 @@ class DiscoveryViewModelTest {
         viewModel.onDisconnectClick("ep-4")
         verify(exactly = 1) { nearbyRepo.disconnect("ep-4") }
     }
+
+    @Test
+    fun `onDeviceClick does not leak coroutine collector after reaching CONNECTED`() = runTest {
+        val device = DiscoveredDevice("ep-5", "Relay-Node")
+        connectionStatesFlow.value = mapOf("ep-5" to ConnectionState.DISCONNECTED)
+
+        viewModel.navigateToChat.test {
+            viewModel.onDeviceClick(device)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            connectionStatesFlow.value = mapOf("ep-5" to ConnectionState.CONNECTED)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals("ep-5", awaitItem().first)
+
+            // Subsequent disconnect and reconnect without user clicking again must NOT re-emit navigation
+            connectionStatesFlow.value = mapOf("ep-5" to ConnectionState.DISCONNECTED)
+            testDispatcher.scheduler.advanceUntilIdle()
+            connectionStatesFlow.value = mapOf("ep-5" to ConnectionState.CONNECTED)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

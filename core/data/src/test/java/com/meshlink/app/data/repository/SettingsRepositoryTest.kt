@@ -119,8 +119,14 @@ class SettingsRepositoryTest {
 
     @Test
     fun syncTelemetryAndBackendUrl_persistCorrectly() = runTest(testDispatcher) {
-        repository.setBackendBaseUrl("http://192.168.1.4:8000")
-        assertEquals("http://192.168.1.4:8000/", repository.getEffectiveBackendBaseUrl())
+        repository.setBackendBaseUrl("https://meshlink.example.org:8443")
+        assertEquals("https://meshlink.example.org:8443/", repository.getEffectiveBackendBaseUrl())
+
+        // Verify cleartext HTTP normalization behavior matches allowCleartext flag regardless of variant BuildConfig
+        assertEquals(
+            "http://192.168.1.4:8000/",
+            SettingsRepositoryImpl.normalizeBackendBaseUrl("http://192.168.1.4:8000", allowCleartext = true)
+        )
 
         repository.recordSyncResult(
             timestampMs = 1795840000000L,

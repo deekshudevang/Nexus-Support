@@ -140,7 +140,9 @@ data class SosPacketData(
     }
 
     companion object {
-        const val MAX_TRANSPORT_PAYLOAD_BYTES = 32_000 // Google Nearby Connections Payload.MAX_BYTES = 32,768 (32 KB); reserve envelope headroom
+        // Google Nearby Connections Payload.MAX_BYTES = 32,768 (32 KB); keep JSON <= 23,000 B so
+        // AES-256-GCM (+28 B), Base64 (+33%), and MeshPacket envelope remain <= 32,768 B on the wire.
+        const val MAX_TRANSPORT_PAYLOAD_BYTES = 23_000
         const val TRUNCATION_MARKER = "\n[TRUNCATED: Medical info exceeded transport limit]"
         private val GSON = com.google.gson.Gson()
 

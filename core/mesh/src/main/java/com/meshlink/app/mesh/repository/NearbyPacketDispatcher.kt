@@ -14,7 +14,6 @@ import com.meshlink.app.mesh.routing.ForwardTarget
 import com.meshlink.app.mesh.transport.MeshtasticTransport
 import com.meshlink.app.mesh.transport.NearbyClient
 import com.meshlink.app.mesh.transport.TransportType
-import com.meshlink.app.mesh.util.MAX_PACKET_BYTES
 import com.meshlink.app.mesh.util.NearbyErrorMapper
 import com.meshlink.app.mesh.util.NexusMeshLogger
 import com.meshlink.app.mesh.util.toBytes
@@ -44,6 +43,26 @@ internal class NearbyPacketDispatcher(
     private val onPacketSent: () -> Unit,
     private val disconnectEndpoint: (String) -> Unit,
 ) {
+    companion object {
+        // Google Play Services Nearby Connections Payload.Type.BYTES hard limit.
+        const val MAX_NEARBY_PAYLOAD_BYTES = 32_768
+    }
+
+    private fun buildNearbyPayloadOrNull(endpointId: String, wirePacket: MeshPacket): Payload? {
+        val wireBytes = wirePacket.toBytes()
+        if (wireBytes.size > MAX_NEARBY_PAYLOAD_BYTES) {
+            recordError(
+                MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                "Message exceeds Nearby 32 KB limit ($MAX_NEARBY_PAYLOAD_BYTES bytes). Shorten details and retry.",
+                endpointId,
+                "size=${wireBytes.size}",
+                null,
+            )
+            return null
+        }
+        return Payload.fromBytes(wireBytes)
+    }
+
     fun decryptLinkPayload(
         endpointId: String,
         base64Ciphertext: String,
@@ -115,19 +134,7 @@ internal class NearbyPacketDispatcher(
             packet
         }
 
-        val wireBytes = wirePacket.toBytes()
-        if (wireBytes.size > MAX_PACKET_BYTES) {
-            recordError(
-                MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
-                "Message exceeds Nearby packet size limit (${MAX_PACKET_BYTES} bytes).",
-                endpointId,
-                "size=${wireBytes.size}",
-                null,
-            )
-            return
-        }
-
-        val payload = Payload.fromBytes(wireBytes)
+        val payload = buildNearbyPayloadOrNull(endpointId, wirePacket) ?: return
         nearbyClient.sendPayload(
             endpointId = endpointId,
             payload = payload,
@@ -173,6 +180,7 @@ internal class NearbyPacketDispatcher(
                 finalDestId = peerDeviceId,
                 senderName = localDisplayName,
             )
+            val payload = buildNearbyPayloadOrNull(endpointId, securePacket) ?: return@launch
             messageRepository.insertMessage(
                 Message(
                     id = securePacket.messageId,
@@ -184,7 +192,6 @@ internal class NearbyPacketDispatcher(
                     senderName = localDisplayName,
                 )
             )
-            val payload = Payload.fromBytes(securePacket.toBytes())
             nearbyClient.sendPayload(
                 endpointId = endpointId,
                 payload = payload,

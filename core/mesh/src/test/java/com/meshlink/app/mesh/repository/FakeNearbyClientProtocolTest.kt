@@ -575,4 +575,61 @@ class FakeNearbyClientProtocolTest {
         assertEquals(null, sosRepoB.getSosByUuid("sos-unauth-999"))
         assertTrue(repoB.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.UNAUTHENTICATED_PEER })
     }
+
+    @Test
+    fun `oversized outbound packet exceeding Nearby 32768 byte limit is rejected cleanly before sendPayload`() = runTest {
+        connectBothSides()
+        val sosBefore = fakeClientA.sentWirePayloads.count { it.second.toMeshPacket()?.type == MeshPacket.PacketType.SOS }
+        // 26,000 bytes plaintext JSON fits under 65,536 B MAX_PACKET_BYTES,
+        // but expands past Google Nearby 32,768 B Payload.Type.BYTES limit after AES-GCM + Base64.
+        val oversizedRawContent = """{"uuid":"sos-big-001","message":"${"Z".repeat(26_000)}"}"""
+        repoA.sendSos(oversizedRawContent)
+        val deadline = System.currentTimeMillis() + 2000
+        while (System.currentTimeMillis() < deadline) {
+            if (repoA.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET }) break
+            Thread.sleep(25)
+        }
+        val sosAfter = fakeClientA.sentWirePayloads.count { it.second.toMeshPacket()?.type == MeshPacket.PacketType.SOS }
+
+        assertEquals("Oversized SOS frame must not call Nearby sendPayload", sosBefore, sosAfter)
+        assertTrue(
+            repoA.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET }
+        )
+    }
+
+    @Test
+    fun `two-device SOS flow emits all NexusMesh milestone logs without leaking plaintext SOS content`() = runTest {
+        connectBothSides()
+        val secretPlaintext = "SECRET_STAIRWELL_LOCATION_TEXT"
+        val sos = SosPacketData(
+            uuid = "sos-log-check-001",
+            senderId = "ignored",
+            emergencyType = SosPacketData.EmergencyType.MEDICAL,
+            severity = 5,
+            message = secretPlaintext
+        )
+        repoA.sendSos(sos.toJson())
+        val deadline = System.currentTimeMillis() + 3000
+        while (System.currentTimeMillis() < deadline) {
+            if (sosRepoB.getSosByUuid("sos-log-check-001") != null) break
+            Thread.sleep(25)
+        }
+        repoA.disconnect("ep-B")
+        Thread.sleep(100)
+
+        val logsA = repoA.diagnosticsSnapshot.value.recentLogs
+        val logsB = repoB.diagnosticsSnapshot.value.recentLogs
+        assertTrue(logsA.any { it.contains("ADVERTISING_STARTED") })
+        assertTrue(logsB.any { it.contains("DISCOVERY_STARTED") })
+        assertTrue(logsB.any { it.contains("ENDPOINT_FOUND") })
+        assertTrue(logsB.any { it.contains("CONNECTION_REQUESTED") })
+        assertTrue(logsA.any { it.contains("CONNECTION_ESTABLISHED") })
+        assertTrue(logsA.any { it.contains("SOS_SENT") })
+        assertTrue(logsB.any { it.contains("DECRYPT_OK") })
+        assertTrue(logsB.any { it.contains("SOS_RECEIVED") })
+        assertTrue(logsA.any { it.contains("DISCONNECTED") })
+
+        assertFalse("Plaintext SOS content must never appear in Phone-A logs", logsA.any { it.contains(secretPlaintext) })
+        assertFalse("Plaintext SOS content must never appear in Phone-B logs", logsB.any { it.contains(secretPlaintext) })
+    }
 }

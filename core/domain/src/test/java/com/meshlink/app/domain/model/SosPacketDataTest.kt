@@ -168,6 +168,32 @@ class SosPacketDataTest {
     }
 
     @Test
+    fun `worst-case SOS JSON remains under 32768-byte Nearby Payload limit after AES-GCM Base64 and MeshPacket overhead`() {
+        val hugeNotes = "EMERGENCY_MEDICAL_NOTE_" + "X".repeat(50_000)
+        val packet = SosPacketData(
+            uuid = "11111111-2222-3333-4444-555555555555",
+            senderId = "0123456789abcdef",
+            senderName = "Responder Alpha Bravo Charlie",
+            emergencyType = SosPacketData.EmergencyType.MEDICAL,
+            severity = 5,
+            latitude = 37.7749,
+            longitude = -122.4194,
+            message = hugeNotes,
+            hopCount = 3,
+            beaconKey = "sos-01234567-123456-7890"
+        )
+        val jsonBytes = packet.toJson().toByteArray(Charsets.UTF_8)
+        // AES-256-GCM adds 12B IV + 16B tag = 28B; Base64 NO_WRAP expands by ceil(n / 3) * 4.
+        val base64Len = ((jsonBytes.size + 28 + 2) / 3) * 4
+        // Reserve generous ~1024 bytes for MeshPacket JSON envelope + routeHistory + displayName.
+        val worstCaseWireBytes = base64Len + 1024
+        assertTrue(
+            "Encrypted + Base64 + MeshPacket wire size ($worstCaseWireBytes B) must fit inside Google Nearby Payload.MAX_BYTES (32,768 B)",
+            worstCaseWireBytes <= 32_768
+        )
+    }
+
+    @Test
     fun `golden test - old receiver parser accepts new output`() {
         val packet = SosPacketData(
             uuid = "golden-uuid-2026",

@@ -28,9 +28,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,6 +55,17 @@ fun DiagnosticsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshEnvironment()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         topBar = {
@@ -163,11 +178,15 @@ fun DiagnosticsScreen(
                 val allEndpointIds = (uiState.discoveredEndpoints.map { it.endpointId } + uiState.endpointStates.keys).distinct()
                 items(allEndpointIds) { epId ->
                     val name = uiState.discoveredEndpoints.firstOrNull { it.endpointId == epId }?.name ?: "Peer"
-                    val state = uiState.endpointStates[epId]?.name ?: "UNKNOWN"
+                    val stateLabel = when (val st = uiState.endpointStates[epId]) {
+                        com.meshlink.app.domain.model.ConnectionState.DISCOVERED -> "FOUND (DISCOVERED)"
+                        null -> "IDLE"
+                        else -> st.name
+                    }
                     val sas = uiState.sasTokens[epId]?.let { " • SAS: $it" } ?: ""
                     DiagnosticCard(
                         title = "$name ($epId)",
-                        value = "$state$sas",
+                        value = "$stateLabel$sas",
                         icon = Icons.Filled.WifiTethering,
                         color = MaterialTheme.colorScheme.secondary
                     )
