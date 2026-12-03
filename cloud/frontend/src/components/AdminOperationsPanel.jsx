@@ -14,6 +14,7 @@ import {
   Clock,
 } from 'lucide-react';
 import * as api from '../api';
+import { can } from '../utils/permissions';
 
 export default function AdminOperationsPanel({
   token,
@@ -41,11 +42,9 @@ export default function AdminOperationsPanel({
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState('dispatcher');
 
-  const role = (actor?.role || 'commander').toLowerCase();
-  const perms = new Set(actor?.permissions || []);
-  const canManageDevices = !actor || perms.has('responder:manage') || role === 'admin' || role === 'commander';
-  const canManageUsers = !actor || perms.has('user:manage') || role === 'admin';
-  const canReadAudit = !actor || perms.has('audit:read') || role === 'admin' || role === 'commander';
+  const canManageDevices = can(actor, 'responder:manage');
+  const canManageUsers = can(actor, 'user:manage');
+  const canReadAudit = can(actor, 'audit:read');
 
   const onRefreshHealthRef = useRef(onRefreshHealth);
   onRefreshHealthRef.current = onRefreshHealth;
@@ -118,6 +117,10 @@ export default function AdminOperationsPanel({
   const handleCreateUser = async (e) => {
     e.preventDefault();
     if (!newUsername.trim() || !newPassword.trim()) return;
+    if (newPassword.length < 12) {
+      setErrorMsg('Password must be at least 12 characters long.');
+      return;
+    }
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
@@ -129,6 +132,22 @@ export default function AdminOperationsPanel({
       setNewUsername('');
       setNewPassword('');
       setSuccessMsg(`Created user ${newUsername.trim()} (${newRole}).`);
+      await loadPanelData();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleToggleUserActive = async (user) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const nextActive = user.status?.toLowerCase() !== 'active' && user.is_active !== true;
+    try {
+      await api.updateAdminUser(token, user.id, {
+        is_active: nextActive,
+        status: nextActive ? 'active' : 'disabled',
+      });
+      setSuccessMsg(`${user.username} ${nextActive ? 'reactivated' : 'deactivated'} and prior sessions revoked.`);
       await loadPanelData();
     } catch (err) {
       setErrorMsg(err.message);
@@ -469,7 +488,8 @@ export default function AdminOperationsPanel({
                   <input
                     aria-label="New user password"
                     type="password"
-                    placeholder="Password (min 6)"
+                    minLength={12}
+                    placeholder="Password (min 12)"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="min-h-[44px] px-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs"
@@ -496,26 +516,43 @@ export default function AdminOperationsPanel({
                 </form>
 
                 <div className="space-y-2">
-                  {users.map((u) => (
-                    <div key={u.id} className="p-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <div className="text-xs font-bold">{u.username}</div>
-                        <div className="text-[11px] text-[var(--text-muted)]">Status: {u.status}</div>
+                  {users.map((u) => {
+                    const userActive = u.is_active !== false && u.status?.toLowerCase() === 'active';
+                    return (
+                      <div key={u.id} className="p-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <div className="text-xs font-bold">{u.username}</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">Status: {u.status}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            aria-label={`Role for ${u.username}`}
+                            value={u.role}
+                            onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                            className="min-h-[44px] px-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-xs"
+                          >
+                            <option value="dispatcher">dispatcher</option>
+                            <option value="commander">commander</option>
+                            <option value="responder">responder</option>
+                            <option value="viewer">viewer</option>
+                            <option value="admin">admin</option>
+                          </select>
+                          <button
+                            type="button"
+                            data-testid={`toggle-user-active-${u.id}`}
+                            onClick={() => handleToggleUserActive(u)}
+                            className={`min-h-[44px] px-3 rounded text-xs font-bold ${
+                              userActive
+                                ? 'bg-[var(--accent-sos)] text-white'
+                                : 'bg-[var(--accent-healthy)] text-white'
+                            }`}
+                          >
+                            {userActive ? 'DEACTIVATE' : 'REACTIVATE'}
+                          </button>
+                        </div>
                       </div>
-                      <select
-                        aria-label={`Role for ${u.username}`}
-                        value={u.role}
-                        onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                        className="min-h-[44px] px-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-xs"
-                      >
-                        <option value="dispatcher">dispatcher</option>
-                        <option value="commander">commander</option>
-                        <option value="responder">responder</option>
-                        <option value="viewer">viewer</option>
-                        <option value="admin">admin</option>
-                      </select>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

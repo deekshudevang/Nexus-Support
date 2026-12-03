@@ -19,7 +19,10 @@ import {
   Layers,
   ClipboardList,
   Timer,
+  Languages,
 } from 'lucide-react';
+import { can, hasAnyPermission } from '../utils/permissions';
+import { t } from '../i18n';
 
 function CountUpNumber({ value = 0 }) {
   const numeric = Number(value) || 0;
@@ -73,27 +76,28 @@ export default function TopHUD({
   isSyncing = false,
   muteRemainingSec = 0,
   onToggleMuteTimer,
+  locale = 'en',
+  onToggleLocale,
 }) {
   const isLive = wsStatus === 'LIVE';
   const dbHealthy = !adminHealth || adminHealth.database_status === 'ok';
   const roleLabel = (actor?.role || 'commander').toUpperCase();
-  const perms = new Set(actor?.permissions || []);
-  const canViewAdmin = !actor || perms.has('responder:manage') || perms.has('user:manage') || actor.role === 'admin' || actor.role === 'commander';
-  const canViewAudit = !actor || perms.has('audit:read') || actor.role === 'admin' || actor.role === 'commander';
+  const canViewAdmin = hasAnyPermission(actor, ['responder:manage', 'user:manage']);
+  const canViewAudit = can(actor, 'audit:read');
 
   const statusText = !isLive
-    ? 'STATUS: CONNECTION LOST (RECONNECTING)'
+    ? t('status.lost', locale)
     : !dbHealthy
-    ? 'STATUS: DATABASE DEGRADED'
-    : 'STATUS: OPERATIONAL';
+    ? t('status.db_degraded', locale)
+    : t('status.ok', locale);
 
   const workspaceTabs = [
-    { id: 'OPS', label: 'OPERATIONS', icon: Layers, visible: true },
-    { id: 'HANDOVER', label: 'LOGBOOK / SITREP', icon: ClipboardList, visible: true },
-    { id: 'HEALTH', label: 'HEALTH', icon: Activity, visible: true },
-    { id: 'ADMIN', label: 'DEVICES & USERS', icon: ServerCog, visible: canViewAdmin },
-    { id: 'AUDIT', label: 'AUDIT LOG', icon: FileText, visible: canViewAudit },
-  ].filter((t) => t.visible);
+    { id: 'OPS', label: t('nav.ops', locale), icon: Layers, visible: true },
+    { id: 'HANDOVER', label: t('nav.handover', locale), icon: ClipboardList, visible: true },
+    { id: 'HEALTH', label: t('nav.health', locale), icon: Activity, visible: true },
+    { id: 'ADMIN', label: t('nav.admin', locale), icon: ServerCog, visible: canViewAdmin },
+    { id: 'AUDIT', label: t('nav.audit', locale), icon: FileText, visible: canViewAudit },
+  ].filter((tabItem) => tabItem.visible);
 
   return (
     <header className="no-print flex flex-col bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 z-40">
@@ -106,7 +110,7 @@ export default function TopHUD({
           </div>
           <div className="min-w-0">
             <h1 className="font-bold text-xs sm:text-sm tracking-wide text-[var(--text-main)] truncate">
-              MESHLINK COMMAND // INCIDENT DISPATCH
+              {t('hud.title', locale)}
             </h1>
             <div className="text-[11px] text-[var(--text-dim)] font-mono flex items-center gap-2">
               <span className="truncate">ROLE: {roleLabel}</span>
@@ -243,6 +247,20 @@ export default function TopHUD({
             <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
 
+          {/* EN / HI Language Toggle */}
+          {onToggleLocale && (
+            <button
+              type="button"
+              data-testid="locale-toggle"
+              onClick={onToggleLocale}
+              aria-label={`Switch console language (current: ${locale.toUpperCase()})`}
+              className="min-h-[44px] px-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] text-xs font-mono font-bold flex items-center gap-1"
+            >
+              <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{locale.toUpperCase()}</span>
+            </button>
+          )}
+
           {/* Logout */}
           <button
             type="button"
@@ -252,7 +270,7 @@ export default function TopHUD({
             className="min-h-[44px] px-3 rounded border border-[var(--accent-sos)]/60 bg-[var(--accent-sos)]/15 hover:bg-[var(--accent-sos)]/25 text-[var(--accent-sos)] text-xs font-bold flex items-center gap-1.5"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">EXIT</span>
+            <span className="hidden sm:inline">{t('hud.exit', locale)}</span>
           </button>
         </div>
       </div>

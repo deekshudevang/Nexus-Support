@@ -137,14 +137,13 @@ export async function fetchNodes(token) {
 // Request single-use ticket for WebSocket authorization
 export async function requestWsTicket(token) {
   const baseUrl = getApiBaseUrl();
-  // Try v1 first, fall back to legacy
   let response = await fetch(`${baseUrl}/api/v1/auth/ws-ticket`, {
     method: 'POST',
     credentials: 'include',
     headers: buildAuthHeaders(token, 'POST'),
-  }).catch(() => null);
+  });
 
-  if (!response || !response.ok) {
+  if (response.status === 404 || response.status === 405) {
     response = await fetch(`${baseUrl}/api/auth/ws-ticket`, {
       method: 'POST',
       credentials: 'include',
