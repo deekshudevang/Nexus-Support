@@ -114,6 +114,11 @@ hf_token*
 # Stray dumps & tools
 temp_head.kt
 .qodo/
+.agents/
+.gsd/
+.idea/
+benchmark_results.json
+synopsis_left_aligned_headings.pdf
 
 # TeX / LaTeX auxiliary build artifacts
 *.aux
