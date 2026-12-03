@@ -100,6 +100,28 @@ export default function App() {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
+  const handleLogout = useCallback(() => {
+    if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+    }
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    if (typeof api.logoutOperator === 'function') {
+      api.logoutOperator(token).catch(() => {});
+    }
+    hasConnectedWsRef.current = false;
+    setToken(null);
+    setIncidents([]);
+    setNodes([]);
+    setResponders([]);
+    setTeams([]);
+    setStreamEvents([]);
+    setUnreadIds(new Set());
+    setActor(null);
+    setAdminHealth(null);
+    setSelectedIncident(null);
+  }, [token]);
+
   const loadHealth = useCallback(async (authToken = token) => {
     if (!authToken || typeof api.fetchAdminHealth !== 'function') return;
     try {
@@ -237,15 +259,24 @@ export default function App() {
       socket.onerror = () => {
         socket.close();
       };
-    } catch {
+    } catch (err) {
       setWsStatus('CLOSED');
+      const isAuthFailure =
+        err?.status === 401 ||
+        err?.status === 403 ||
+        /\b(401|403)\b/.test(err?.message || '');
+      if (isAuthFailure) {
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        handleLogout();
+        return;
+      }
       const attempt = reconnectAttemptsRef.current++;
       const delayMs = Math.min(30000, 2000 * Math.pow(2, attempt));
       reconnectTimerRef.current = setTimeout(() => {
         connectWebSocket();
       }, delayMs);
     }
-  }, [token, refreshTacticalState]);
+  }, [token, refreshTacticalState, handleLogout]);
 
   useEffect(() => {
     let active = true;
@@ -297,28 +328,6 @@ export default function App() {
     } finally {
       setIsAuthenticating(false);
     }
-  };
-
-  const handleLogout = () => {
-    if (wsRef.current) {
-      wsRef.current.onclose = null;
-      wsRef.current.close();
-    }
-    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-    if (typeof api.logoutOperator === 'function') {
-      api.logoutOperator(token).catch(() => {});
-    }
-    hasConnectedWsRef.current = false;
-    setToken(null);
-    setIncidents([]);
-    setNodes([]);
-    setResponders([]);
-    setTeams([]);
-    setStreamEvents([]);
-    setUnreadIds(new Set());
-    setActor(null);
-    setAdminHealth(null);
-    setSelectedIncident(null);
   };
 
   const handleTriggerReplay = async () => {
@@ -542,6 +551,7 @@ export default function App() {
               onSelectIncident={setSelectedIncident}
               onClearSelection={() => setSelectedIncident(null)}
               onDispatchClick={openDispatchModal}
+              localTileUrl={import.meta.env.VITE_LOCAL_TILE_URL || null}
             />
           </div>
 
@@ -552,6 +562,9 @@ export default function App() {
               selectedIncident={selectedIncident}
               isModalOpen={dispatchModalOpen}
               modalMode={dispatchModalMode}
+              isLoading={isLoadingQueue}
+              loadError={queueError}
+              onRetry={() => refreshTacticalState({ showSpinner: true })}
               onCloseModal={() => setDispatchModalOpen(false)}
               onDispatchSubmit={async (payload) => {
                 await api.createV1Assignment(token, payload);

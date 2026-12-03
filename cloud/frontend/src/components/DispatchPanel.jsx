@@ -19,6 +19,9 @@ export default function DispatchPanel({
   selectedIncident = null,
   isModalOpen = false,
   modalMode = 'assign',
+  isLoading = false,
+  loadError = null,
+  onRetry,
   onCloseModal,
   onDispatchSubmit,
   onReassignSubmit,
@@ -33,6 +36,7 @@ export default function DispatchPanel({
   const [dispatchSuccess, setDispatchSuccess] = useState(null);
   const [dispatchError, setDispatchError] = useState(null);
   const closeBtnRef = useRef(null);
+  const modalRef = useRef(null);
 
   const perms = new Set(actor?.permissions || []);
   const role = (actor?.role || 'commander').toLowerCase();
@@ -52,6 +56,24 @@ export default function DispatchPanel({
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && onCloseModal) {
         onCloseModal();
+        return;
+      }
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusable = Array.from(
+          modalRef.current.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !modalRef.current.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -135,7 +157,36 @@ export default function DispatchPanel({
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-        {responders.length === 0 ? (
+        {loadError && (
+          <div
+            data-testid="responders-error-banner"
+            role="alert"
+            className="p-2.5 bg-red-950/90 border border-red-500 text-red-100 rounded text-xs flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{loadError}</span>
+            </div>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="min-h-[36px] px-2.5 rounded bg-red-800 hover:bg-red-700 text-white text-[11px] font-bold shrink-0"
+              >
+                RETRY
+              </button>
+            )}
+          </div>
+        )}
+        {isLoading && responders.length === 0 ? (
+          <div
+            data-testid="loading-responders"
+            className="h-44 flex flex-col items-center justify-center text-center p-4 bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-[var(--text-muted)]"
+          >
+            <RefreshCw className="w-6 h-6 text-[var(--accent-cyan)] animate-spin mb-2" aria-hidden="true" />
+            <p className="text-xs font-mono">SYNCING FIELD RESPONDER ROSTER...</p>
+          </div>
+        ) : responders.length === 0 ? (
           <div
             data-testid="empty-responders"
             className="h-44 flex flex-col items-center justify-center text-center p-4 bg-[var(--bg-void)] border border-dashed border-[var(--border-tactical)] rounded text-[var(--text-muted)]"
@@ -201,6 +252,7 @@ export default function DispatchPanel({
       {/* Accessible Dispatch / Reassign / Close Modal (z-[60] above TopHUD z-40) */}
       {isModalOpen && selectedIncident && (
         <div
+          ref={modalRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="dispatch-modal-title"

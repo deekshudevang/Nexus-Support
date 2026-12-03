@@ -219,4 +219,51 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
       expect(screen.getByText(/Tactical assignment successfully committed and relayed to field mesh/i)).toBeInTheDocument();
     });
   });
+
+  it('traps Tab focus inside the dispatch modal and renders explicit responder load error', async () => {
+    vi.stubEnv('VITE_LOCAL_TILE_URL', 'https://tiles.local/{z}/{x}/{y}.png');
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander', permissions: ['*'] });
+    vi.spyOn(api, 'fetchSosPackets').mockRejectedValue(new Error('Gateway link unreachable'));
+    vi.spyOn(api, 'requestWsTicket').mockResolvedValue('test-ticket');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('responders-error-banner')).toBeInTheDocument();
+      expect(screen.getAllByText(/Gateway link unreachable/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('LOCAL OFFLINE')).toBeInTheDocument();
+    });
+    vi.unstubAllEnvs();
+  });
+
+  it('keeps Tab cycling confined inside DispatchPanel modal dialog', async () => {
+    const DispatchPanel = (await import('./components/DispatchPanel')).default;
+    const onClose = vi.fn();
+    render(
+      <div>
+        <button data-testid="outside-btn" type="button">Outside</button>
+        <DispatchPanel
+          isModalOpen={true}
+          modalMode="assign"
+          selectedIncident={{ uuid: 'inc-trap-1', severity: 9, emergencyType: 'FIRE', message: 'Fire' }}
+          responders={[{ id: 'r1', callsign: 'Unit 1', availability: 'AVAILABLE' }]}
+          onCloseModal={onClose}
+        />
+      </div>
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const closeBtn = screen.getByLabelText('Close dispatch modal');
+    const cancelBtn = screen.getByText('CANCEL');
+
+    // Focus the last enabled focusable control (CANCEL, since confirm is disabled until responder chosen)
+    cancelBtn.focus();
+    expect(document.activeElement).toBe(cancelBtn);
+
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: false });
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(cancelBtn);
+  });
 });

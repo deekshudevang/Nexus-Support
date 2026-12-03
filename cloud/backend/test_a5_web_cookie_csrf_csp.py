@@ -93,3 +93,28 @@ def test_cookie_session_requires_csrf_for_mutations_and_clears_on_logout():
 
         after_logout = client.get("/api/v1/auth/me")
         assert after_logout.status_code == 401
+
+
+def test_csp_allows_all_configured_map_tile_providers_across_edge_configs():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    nginx_conf = (root / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+    caddyfile = (root / "Caddyfile").read_text(encoding="utf-8")
+
+    with TestClient(app, base_url="https://testserver") as client:
+        resp = client.get("/health")
+        csp = resp.headers.get("content-security-policy", "")
+
+    for policy_name, policy_text in [
+        ("backend CSP", csp),
+        ("nginx.conf CSP", nginx_conf),
+        ("Caddyfile CSP", caddyfile),
+    ]:
+        assert "https://*.tile.openstreetmap.org" in policy_text, policy_name
+        assert "https://*.tile.opentopomap.org" in policy_text, policy_name
+        assert "https://server.arcgisonline.com" in policy_text, policy_name
+
+    # Nginx production CSP must not whitelist local loopback dev endpoints
+    assert "localhost:8000" not in nginx_conf
+    assert "127.0.0.1:8000" not in nginx_conf

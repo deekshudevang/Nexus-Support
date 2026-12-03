@@ -324,4 +324,24 @@ describe('MeshLink Tactical Responder Dashboard', () => {
     expect(reqInit.headers['X-CSRF-Token']).toBe('csrf-cookie-value-42');
     api.setCsrfToken(null);
   });
+
+  it('logs out and halts WebSocket reconnect loop when requestWsTicket returns 401', async () => {
+    vi.spyOn(api, 'fetchCurrentActor').mockResolvedValue({ actor_id: 'op:1', username: 'operator', role: 'commander' });
+    vi.spyOn(api, 'fetchSosPackets').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchNodes').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchV1Responders').mockResolvedValue([]);
+    vi.spyOn(api, 'logoutOperator').mockResolvedValue({});
+    const wsTicketSpy = vi.spyOn(api, 'requestWsTicket').mockRejectedValue(new Error('401 Unauthorized'));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(wsTicketSpy).toHaveBeenCalledTimes(1);
+    });
+    // Should immediately drop back to login terminal rather than staying authenticated in a retry loop
+    await waitFor(() => {
+      expect(screen.getByTestId('token-input')).toBeInTheDocument();
+    });
+    expect(wsTicketSpy).toHaveBeenCalledTimes(1);
+  });
 });

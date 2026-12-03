@@ -90,12 +90,18 @@ _AUTH_RATE_LIMITED_PATHS = frozenset({
     "/api/auth/register",
 })
 
+_CSP_CONNECT_SRC = (
+    "'self' https: wss: http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000"
+    if IS_DEV
+    else "'self' https: wss:"
+)
+
 CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob: https://*.tile.openstreetmap.org; "
-    "connect-src 'self' https: wss: http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000; "
+    "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com; "
+    f"connect-src {_CSP_CONNECT_SRC}; "
     "font-src 'self' data:; "
     "object-src 'none'; "
     "base-uri 'self'; "
