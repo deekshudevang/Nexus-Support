@@ -40,11 +40,14 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
       - name: Run JVM Unit & Room Migration Tests
-        run: ./gradlew testDebugUnitTest :core:domain:test --continue
+        run: ./gradlew testDebugUnitTest :core:domain:test --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Upload Test Reports
         if: always()
@@ -327,7 +330,7 @@ jobs:
           path: sbom-artifacts/
 
       - name: Run Trivy Filesystem Vulnerability Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -417,7 +420,9 @@ jobs:
       - name: Validate Production Compose & Build Images
         env:
           POSTGRES_PASSWORD: ci_smoke_pg_password_32chars_ok
+          REDIS_PASSWORD: ci_smoke_redis_password_32chars_ok
           DATABASE_URL: postgresql://rescuemesh_app:ci_smoke_pg_password_32chars_ok@db:5432/rescuemesh
+          REDIS_URL: redis://:ci_smoke_redis_password_32chars_ok@redis:6379/0
           CORS_ORIGINS: https://dispatch.meshlink.example
           GATEWAY_API_KEYS: ci-smoke-gw-key-0123456789abcdef
           OPERATOR_TOKENS: ci-smoke-op-tok-0123456789abcdef

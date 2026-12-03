@@ -17,9 +17,11 @@ def test_auth_login_rejects_empty_and_oversized_inputs():
 
 
 def test_auth_login_rate_limits_brute_force_with_429_and_retry_after():
+    from app.core.redis_state import clear_rate_limit_prefix
     from app.core.security import clear_login_lockouts
 
     main._auth_request_history.clear()
+    clear_rate_limit_prefix()
     clear_login_lockouts()
     with TestClient(main.app) as client:
         for idx in range(main.AUTH_RATE_LIMIT_REQUESTS):

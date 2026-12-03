@@ -100,9 +100,23 @@ _account_failures: Dict[str, Tuple[int, float]] = {}  # username -> (fail_count,
 
 
 def clear_login_lockouts() -> None:
-    """Reset in-memory account lockout table (used in isolated tests)."""
+    """Reset in-memory and Redis account lockout tables (used in isolated tests)."""
     with _lockout_lock:
         _account_failures.clear()
+    from app.core.redis_state import get_sync_redis
+
+    try:
+        client = get_sync_redis()
+    except Exception:
+        client = None
+    if client is not None:
+        try:
+            for pattern in ("auth:fails:*", "auth:lock:*"):
+                keys = list(client.scan_iter(match=pattern, count=200))
+                if keys:
+                    client.delete(*keys)
+        except Exception:
+            pass
 
 
 def check_login_lockout(username: str) -> None:

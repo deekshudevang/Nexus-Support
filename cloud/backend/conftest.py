@@ -18,8 +18,10 @@ def _reset_in_process_rate_limiters():
     try:
         import main
         from app.core.redis_state import clear_rate_limit_prefix
+        from app.core.security import clear_login_lockouts
         main._ip_request_history.clear()
         main._auth_request_history.clear()
         clear_rate_limit_prefix()
+        clear_login_lockouts()
     except Exception:
         pass

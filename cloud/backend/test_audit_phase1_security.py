@@ -181,3 +181,24 @@ def test_duplicate_legacy_auth_helpers_removed():
         assert not hasattr(legacy_auth, removed), f"legacy_auth still exposes {removed}"
     assert not hasattr(security, "verify_gateway_write")
     assert not hasattr(security, "verify_operator_read")
+
+
+def test_clear_login_lockouts_also_purges_redis_keys(monkeypatch):
+    from app.core import redis_state
+
+    deleted: list[str] = []
+
+    class _FakeRedis:
+        def scan_iter(self, match: str, count: int = 200):
+            if match == "auth:fails:*":
+                return ["auth:fails:alice"]
+            if match == "auth:lock:*":
+                return ["auth:lock:alice"]
+            return []
+
+        def delete(self, *keys: str):
+            deleted.extend(keys)
+
+    monkeypatch.setattr(redis_state, "get_sync_redis", lambda force_probe=False: _FakeRedis())
+    clear_login_lockouts()
+    assert deleted == ["auth:fails:alice", "auth:lock:alice"]
