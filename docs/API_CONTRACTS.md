@@ -12,9 +12,9 @@ The platform strictly isolates write ingestion capabilities from operations cent
 
 | Role | Permitted Headers | Permissions | Endpoints |
 |---|---|---|---|
-| **Gateway Node** | `X-Gateway-Key: <secret>` or `Authorization: Bearer <secret>` | WRITE-ONLY (Ingestion) | `POST /api/v1/sync/sos`, `POST /api/v1/sync/nodes` |
-| **Tactical Operator** | `Authorization: Bearer <operator_token>` | READ-ONLY + WS Ticket | `GET /api/sos`, `GET /api/nodes`, `POST /api/auth/ws-ticket` |
-| **Anonymous/Client** | None | Public status only | `GET /health` |
+| **Gateway Node** | `X-Device-Id`, `X-Device-Timestamp`, `X-Device-Nonce`, `X-Device-Signature` (ECDSA P-256), or `X-Gateway-Key` (`ENVIRONMENT=development` only) | WRITE-ONLY (Device SOS/Node/Location sync, scoped by DB `organization_id`) | `POST /api/v1/sync/sos`, `POST /api/sync/nodes`, `POST /api/v1/sync/location` |
+| **Tactical Operator** | `Authorization: Bearer <jwt>` (`PyJWT HS256`) or HttpOnly session cookie + `X-CSRF-Token` (static `OPERATOR_TOKENS` pinned to `OPERATOR_TOKEN_ORG`) | RBAC-scoped per role (`viewer`, `responder`, `dispatcher`, `commander`, `admin`) | `GET /api/sos`, `GET /api/nodes`, `POST /api/v1/auth/ws-ticket`, `/api/v1/*` |
+| **Anonymous/Client** | None | Public health probe only (`/metrics` requires `METRICS_BEARER_TOKEN` or production admin `AUDIT_READ` JWT) | `GET /health`, `GET /health/ready` |
 
 ---
 
@@ -60,7 +60,8 @@ The platform strictly isolates write ingestion capabilities from operations cent
 - `status` (string, required): `PENDING` | `SENT` | `DELIVERED` | `ACKNOWLEDGED` | `RELAYED` | `CANCELLED`.
 - `hopCount` (integer, 0-255, optional, default 0): Number of mesh hops traversed.
 
-#### Ingestion Response Schema:
+#### Ingestion Response Schema (Per-Packet Sync Receipts):
+Accepted packets return `"synced": true`; rejected packets (cross-tenant UUID conflict, `senderId` mismatch, or invalid timestamp bounds) return `"synced": false` without failing valid packets in the same batch:
 ```json
 {
   "status": "success",
@@ -80,7 +81,7 @@ The platform strictly isolates write ingestion capabilities from operations cent
 ## 3. WebSocket Real-Time Alert Stream
 
 - **Endpoint:** `GET /ws/alerts?ticket=<ticket>`
-- **Ticket Expiration:** 30 seconds, single-use, issued via `POST /api/auth/ws-ticket`.
+- **Ticket Expiration:** 30 seconds, single-use, tenant-bound, issued via `POST /api/v1/auth/ws-ticket` (deprecated alias: `POST /api/auth/ws-ticket`). Per-organization cap (`MAX_WS_CONNECTIONS_PER_ORG`) and live mid-session `token_version` / logout revocation are enforced.
 - **Payload Event Type:** `sos_alert`
 
 ```json

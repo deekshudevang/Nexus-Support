@@ -70,8 +70,10 @@ In `cloud/backend/main.py` and `app/services/dispatch_service.py`:
 
 ## 4. Known Security Gaps & Limitations (Honest Disclosure)
 
-1. **Pre-Shared Gateway Secrets**:
-   Gateway nodes currently authenticate using pre-shared gateway keys injected via `BuildConfig` / Gradle properties. While effective for small deployments, enterprise production requires automated mutual TLS (mTLS) with per-device X.509 client certificate issuance and hardware attestation.
+1. **Device Authentication & Pre-Shared Fallback Boundaries**:
+   Enrolled gateway devices authenticate using per-device ECDSA P-256 challenge-response headers (`X-Device-Id`, `X-Device-Timestamp`, `X-Device-Nonce`, `X-Device-Signature`, verified in `cloud/backend/app/core/device_auth.py`), and static `X-Gateway-Key` / bootstrap `OPERATOR_TOKENS` login are strictly rejected when `ENVIRONMENT != development`. For hardware-attested PKI environments, mutual TLS (mTLS) client certificate issuance at the edge proxy remains an additional operational enhancement.
+2. **Sensitive Local Storage Fail-Closed**:
+   `MedicalProfileStore.kt` encrypts profile & emergency contact data via Google Tink AEAD (`AES-256-GCM`) and throws `SecurityException` fail-closed if Tink storage is unavailable (never falling back to plaintext `SharedPreferences`).
 2. **Ad-Hoc Mesh Peer Discovery Metadata**:
    While packet contents are encrypted with Tink AEAD, Nearby Connections advertisements and BLE beacon metadata are unencrypted at the physical radio layer. An adversary with a spectrum analyzer or BLE sniffer can detect the physical presence and packet frequency of mesh devices in their immediate vicinity.
 3. **Decentralized Key Distribution & Web-of-Trust**:

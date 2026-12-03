@@ -16,7 +16,7 @@
 ---
 
 > **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an engineering system under production hardening. Automated JVM unit/Robolectric tests (`:core:domain:test`, `:core:crypto:test`, `:core:data:test`, `:core:mesh:test`, `:app:testDebugUnitTest`), Android `lint`, `assembleDebug`, backend `pytest` (SQLite suites, with Postgres/Redis integration tests gated on Docker), and frontend Vitest + production Vite build are verified locally against Alembic head `g2c4d6e8f0a2`. However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, live Docker PostGIS/Redis runs, live FCM delivery, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
+> Nexus Support is an engineering system under production hardening. Automated JVM unit/Robolectric tests (`:core:domain:test`, `:core:crypto:test`, `:core:data:test`, `:core:mesh:test`, `:app:testDebugUnitTest` — **479 passed**), Android `lintDebug`, `assembleDebug`, non-debuggable R8 `assembleStaging`, backend `pytest` (**198 passed, 3 skipped** — SQLite suites passing cleanly, Postgres/Redis integration tests gated on Docker), and frontend Vitest (**41 passed**) + production Vite build (with runtime `/config.json` support) are verified locally against Alembic head `h3d5e7f9a1b3`. Android push alerts rely on foreground `NearbyService` notifications + `BootCompletedReceiver` tap-to-resume + WorkManager downlink polling (no Firebase SDK / `google-services.json` compiled in the APK; server-side FCM/WebPush fallback lives in `cloud/backend`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, live Docker PostGIS/Redis runs, live FCM delivery, live Playwright E2E against running containers, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
 
 ---
 
@@ -46,7 +46,7 @@ When municipal power, cellular towers, and internet connections collapse during 
                      +------------------+
                                |
                    HTTPS POST /api/v1/sync/sos
-                   (X-Gateway-Key Authentication)
+                   (ECDSA P-256 / Dev X-Gateway-Key)
                                |
                                v
                      +------------------+
@@ -74,7 +74,7 @@ For complete architecture diagrams, module ownership, and design decisions, see 
 | **`core/data/`** | Persistence & Network | Encrypted Room DB v17 (`DatabaseModule.kt` via SQLCipher 4.9.0), `PendingMessageEntity.kt`, `SosPacketDao.kt`, Retrofit API service (`MeshBackendService.kt`). |
 | **`core/crypto/`** | Security & Cryptography | Google Tink 1.24.0 AEAD (AES-256-GCM) and ECIES hybrid encryption (`EncryptionService.kt`, `EciesService.kt`), Android Keystore (`ProductionKeyManager.kt`). |
 | **`core/domain/`** | Pure Domain Models | Pure Kotlin domain entities (`Incident.kt`, `Node.kt`, `Responder.kt`, `Message.kt`), zero Android dependencies. |
-| **`cloud/backend/`** | Cloud Backend API | FastAPI service, PostgreSQL 16 + PostGIS 3.4 spatial queries, Alembic migrations (head `g2c4d6e8f0a2`), WebSocket event hub. |
+| **`cloud/backend/`** | Cloud Backend API | FastAPI service, PostgreSQL 16 + PostGIS 3.4 spatial queries, Alembic migrations (head `h3d5e7f9a1b3`), WebSocket event hub. |
 | **`cloud/frontend/`** | Command Center UI | React 19.3, Vite 8, React-Leaflet (`TacticalMap.jsx`), sound alerts, offline tile fallback (`docs/OFFLINE_TILES_GUIDE.md`). |
 | **`docs/`** | Technical Documentation | System architecture, security threat models, testing guides, limitations, and examiner Viva Q&A. |
 | **`scripts/`** | Operations & Automation | `seed_demo.py`, `demo_flow.md` walkthrough, legacy SQLite-to-PG migration CLI (`import_sqlite_to_pg.py`). |
@@ -117,7 +117,7 @@ python main.py
 Verify backend health:
 ```bash
 curl -s http://localhost:8000/health
-# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"g2c4d6e8f0a2",...}
+# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"h3d5e7f9a1b3",...}
 ```
 
 **Environment Variables (`cloud/backend/.env`):**
@@ -202,15 +202,15 @@ To execute a complete end-to-end incident coordination walkthrough:
 ## Verification & Quality Gates
 
 ```bash
-# 1. Backend tests (142 passed)
+# 1. Backend tests (198 passed, 3 Docker-gated skipped)
 python -m pytest cloud/backend -q
 
-# 2. Frontend tests & production build (25 passed; VITE_API_URL & VITE_WS_URL required)
+# 2. Frontend tests & production build (41 passed; runtime /config.json or VITE_API_URL/VITE_WS_URL)
 npm --prefix cloud/frontend test
-VITE_API_URL=https://api.example.com VITE_WS_URL=wss://api.example.com npm --prefix cloud/frontend run build
+npm --prefix cloud/frontend run build
 
-# 3. Android unit tests, lint, and debug APK (435 tests)
-.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleDebug
+# 3. Android unit tests, lint, debug APK, and R8 staging APK (479 tests)
+.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleDebug assembleStaging
 ```
 
 ---
