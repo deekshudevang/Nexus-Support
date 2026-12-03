@@ -88,6 +88,9 @@ jobs:
       - name: Run Android Lint
         run: ./gradlew lintDebug --continue
 
+      - name: Assemble Non-Debuggable Staging R8 APK
+        run: ./gradlew assembleStaging
+
       - name: Upload Lint Reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -145,6 +148,26 @@ jobs:
           mkdir -p test-results
           pytest cloud/backend -v --junitxml=test-results/backend-junit.xml
 
+      - name: Run Alembic Upgrade & PostGIS EXPLAIN ANALYZE Smoke Gate
+        env:
+          DATABASE_URL: postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh
+        run: |
+          cd cloud/backend
+          alembic upgrade head
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          eng = create_engine(os.environ["DATABASE_URL"])
+          with eng.connect() as conn:
+              plan = conn.execute(text(
+                  "EXPLAIN ANALYZE SELECT id FROM incidents "
+                  "WHERE organization_id = 'org-default' "
+                  "AND geom IS NOT NULL "
+                  "AND ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(77.5946, 12.9716), 4326)::geography, 5000)"
+              )).fetchall()
+              print("\n".join(str(r[0]) for r in plan))
+          PY
+
       - name: Upload Backend Test Report
         if: always()
         uses: actions/upload-artifact@v4
@@ -190,9 +213,13 @@ jobs:
           VITE_WS_URL: wss://dispatch.meshlink.example
         run: npm run build
 
-      - name: Verify No Secrets Inlined in Client Bundle
+      - name: Verify No Secrets Inlined & Runtime Config Present
         working-directory: cloud/frontend
         run: |
+          if [ ! -f dist/config.json ]; then
+            echo "Error: runtime /config.json missing from dist/"
+            exit 1
+          fi
           if grep -E "(meshlink_gw_dev_secret|meshlink_op_dev_secret)" -r dist/; then
             echo "Security Error: Secrets detected in built frontend bundle!"
             exit 1
@@ -281,10 +308,32 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Check Backend Dependencies
+      - name: Check Backend Dependencies & Ruff Static Gate
         run: |
-          python -m pip install pip-audit
+          python -m pip install pip-audit ruff
           pip-audit -r cloud/backend/requirements.lock
+          ruff check cloud/backend --select E9,F63,F7,F82
+
+      - name: Generate Dependency SBOM Artifacts
+        run: |
+          mkdir -p sbom-artifacts
+          python -m pip list --format=json > sbom-artifacts/backend-pip-sbom.json
+          (cd cloud/frontend && npm ls --json --omit=dev > ../../sbom-artifacts/frontend-npm-sbom.json || true)
+
+      - name: Upload SBOM Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-artifacts
+          path: sbom-artifacts/
+
+      - name: Run Trivy Filesystem Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
 
   secret-scan:
     name: Repository Secret & Credential Scan
