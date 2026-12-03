@@ -10,9 +10,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
+from app.core import config as core_config
 from app.core.config import CORS_ORIGINS, ENVIRONMENT, OPERATOR_TOKENS, REVOKED_CREDENTIALS
 from app.core.legacy_db import get_db
-from app.core.rbac import decode_access_token
+from app.core.rbac import Permission, resolve_jwt_actor
 from app.core.security import consume_ws_ticket_with_org
 from app.services.alert_manager import alert_manager
 
@@ -100,10 +101,13 @@ async def websocket_alerts(
                 elif provided_token:
                     if provided_token not in REVOKED_CREDENTIALS:
                         if provided_token.count(".") == 2:
-                            jwt_payload = decode_access_token(provided_token)
-                            ws_org_id = jwt_payload.get("org_id") or "org-default"
-                            authenticated = True
+                            with get_db() as db:
+                                actor = resolve_jwt_actor(provided_token, db)
+                            if actor.has_permission(Permission.INCIDENT_READ):
+                                ws_org_id = actor.organization_id
+                                authenticated = True
                         elif any(secrets.compare_digest(provided_token, op) for op in OPERATOR_TOKENS):
+                            ws_org_id = getattr(core_config, "OPERATOR_TOKEN_ORG", "org-default") or "org-default"
                             authenticated = True
         except (asyncio.TimeoutError, json.JSONDecodeError, Exception):
             authenticated = False

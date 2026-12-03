@@ -195,9 +195,6 @@ from app.api.legacy_auth import (
     OperatorLoginRequest,
     UserCreateRequest,
     router as legacy_auth_router,
-    verify_gateway_write,
-    verify_operator_read,
-    verify_sync_write,
 )
 from app.api.gateway_sync import router as gateway_sync_router
 from app.api.ws_stream import router as ws_stream_router
@@ -239,9 +236,6 @@ __all__ = [
     "consume_ws_ticket",
     "_ws_tickets",
     "validate_production_configuration",
-    "verify_operator_read",
-    "verify_gateway_write",
-    "verify_sync_write",
     "_ip_request_history",
     "_auth_request_history",
     "AUTH_RATE_LIMIT_REQUESTS",

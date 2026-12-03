@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.core.config import OPERATOR_TOKENS
+from app.core import config as core_config
 from app.core.database import get_db_session
 from app.core.rbac import (
     AuthenticatedActor,
@@ -19,10 +19,78 @@ from app.core.rbac import (
     set_auth_cookies,
     Permission,
 )
-from app.core.security import generate_ws_ticket, verify_password
+from app.core.security import (
+    check_login_lockout,
+    clear_login_failures,
+    generate_ws_ticket,
+    hash_password,
+    needs_password_rehash,
+    record_login_failure,
+    verify_dummy_password,
+    verify_password,
+)
 from app.models.user import UserModel
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+_INVALID_CREDENTIALS_MSG = "Invalid username or password"
+
+
+def authenticate_user_credentials(username: str, password: str, db: Session) -> Optional[dict]:
+    """Authenticate username/password with timing equalization, lockout, and dev-only bootstrap fallback."""
+    clean_user = (username or "").strip()
+    check_login_lockout(clean_user)
+
+    user = db.query(UserModel).filter(UserModel.username == clean_user).first()
+    if user:
+        valid_pw = verify_password(password, user.password_hash)
+        is_enabled = bool(user.is_active and user.status == "active")
+        if not valid_pw or not is_enabled:
+            if not valid_pw:
+                record_login_failure(clean_user)
+            else:
+                # Equalize timing even on inactive accounts
+                verify_dummy_password(password)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_INVALID_CREDENTIALS_MSG)
+
+        clear_login_failures(clean_user)
+        user.last_login = int(time.time())
+        if needs_password_rehash(user.password_hash):
+            user.password_hash = hash_password(password)
+        db.commit()
+
+        token = create_access_token(
+            user_id=user.id,
+            username=user.username,
+            role=user.role,
+            organization_id=getattr(user, "organization_id", "org-default") or "org-default",
+            token_version=user.token_version,
+            expires_in_sec=86400,
+        )
+        return {
+            "token": token,
+            "role": user.role,
+            "username": user.username,
+            "user_id": user.id,
+            "organization_id": getattr(user, "organization_id", "org-default") or "org-default",
+        }
+
+    # Bootstrap static operator token path is development-only for unseeded operator/admin accounts
+    verify_dummy_password(password)
+    if core_config.IS_DEV and clean_user in ("operator", "admin"):
+        for valid_op in core_config.OPERATOR_TOKENS:
+            if secrets.compare_digest(password, valid_op):
+                clear_login_failures(clean_user)
+                return {
+                    "token": valid_op,
+                    "role": "commander",
+                    "username": clean_user,
+                    "user_id": 0,
+                    "organization_id": getattr(core_config, "OPERATOR_TOKEN_ORG", "org-default") or "org-default",
+                }
+
+    record_login_failure(clean_user)
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_INVALID_CREDENTIALS_MSG)
 
 
 class LoginRequest(BaseModel):
@@ -64,54 +132,19 @@ class WsTicketResponse(BaseModel):
 
 @router.post("/login", response_model=LoginResponse)
 def login(req: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db_session)):
-    """Authenticate user with username/password or bootstrap operator credentials."""
-    user = db.query(UserModel).filter(UserModel.username == req.username).first()
-
-    if user:
-        if not user.is_active or user.status != "active":
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive")
-        if not verify_password(req.password, user.password_hash):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
-
-        # Update last login
-        user.last_login = int(time.time())
-        db.commit()
-
-        token = create_access_token(
-            user_id=user.id,
-            username=user.username,
-            role=user.role,
-            organization_id=getattr(user, "organization_id", "org-default"),
-            token_version=user.token_version,
-            expires_in_sec=86400,
-        )
-        csrf_token = set_auth_cookies(response, request, token, max_age=86400)
-        return LoginResponse(
-            token=token,
-            token_type="Bearer",
-            role=user.role,
-            username=user.username,
-            user_id=user.id,
-            expires_in=86400,
-            csrf_token=csrf_token,
-        )
-
-    # Check for legacy bootstrap operator token when logging in as operator/admin
-    if req.username in ("operator", "admin"):
-        for valid_op in OPERATOR_TOKENS:
-            if secrets.compare_digest(req.password, valid_op):
-                csrf_token = set_auth_cookies(response, request, valid_op, max_age=86400)
-                return LoginResponse(
-                    token=valid_op,
-                    token_type="Bearer",
-                    role="commander",
-                    username=req.username,
-                    user_id=0,
-                    expires_in=86400,
-                    csrf_token=csrf_token,
-                )
-
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    """Authenticate user with username/password or dev-only bootstrap operator credentials."""
+    auth_result = authenticate_user_credentials(req.username, req.password, db)
+    token = auth_result["token"]
+    csrf_token = set_auth_cookies(response, request, token, max_age=86400)
+    return LoginResponse(
+        token=token,
+        token_type="Bearer",
+        role=auth_result["role"],
+        username=auth_result["username"],
+        user_id=auth_result["user_id"],
+        expires_in=86400,
+        csrf_token=csrf_token,
+    )
 
 
 @router.post("/logout")

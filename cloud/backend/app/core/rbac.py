@@ -1,15 +1,13 @@
 """Role-Based Access Control (RBAC) and Capability-Based Authorization for Nexus Support."""
 
-import base64
-import hashlib
-import hmac
-import json
 import secrets
 import time
+import uuid
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+import jwt
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -219,6 +217,20 @@ ROLE_PERMISSIONS: Dict[str, Set[Permission]] = {
         Permission.DEVICE_SOS,
     },
 }
+# Legacy alias for seeded dev operator rows
+ROLE_PERMISSIONS["operator"] = ROLE_PERMISSIONS[Role.COMMANDER.value]
+
+ROLE_HIERARCHY: Dict[str, int] = {
+    Role.VIEWER.value: 1,
+    Role.RESPONDER.value: 2,
+    Role.DISPATCHER.value: 3,
+    "operator": 4,
+    Role.COMMANDER.value: 4,
+    Role.ADMIN.value: 5,
+}
+
+JWT_ISSUER = "meshlink-gateway"
+JWT_AUDIENCE = "meshlink-clients"
 
 # Secret key for JWT signing imported from single-source config (app.core.config.JWT_SECRET)
 
@@ -246,9 +258,9 @@ def create_access_token(
     organization_id: str = "org-default",
     expires_in_sec: int = 86400,
 ) -> str:
-    """Create a tamper-evident HS256 signed access token without external dependencies."""
+    """Create a PyJWT HS256 access token with pinned iss/aud/jti/iat/exp claims."""
     now = int(time.time())
-    header = {"alg": "HS256", "typ": "JWT"}
+    secret = (getattr(core_config, "JWT_SECRET", "") or JWT_SECRET).strip()
     payload = {
         "sub": str(user_id),
         "username": username,
@@ -257,47 +269,66 @@ def create_access_token(
         "ver": token_version,
         "iat": now,
         "exp": now + expires_in_sec,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+        "jti": uuid.uuid4().hex,
     }
-    header_b64 = base64.urlsafe_b64encode(json.dumps(header, separators=(",", ":")).encode("utf-8")).rstrip(b"=").decode("utf-8")
-    payload_b64 = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).rstrip(b"=").decode("utf-8")
-    signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
-    signature = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
-    sig_b64 = base64.urlsafe_b64encode(signature).rstrip(b"=").decode("utf-8")
-    return f"{header_b64}.{payload_b64}.{sig_b64}"
+    return jwt.encode(payload, secret, algorithm="HS256")
 
 
 def decode_access_token(token: str) -> dict:
-    """Verify and decode HS256 signed access token."""
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed authorization token")
-    header_b64, payload_b64, sig_b64 = parts
-    signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
-    expected_sig = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
-    
-    # Pad sig_b64 to multiple of 4
-    rem = len(sig_b64) % 4
-    padded_sig = sig_b64 + ("=" * (4 - rem) if rem else "")
+    """Verify and decode HS256 JWT using PyJWT, enforcing pinned alg/claims and secret rotation."""
+    secrets_to_try = []
+    primary = (getattr(core_config, "JWT_SECRET", "") or JWT_SECRET).strip()
+    if primary:
+        secrets_to_try.append(primary)
+    previous = (getattr(core_config, "JWT_SECRET_PREVIOUS", "") or "").strip()
+    if previous and previous not in secrets_to_try:
+        secrets_to_try.append(previous)
+
+    for secret in secrets_to_try:
+        try:
+            return jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                audience=JWT_AUDIENCE,
+                issuer=JWT_ISSUER,
+                options={"require": ["exp", "iat", "sub", "iss", "aud", "jti"]},
+            )
+        except jwt.ExpiredSignatureError:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired")
+        except jwt.PyJWTError:
+            pass
+
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authorization token")
+
+
+def resolve_jwt_actor(token: str, db: Session) -> AuthenticatedActor:
+    """Decode JWT and enforce live UserModel active status and token_version across all routes."""
+    payload = decode_access_token(token)
     try:
-        given_sig = base64.urlsafe_b64decode(padded_sig.encode("utf-8"))
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature encoding")
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token subject")
 
-    if not hmac.compare_digest(expected_sig, given_sig):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature")
+    user = db.query(UserModel).filter(UserModel.id == user_id).first()
+    if not user or not user.is_active or user.status != "active":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive or disabled")
+    if user.token_version != payload.get("ver"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been invalidated by newer session")
 
-    rem = len(payload_b64) % 4
-    padded_payload = payload_b64 + ("=" * (4 - rem) if rem else "")
-    try:
-        payload = json.loads(base64.urlsafe_b64decode(padded_payload.encode("utf-8")).decode("utf-8"))
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload JSON")
-
-    now = int(time.time())
-    if payload.get("exp", 0) < now:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired")
-
-    return payload
+    role_val = (user.role or "").lower().strip()
+    perms = ROLE_PERMISSIONS.get(role_val, set())
+    org_id = payload.get("org_id") or getattr(user, "organization_id", "org-default") or "org-default"
+    return AuthenticatedActor(
+        actor_id=f"user:{user.id}",
+        username=user.username,
+        role=role_val,
+        permissions=perms,
+        organization_id=org_id,
+        user_id=user.id,
+    )
 
 
 async def get_current_actor(
@@ -338,31 +369,13 @@ async def get_current_actor(
 
         # Case A: Signed JWT
         if token.count(".") == 2:
-            payload = decode_access_token(token)
-            user_id = int(payload["sub"])
-            user = db.query(UserModel).filter(UserModel.id == user_id).first()
-            if not user or not user.is_active or user.status != "active":
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive or disabled")
-            if user.token_version != payload.get("ver", 1):
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been invalidated by newer session")
+            return resolve_jwt_actor(token, db)
 
-            role_val = user.role.lower()
-            perms = ROLE_PERMISSIONS.get(role_val, set())
-            org_id = payload.get("org_id") or getattr(user, "organization_id", "org-default")
-            return AuthenticatedActor(
-                actor_id=f"user:{user.id}",
-                username=user.username,
-                role=role_val,
-                permissions=perms,
-                organization_id=org_id,
-                user_id=user.id,
-            )
-
-        # Case B: Legacy Operator Token (bootstrap / dev / test)
+        # Case B: Legacy Operator Token (pinned to OPERATOR_TOKEN_ORG; ignores X-Organization-Id)
         for valid_token in OPERATOR_TOKENS:
             if secrets.compare_digest(token, valid_token):
                 role_val = Role.COMMANDER.value
-                org_id = x_organization_id or "org-default"
+                org_id = getattr(core_config, "OPERATOR_TOKEN_ORG", "org-default") or "org-default"
                 return AuthenticatedActor(
                     actor_id=f"operator:{token[:8]}",
                     username="operator",

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.core import config as core_config
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import create_access_token
-from app.core.security import hash_password, verify_gateway_write
+from app.core.security import hash_password
 from app.models.incident import IncidentModel
 from app.models.push_delivery import PushSubscriptionModel
 from app.models.user import UserModel
@@ -275,6 +275,9 @@ def test_unauthenticated_device_enroll_cannot_spoof_org_or_bypass_prod_gate(clie
     )
     assert prod_unauth.status_code == 401
 
-    with pytest.raises(HTTPException) as exc:
-        verify_gateway_write(authorization=None, x_gateway_key="gw_key_valid_1")
-    assert exc.value.status_code == 403
+    prod_gw = client.post(
+        "/api/v1/sync/sos",
+        json=[],
+        headers={"X-Gateway-Key": "gw_key_valid_1"},
+    )
+    assert prod_gw.status_code == 403

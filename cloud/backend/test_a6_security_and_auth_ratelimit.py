@@ -17,12 +17,15 @@ def test_auth_login_rejects_empty_and_oversized_inputs():
 
 
 def test_auth_login_rate_limits_brute_force_with_429_and_retry_after():
+    from app.core.security import clear_login_lockouts
+
     main._auth_request_history.clear()
+    clear_login_lockouts()
     with TestClient(main.app) as client:
         for idx in range(main.AUTH_RATE_LIMIT_REQUESTS):
             r = client.post(
                 "/api/v1/auth/login",
-                json={"username": "operator", "password": f"wrong-pass-{idx}"},
+                json={"username": f"spray-user-{idx}", "password": f"wrong-pass-{idx}"},
             )
             assert r.status_code == 401
 

@@ -8,9 +8,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.legacy_auth import get_operator_read_org, verify_operator_read
 from app.core.legacy_db import get_db
-from app.core.rbac import AuthenticatedActor, verify_gateway_actor
+from app.core.rbac import AuthenticatedActor, Permission, require_permission, verify_gateway_actor
 from app.models.assignment import AssignmentModel
 from app.models.incident import IncidentModel
 from app.models.incident_event import IncidentEventModel
@@ -599,9 +598,9 @@ def fetch_location_events(
 def get_sos(
     limit: int = Query(100, ge=1, le=1000),
     severity_min: Optional[int] = Query(None, ge=1, le=10),
-    op_info: tuple[str, str] = Depends(get_operator_read_org),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_READ)),
 ):
-    _, caller_org = op_info
+    caller_org = actor.organization_id
     with get_db() as db:
         query = db.query(SosPacketModel).filter(SosPacketModel.organization_id == caller_org)
         if severity_min is not None:
@@ -633,9 +632,9 @@ def get_sos(
 @router.get("/api/nodes")
 def get_nodes(
     limit: int = Query(200, ge=1, le=1000),
-    op_info: tuple[str, str] = Depends(get_operator_read_org),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.RESPONDER_READ)),
 ):
-    _, caller_org = op_info
+    caller_org = actor.organization_id
     with get_db() as db:
         rows = (
             db.query(NodeStatusModel)
@@ -670,9 +669,9 @@ def _assert_sos_tenant_access(sos_id: str, actor_org: str) -> None:
 def acknowledge_sos_delivery(
     sos_id: str,
     req: SosAckRequest,
-    op_info: tuple[str, str] = Depends(get_operator_read_org),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_TRIAGE)),
 ):
-    _, caller_org = op_info
+    caller_org = actor.organization_id
     _assert_sos_tenant_access(sos_id, caller_org)
     try:
         record = push_fallback_service.process_authenticated_ack(
@@ -711,13 +710,13 @@ def subscribe_push_notifications(
 @router.post("/api/v1/push/web-subscribe")
 def subscribe_web_push_operator(
     req: PushSubscribeRequest,
-    op_info: tuple[str, str] = Depends(get_operator_read_org),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_READ)),
 ):
-    actor_label, caller_org = op_info
+    caller_org = actor.organization_id
     with get_db() as db:
         sub = push_fallback_service.subscribe_target(
             db=db,
-            actor_id=f"operator:{actor_label[:8]}",
+            actor_id=actor.actor_id,
             organization_id=caller_org,
             channel=req.channel,
             token_or_endpoint=req.token_or_endpoint,
@@ -730,9 +729,9 @@ def subscribe_web_push_operator(
 @router.get("/api/v1/sos/{sos_id}/delivery-status")
 def get_sos_delivery_status(
     sos_id: str,
-    op_info: tuple[str, str] = Depends(get_operator_read_org),
+    actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_READ)),
 ):
-    _, caller_org = op_info
+    caller_org = actor.organization_id
     _assert_sos_tenant_access(sos_id, caller_org)
     record = push_fallback_service.delivery_records.get(sos_id)
     if not record:

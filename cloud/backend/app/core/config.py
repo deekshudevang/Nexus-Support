@@ -63,12 +63,18 @@ OPERATOR_TOKENS: Set[str] = {k.strip() for k in _raw_op_tokens.split(",") if k.s
 if IS_DEV:
     OPERATOR_TOKENS.add(_DEV_DEFAULT_OP_TOKEN)
     OPERATOR_TOKENS.add("op_token_valid_1")
+OPERATOR_TOKEN_ORG = os.getenv("OPERATOR_TOKEN_ORG", "org-default").strip() or "org-default"
 
 _raw_revoked = os.getenv("REVOKED_CREDENTIALS", "")
 REVOKED_CREDENTIALS: Set[str] = {k.strip() for k in _raw_revoked.split(",") if k.strip()}
 
 JWT_SECRET = os.getenv("JWT_SECRET", _DEV_DEFAULT_JWT_SECRET if IS_DEV else "").strip()
+JWT_SECRET_PREVIOUS = os.getenv("JWT_SECRET_PREVIOUS", "").strip()
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0" if IS_DEV else "").strip()
+
+AUTH_LOCKOUT_THRESHOLD = int(os.getenv("AUTH_LOCKOUT_THRESHOLD", "5"))
+AUTH_LOCKOUT_WINDOW_SEC = int(os.getenv("AUTH_LOCKOUT_WINDOW_SEC", "60"))
+AUTH_LOCKOUT_MAX_SEC = int(os.getenv("AUTH_LOCKOUT_MAX_SEC", "900"))
 
 RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10000" if ENVIRONMENT != "production" else "120"))
 RATE_LIMIT_WINDOW_SEC = int(os.getenv("RATE_LIMIT_WINDOW_SEC", "60"))

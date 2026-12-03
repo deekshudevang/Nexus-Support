@@ -11,8 +11,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db_session
-from app.core.rbac import AuthenticatedActor, Permission, Role, require_permission
-from app.core.security import hash_password
+from app.core.rbac import AuthenticatedActor, Permission, ROLE_HIERARCHY, Role, require_permission
+from app.core.security import hash_password, validate_password_policy
 from app.models.assignment import AssignmentModel
 from app.models.audit_log import AuditLogModel
 from app.models.device import DeviceModel
@@ -458,6 +458,9 @@ def create_org_user(
     role = req.role.lower().strip()
     if role not in VALID_USER_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role '{req.role}'")
+    if ROLE_HIERARCHY.get(role, 999) > ROLE_HIERARCHY.get(actor.role, 0):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot create user with higher privilege than caller")
+    validate_password_policy(req.password, req.username)
     if db.query(UserModel).filter(UserModel.username == req.username).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists")
 
@@ -509,6 +512,8 @@ def update_org_user(
         role = req.role.lower().strip()
         if role not in VALID_USER_ROLES:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role '{req.role}'")
+        if ROLE_HIERARCHY.get(role, 999) > ROLE_HIERARCHY.get(actor.role, 0):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot promote user above caller privilege")
         changes["role"] = {"from": user.role, "to": role}
         user.role = role
     if req.is_active is not None:

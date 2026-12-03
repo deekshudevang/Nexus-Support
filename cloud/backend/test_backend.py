@@ -225,11 +225,11 @@ def test_get_sos_unauthenticated(client):
     assert response.status_code == 401
 
 def test_get_sos_role_separation_gateway_cannot_read(client):
-    # Gateway credential cannot read operator endpoints
+    # Gateway credential authenticates as role 'device' and is forbidden (403) on operator read endpoints
     headers = {"Authorization": "Bearer gw_key_valid_1"}
     response = client.get("/api/sos", headers=headers)
-    assert response.status_code == 401
-    assert "Invalid operator token" in response.json()["detail"]
+    assert response.status_code == 403
+    assert "Insufficient permissions" in response.json()["detail"]
 
 def test_get_sos_revoked_operator_rejected(client):
     headers = {"Authorization": "Bearer op_revoked_token"}
@@ -474,21 +474,47 @@ def test_sync_sos_nullable_gps_and_receipts(client):
     assert found["gpsFixAvailable"] == 0
 
 def test_user_registration_and_persistent_login(client):
-    op_headers = {"Authorization": "Bearer op_token_valid_1"}
+    from app.core.database import SessionLocal
+    from app.core.rbac import create_access_token
+    from app.core.security import hash_password
+    from app.models.user import UserModel
 
-    # 1. Register a new operator user
+    with SessionLocal() as db:
+        db.query(UserModel).filter(UserModel.username.in_(["reg_admin_seed", "sar_lead_john"])).delete(synchronize_session=False)
+        admin_u = UserModel(
+            username="reg_admin_seed",
+            password_hash=hash_password("AdminStrongPass123!"),
+            role="admin",
+            status="active",
+            is_active=True,
+            organization_id="org-default",
+            token_version=1,
+            created_at=int(time.time()),
+        )
+        db.add(admin_u)
+        db.commit()
+        db.refresh(admin_u)
+        admin_jwt = create_access_token(admin_u.id, admin_u.username, "admin", admin_u.token_version, "org-default")
+
+    op_headers = {"Authorization": "Bearer op_token_valid_1"}
+    admin_headers = {"Authorization": f"Bearer {admin_jwt}"}
+
+    # 1. Register a new responder user (commander static token denied; admin JWT allowed)
     reg_payload = {
         "username": "sar_lead_john",
         "password": "SecurePassword123!",
         "role": "responder"
     }
-    reg_res = client.post("/api/auth/register", json=reg_payload, headers=op_headers)
+    denied_res = client.post("/api/auth/register", json=reg_payload, headers=op_headers)
+    assert denied_res.status_code == 403
+
+    reg_res = client.post("/api/auth/register", json=reg_payload, headers=admin_headers)
     assert reg_res.status_code == 200
     reg_data = reg_res.json()
     assert reg_data["status"] == "success"
     assert reg_data["username"] == "sar_lead_john"
 
-    # 2. Login with registered user credentials
+    # 2. Login with registered user credentials (returns signed JWT with real role)
     login_res = client.post("/api/auth/token", json={
         "username": "sar_lead_john",
         "password": "SecurePassword123!"
@@ -506,7 +532,7 @@ def test_user_registration_and_persistent_login(client):
     assert bad_login.status_code == 401
 
     # 4. Duplicate username rejected
-    dup_res = client.post("/api/auth/register", json=reg_payload, headers=op_headers)
+    dup_res = client.post("/api/auth/register", json=reg_payload, headers=admin_headers)
     assert dup_res.status_code == 400
 
 def test_password_hashing_security():

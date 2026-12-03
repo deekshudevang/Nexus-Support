@@ -9,18 +9,17 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core import config as core_config
 from app.core.database import get_db_session
 from app.core.rbac import (
     AuthenticatedActor,
-    ROLE_PERMISSIONS,
-    decode_access_token,
+    Permission,
     get_current_actor,
     require_permission,
-    Permission,
+    resolve_jwt_actor,
 )
 from app.core.config import OPERATOR_TOKENS, REVOKED_CREDENTIALS
 from app.models.device import DeviceModel
-from app.models.user import UserModel
 from app.services.audit_service import record_audit_log
 import secrets
 
@@ -76,20 +75,16 @@ def _authorize_device_key_rotation(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Credential has been revoked")
 
     if cred.count(".") == 2:
-        payload = decode_access_token(cred)
-        user = db.query(UserModel).filter(UserModel.id == int(payload["sub"])).first()
-        if not user or not user.is_active or user.status != "active":
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive user account")
-        perms = ROLE_PERMISSIONS.get(user.role.lower(), set())
-        if Permission.RESPONDER_MANAGE not in perms and Permission.DEVICE_ENROLL not in perms:
+        actor = resolve_jwt_actor(cred, db)
+        if Permission.RESPONDER_MANAGE not in actor.permissions and Permission.DEVICE_ENROLL not in actor.permissions:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions to rotate enrolled device key",
             )
-        return getattr(user, "organization_id", "org-default") or "org-default"
+        return actor.organization_id
 
     if any(secrets.compare_digest(cred, op) for op in OPERATOR_TOKENS):
-        return ""
+        return getattr(core_config, "OPERATOR_TOKEN_ORG", "org-default") or "org-default"
 
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to update enrolled device key")
 
@@ -342,7 +337,11 @@ def device_heartbeat(
             detail=f"Device IDOR violation: cannot submit telemetry for device '{device_id}'",
         )
 
-    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    device = (
+        db.query(DeviceModel)
+        .filter(DeviceModel.device_id == device_id, DeviceModel.organization_id == actor.organization_id)
+        .first()
+    )
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
 
