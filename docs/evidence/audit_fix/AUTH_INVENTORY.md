@@ -8,7 +8,7 @@ Generated from live FastAPI `app.router.routes` inspection (`76` routes: `74` HT
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/health`, `/healthz` | None (Intentional health probe) | Public | N/A | Returns DB status, migration head |
 | `GET` | `/readyz`, `/health/ready` | None (Intentional readiness) | Public | N/A | DB, Redis, outbox lag |
-| `GET` | `/metrics` | None (**Phase 3**: Prometheus bearer/internal guard) | None | N/A | Tracked in **N7** (Phase 3) |
+| `GET` | `/metrics` | `METRICS_BEARER_TOKEN` / Prod JWT (`Permission.AUDIT_READ`) | Guarded in prod or when bearer token configured | N/A | **N7** fixed (`b3546ce`); internal dev scrape allowed when unset |
 | `POST` | `/api/v1/auth/login` | Public login entrypoint | N/A | Resolves user's `organization_id` | Fixed (`ec19945`): bootstrap `OPERATOR_TOKENS` gated to `IS_DEV` (**C6/N2**); lockout + timing protection + PyJWT HS256 |
 | `POST` | `/api/auth/token` | Public legacy login (`deprecated=True`) | N/A | Resolves user's `organization_id` | Fixed (`ec19945`): returns signed per-user PyJWT via `authenticate_user_credentials` (**C1/N2**) |
 | `POST` | `/api/auth/logout` | Optional Bearer/Cookie JWT | Revokes active JWT if present | Clears cookies + bumps `token_version` | Fixed (`ec19945`, **C4**) |
@@ -29,7 +29,7 @@ Generated from live FastAPI `app.router.routes` inspection (`76` routes: `74` HT
 | `POST` | `/api/v1/push/subscribe` | `verify_gateway_actor` | `DEVICE` role implicit | Stores `actor.organization_id` | Bound to gateway actor org |
 | `POST` | `/api/v1/push/web-subscribe` | `require_permission(INCIDENT_READ)` | `incident:read` | Stores `actor.organization_id` | Fixed (`ec19945`, **C4**) |
 | `GET` | `/api/v1/sos/{sos_id}/delivery-status` | `require_permission(INCIDENT_READ)` | `incident:read` | `_assert_sos_tenant_access` + `delivery_records` | Fixed (`ec19945`, **C4**) |
-| `WS` | `/ws/alerts`, `/ws/events` | Ticket / `sec-websocket-protocol` / JSON `{type:"auth"}` | `resolve_jwt_actor` + `Permission.INCIDENT_READ` | `alert_manager` tags connection with `ws_org_id` | **C4 & C3** fixed (`ec19945`); live mid-session revocation & per-org cap tracked under **3.2** (Phase 3) |
+| `WS` | `/ws/alerts`, `/ws/events` | Ticket / `sec-websocket-protocol` / JSON `{type:"auth"}` | `resolve_jwt_actor` + `Permission.INCIDENT_READ` + `IS_DEV` static token gate | `alert_manager` tags `ws_org_id` + `MAX_WS_CONNECTIONS_PER_ORG` + live `token_version` recheck | **C4/C3** (`ec19945`) + **3.2** (`b3546ce`) fixed |
 
 ## Versioned API (`/api/v1/*`) Endpoints
 

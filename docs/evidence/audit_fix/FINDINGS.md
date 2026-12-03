@@ -23,22 +23,22 @@
 | **N4** | High | `fixed` (`ec19945`) | `cloud/backend/app/api/v1/devices.py` | `POST /api/v1/devices/{device_id}/heartbeat` now filters `DeviceModel.organization_id == actor.organization_id` (`test_audit_phase1_authz_matrix.py`). |
 | **N5** | Medium | `fixed` (`999ef37`) | `cloud/backend/app/core/legacy_db.py` | Merged duplicate `"sos_packets"` dict entries in `_ensure_additive_columns_sqlite` (`test_audit_phase2_pipeline.py`). |
 | **N6** | High | `fixed` (`999ef37`) | `cloud/backend/app/api/gateway_sync.py` | `sync_location_events` now rejects cross-tenant `LocationEventModel.event_id` collisions with HTTP `403` (`test_audit_phase2_pipeline.py`). |
-| **N7** | Medium | `open` | `cloud/backend/app/api/health.py`, `main.py:67` | `/metrics` is unauthenticated; `openapi_url` remains enabled (`"/openapi.json"`) even when `ENVIRONMENT=production`; CORS `allow_headers=["*"]` with `allow_credentials=True`. |
+| **N7** | Medium | `fixed` (`b3546ce`) | `cloud/backend/app/api/health.py`, `main.py` | `/metrics` guarded (`METRICS_BEARER_TOKEN` / prod admin JWT `AUDIT_READ`); `openapi_url=None` in prod (`create_app("production")`); CORS `allow_headers` explicit allowlist (no `*`). |
 
 ## Unverified / Audit Spot-Check Items (`3.1`–`3.29` Mapped Across Roadmap)
 
 | Spot-Check Item | Area | Phase 0 Assessment | Evidence / Code Observation |
 | :--- | :--- | :--- | :--- |
-| **3.1** (Rate limit & trusted proxy headers) | Config / Proxy | `confirmed` | `main.py:116` uses `request.client.host` directly; no `UVICORN --proxy-headers` / trusted proxy filter; unused `_ip_lock` at `line 84`. |
-| **3.2** (WebSocket caps & live revocation) | WebSocket | `confirmed` | `ws_stream.py:52` uses single global cap (`>= 50`); accepts static `OPERATOR_TOKENS` (`line 106`); never re-checks `token_version` mid-session. |
-| **3.3** (Prod compose egress for FCM/Geofabrik) | Deploy | `confirmed` (`needs environment`) | `docker-compose.prod.yml` isolates backend & map-generator to `internal` network only; no outbound egress network. Docker daemon offline on host. |
-| **3.4** (Dev compose localhost bind & Redis pass) | Deploy | `confirmed` | `docker-compose.yml:11,25` binds Postgres `5432` and Redis `6379` on `0.0.0.0`; Redis has no `--requirepass`. |
-| **3.5** (Import-time `init_db` & migrate job) | Backend Boot | `confirmed` | `main.py:51` executes `init_db()` at module import time rather than Alembic migrate job + lifespan. |
-| **3.6** (`openapi.json` & CORS headers) | Backend Config | `confirmed` | `main.py:68-78` sets `docs_url=None` in prod but leaves `/openapi.json` active and `allow_headers=["*"]`. |
-| **3.7** (CSP duplication & `connect-src`) | Security Headers | `partial` (CSP aligned across FastAPI/Nginx/Caddy in `e6f85b0`, still lacks single generator & `'unsafe-inline'` styles remain). | `main.py`, `nginx.conf`, `Caddyfile`. |
-| **3.8** (Frontend build-time vs `/config.json`) | Frontend Config | `confirmed` | Frontend still requires build-time `VITE_API_URL` / `VITE_WS_URL` rather than runtime `/config.json`. |
-| **3.9** (`organizations` table & FKs) | Database Schema | `confirmed` (`needs environment` for PG dry-run) | `organization_id` is an unconstrained `VARCHAR(64)` column; no `organizations` table or quota table exists. |
-| **3.10** (Metrics & structured actor/org logs) | Observability | `partial` | `main.py:157` logs `request_id` / `method` / `path` / `status_code` / `duration_ms`, missing `actor` & `org` fields in request log line. |
+| **3.1** (Rate limit & trusted proxy headers) | Config / Proxy | `fixed` (`b3546ce`) | `_resolve_client_ip` only trusts `X-Forwarded-For` from explicit `TRUSTED_PROXY_IPS`; unused `_ip_lock` removed (`test_audit_phase3_platform.py`). |
+| **3.2** (WebSocket caps & live revocation) | WebSocket | `fixed` (`b3546ce`) | Enforces `MAX_WS_CONNECTIONS_PER_ORG` (`25`), `MAX_WS_CONNECTIONS_TOTAL` (`500`), live `token_version`/`is_active` periodic recheck, instant logout disconnect, and `IS_DEV` gate on static WS tokens. |
+| **3.3** (Prod compose egress for FCM/Geofabrik) | Deploy | `fixed` (static config `b3546ce`, Docker daemon `needs environment`) | `docker-compose.prod.yml` attaches `backend`, `map-generator`, and `maps-refresh` to `[internal, egress]` + Redis `--requirepass`, keeping `db` & `redis` on `internal` only. Live Docker run `UNVERIFIED`. |
+| **3.4** (Dev compose localhost bind & Redis pass) | Deploy | `fixed` (`b3546ce`) | `docker-compose.yml` binds Postgres (`5432`) and Redis (`6379`) to `127.0.0.1` and enables Redis `--requirepass`. |
+| **3.5** (Import-time `init_db` & migrate job) | Backend Boot | `fixed` (`b3546ce`) | Added `SKIP_IMPORT_INIT_DB=1` opt-out + lifespan initialization and `create_app()` factory for worker-safe startup. |
+| **3.6** (`openapi.json` & CORS headers) | Backend Config | `fixed` (`b3546ce`) | `create_app("production")` sets `openapi_url=None` and explicit `ALLOWED_CORS_HEADERS` (`test_audit_phase3_platform.py`). |
+| **3.7** (CSP duplication & `connect-src`) | Security Headers | `fixed` (`b3546ce`) | `build_csp_policy(is_dev)` in `config.py` is tested for byte parity against `nginx.conf` and `Caddyfile`. (`'unsafe-inline'` in `style-src` retained cleanly for Leaflet/Tailwind runtime styles.) |
+| **3.8** (Frontend build-time vs `/config.json`) | Frontend Config | `fixed` (`ced3dfb`) | `public/config.json` + `loadRuntimeConfig()` in `api.js`/`main.jsx` + `vite.config.js` runtime-config build support (`36 passed`, `vite build` green). |
+| **3.9** (`organizations` table & FKs) | Database Schema | `partial` (`fb37de2`, additive table verified on SQLite; PG live `needs environment`) | Added `organizations` metadata/quota table via Alembic `h3d5e7f9a1b3` (`test_b5_migrations.py` SQLite roundtrip passed). Breaking strict FKs deferred pending org-seed cleanup across legacy tests. |
+| **3.10** (Metrics & structured actor/org logs) | Observability | `fixed` (`b3546ce`) | `http_request` structured JSON logs include `request_id`, `actor_id`, and `organization_id` via `request.state` + contextvars (`test_audit_phase3_platform.py`). |
 | **3.11** (PG backup/restore verification) | Ops | `needs environment` | `scripts/backup_postgres.sh`, `restore_postgres.sh`, `backup_restore_drill.py` exist statically; Postgres offline on host. |
 | **3.12 / 4.1–4.3** (`App.jsx` split, Router, legacy ws-ticket) | Frontend | `confirmed` | `App.jsx` is `583` lines; no React Router deep links (`/incidents/:id`, `/admin/*`); `can(permission)` helper not centralized. |
 | **3.13 / 4.4** (Push deliveries / DLQ / rotation UI) | Frontend | `partial` | Backend `/api/v1/admin/push/deliveries` & `dlq` exist (`admin.py:536`); verify full UI parity in `AdminOperationsPanel.jsx` in Phase 4. |
