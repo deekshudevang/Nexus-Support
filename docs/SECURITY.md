@@ -6,12 +6,12 @@ In an emergency disaster environment, wireless communications and field infrastr
 
 | Threat Category | Specific Threat in Emergency Context | Architectural Mitigation | Code Location |
 | :--- | :--- | :--- | :--- |
-| **Spoofing Identity** | Attacker injects fraudulent distress beacons or impersonates authorized incident dispatchers. | • Digital signatures on SOS packets via Google Tink.<br>• Gateway authentication using `X-Gateway-Key` token.<br>• JWT Bearer tokens with signed role claims for web dispatchers. | `core/crypto/.../TinkCryptoManager.kt`<br>`cloud/backend/main.py` |
-| **Tampering with Data** | Rogue node alters GPS coordinates or emergency severity during multi-hop relay. | • AEAD authenticated encryption (AES-256-GCM) with HMAC integrity tags prevents in-transit tampering without detection. | `core/crypto/.../TinkCryptoManager.kt` |
-| **Repudiation** | Field unit claims they did not receive dispatch instructions or status was dropped. | • State transition audit logs in PostgreSQL.<br>• Signed delivery receipts and immutable assignment transitions (`PENDING` $\to$ `ACCEPTED` $\to$ `COMPLETED`). | `cloud/backend/app/services/dispatch_service.py` |
-| **Information Disclosure** | Adversary eavesdrops on distress communications or captures lost responder phone. | • End-to-end payload encryption over mesh RF.<br>• SQLCipher 4.9.0 256-bit AES database encryption at rest with Android Keystore derived key. | `core/data/.../DatabaseModule.kt`<br>`core/crypto/.../TinkCryptoManager.kt` |
-| **Denial of Service (DoS)** | Attacker floods mesh with spam messages or loops packets to deplete node batteries. | • **P10 SOS Priority Preemption**: under queue congestion, low-priority packets are preempted and dropped.<br>• Packet deduplication cache and hop-limit / TTL decrementing. | `core/mesh/.../MeshRouter.kt` |
-| **Elevation of Privilege** | User from Org A attempts to view or dispatch responders belonging to Org B. | • Strict tenant isolation: all queries scoped by `org_id` foreign key.<br>• Backend returns 403 Forbidden for cross-tenant resource access. | `cloud/backend/main.py`<br>`cloud/backend/test_tenant_isolation.py` |
+| **Spoofing Identity** | Attacker injects fraudulent distress beacons or impersonates authorized incident dispatchers. | • Digital signatures & session handshakes via `HandshakeManager.kt` / `ProductionKeyManager.kt`; BLE beacon HMAC-SHA256 via `SosBeaconAuthenticator.kt`.<br>• Gateway authentication using per-device / configured `X-Gateway-Key` token.<br>• JWT Bearer & HttpOnly session cookies for web dispatchers. | `core/crypto/.../HandshakeManager.kt`<br>`core/mesh/.../SosBeaconAuthenticator.kt`<br>`cloud/backend/app/core/security.py` |
+| **Tampering with Data** | Rogue node alters GPS coordinates or emergency severity during multi-hop relay. | • AEAD authenticated encryption (AES-256-GCM GHASH/GMAC authentication tags in `EncryptionService.kt`) prevents in-transit tampering without detection. | `core/crypto/.../EncryptionService.kt` |
+| **Repudiation** | Field unit claims they did not receive dispatch instructions or status was dropped. | • State transition audit logs in PostgreSQL.<br>• Signed delivery receipts and immutable assignment transitions (`PROPOSED` $\to$ `DISPATCHED` $\to$ `ACCEPTED` $\to$ `COMPLETED`). | `cloud/backend/app/services/dispatch_service.py` |
+| **Information Disclosure** | Adversary eavesdrops on distress communications or captures lost responder phone. | • End-to-end payload encryption over mesh RF.<br>• SQLCipher 4.9.0 256-bit AES database encryption at rest with Android Keystore derived key (`SecureDbPassphraseProvider.kt`). | `core/data/.../DatabaseModule.kt`<br>`core/crypto/.../EncryptionService.kt` |
+| **Denial of Service (DoS)** | Attacker floods mesh with spam messages or loops packets to deplete node batteries. | • **P10 SOS Priority Preemption**: under queue congestion, low-priority packets are preempted and dropped.<br>• Hybrid `SeenMessageCache` (200-entry LRU + `BloomFilterDedup`, critical SOS/ACK bypass), bounded outbox (`MAX_PENDING_QUEUE_SIZE = 100`), and hop-limit / TTL decrementing. | `core/mesh/.../MeshRouter.kt`<br>`core/mesh/.../SeenMessageCache.kt` |
+| **Elevation of Privilege** | User from Org A attempts to view or dispatch responders belonging to Org B. | • Strict tenant isolation: all queries scoped by `organization_id` foreign key.<br>• Backend returns 403/404 as appropriate for cross-tenant resource access. | `cloud/backend/app/api/v1/`<br>`cloud/backend/test_step2_tenant_and_zero_fab.py` |
 
 ---
 
@@ -28,11 +28,12 @@ The system strictly prohibits estimating, interpolating, or default-zeroing GPS 
 - **Android Client (`LocationTracker.kt`)**: Distinguishes between explicit GPS fixes and absent fixes. Null coordinates are preserved as null.
 - **Web Dashboard (`TacticalMap.jsx`)**: Filters incidents and field units; entities with null, undefined, NaN, or explicit $(0.0, 0.0)$ coordinates are quarantined into an "AWAITING GPS FIX" flyout drawer rather than rendered at "Null Island" (Gulf of Guinea).
 
-### 2.3 Offline AI Prompt Injection Defense
-In `app/src/main/java/com/meshlink/app/ai/OfflineRagManager.kt`, on-device language models provide triage and first-aid instructions based on local emergency guides. To prevent prompt injection:
-- User queries and retrieved triage documents are fenced within strict XML delimiters: `<emergency_corpus>` and `<user_query>`.
+### 2.3 Offline AI Prompt Injection Defense & Life-Safety Guardrails
+In `app/src/main/java/com/meshlink/app/ai/rag/EmergencyRagServiceImpl.kt`, `RagConstants.kt`, `MessageSummaryServiceImpl.kt`, and `app/src/main/java/com/meshlink/app/ai/security/AiSafetyGuard.kt`, on-device language models provide triage and first-aid instructions based on local emergency guides. To prevent prompt injection and degraded model output:
+- User queries, retrieved triage passages, and mesh transcripts are escaped via `RagConstants.escapeFenceContent` (`<`/`>` -> `&lt;`/`&gt;`) and fenced inside `<context id="passage_N">`, `<mesh_messages>`, and `<start_of_turn>`/`<end_of_turn>` delimiters.
 - The system prompt forbids tool execution, file access, and modification of SOS or dispatch states.
-- Adversarial jailbreak patterns (e.g. "ignore previous instructions") trigger an immediate deterministic fallback response.
+- Adversarial jailbreak and tag-breakout patterns trigger an immediate deterministic refusal response (`AiSafetyGuard.isPromptInjection`).
+- Generated outputs are bounded (`MAX_OUTPUT_CHARS = 1800`) and checked by `AiSafetyGuard.hasRepetitionLoop`; if a 1B model degrades into a repetition loop, `EmergencyRagServiceImpl` suppresses the output and falls back directly to verified static first-aid steps with the `"AI-generated guidance"` safety disclaimer.
 
 ### 2.4 Multi-Tenant Data Isolation
 In `cloud/backend/main.py` and `app/services/dispatch_service.py`:

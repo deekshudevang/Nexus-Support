@@ -17,7 +17,7 @@
 - **Impact**: Operating in a disaster zone requires pre-downloading and hosting pre-rendered XYZ PNG tiles for the specific area of interest. The web dashboard does not embed an offline vector tile rendering engine (e.g. MapLibre GL JS with raw `.pbf` / `.mbtiles` files) directly in client-side IndexedDB.
 
 ### 1.3 Physical LoRa Radio Driver Integration
-- **Current State**: The Android mesh architecture provides an extensible transport interface (`MeshTransport.kt`), but the active production implementation relies on Google Nearby Connections (`NearbyConnectionsTransport.kt`).
+- **Current State**: The Android mesh architecture provides an extensible transport interface (`MeshTransport.kt` / `NearbyClient.kt`), while the active field transport implementation relies on Google Nearby Connections 19.3.0 (`GoogleNearbyClient`).
 - **Impact**: Connecting physical LoRa transceivers (such as Heltec V3 or LilyGO T-Beam ESP32 devices running Meshtastic firmware) via USB-OTG serial or BLE serial GATT requires flashing companion hardware and binding hardware-specific serial bridges.
 
 ### 1.4 Cursor-on-Target (CoT) and ATAK Interoperability
@@ -25,11 +25,11 @@
 - **Impact**: The platform does not currently parse or generate Cursor-on-Target (CoT) XML or protobuf events required for native interoperability with standard defense/first-responder software ecosystems like ATAK (Android Tactical Assault Kit) or WinTAK.
 
 ### 1.5 Decentralized Identity & Public Key Pinning
-- **Current State**: Edge cryptographic security relies on Google Tink with local key derivation, and gateway synchronization uses pre-shared secrets (`X-Gateway-Key` injected via `local.properties`).
-- **Impact**: Ad-hoc mobile nodes discovering each other over RF do not possess cryptographically signed identity certificates rooted in a mutual trust authority or decentralized Web-of-Trust (WoT). While payloads are encrypted, an active local RF adversary could theoretically stage an initial man-in-the-middle during key exchange if out-of-band verification is omitted.
+- **Current State**: Edge cryptographic security relies on Google Tink with local key derivation; debug builds may inject `local.properties` `GATEWAY_KEY`, whereas release/staging compile empty static keys and require per-device enrollment tokens (`GatewaySecretStore`).
+- **Impact**: Ad-hoc mobile nodes discovering each other over RF do not possess cryptographically signed identity certificates rooted in a mutual trust authority or decentralized Web-of-Trust (WoT). While payloads are encrypted, an active local RF adversary could theoretically stage an initial man-in-the-middle during key exchange if out-of-band SAS verification is omitted.
 
 ### 1.6 Concurrency and Geospatial Scalability Ceilings
-- **Current State**: The cloud backend utilizes a single PostgreSQL 15 instance with PostGIS and in-memory FastAPI WebSocket connection management.
+- **Current State**: The cloud backend utilizes a PostgreSQL 16 instance with PostGIS 3.4 and Redis Pub/Sub (`alert_manager.py`) or in-memory WebSocket connection management in single-worker dev mode.
 - **Impact**: Tested and validated for disaster coordination cells serving hundreds of concurrent field assets and dozens of simultaneous incidents. It is not architected for multi-region geo-distributed high-availability clusters or multi-million node mesh partitions.
 
 ---

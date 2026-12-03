@@ -13,7 +13,7 @@
 - [ ] Keep PostgreSQL (`5432`) and Redis (`6379`) strictly on internal Docker network (`docker-compose.prod.yml`).
 - [ ] Run Alembic database migrations on PostgreSQL before traffic:
   ```bash
-  alembic upgrade head   # target head: d4f1a2b3c4e5
+  alembic upgrade head   # target head: g2c4d6e8f0a2
   ```
 - [ ] Verify `/health` returns `200 ok` and `/health/ready` returns `200 READY`.
 

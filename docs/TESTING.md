@@ -15,37 +15,37 @@ The testing strategy spans three distinct tiers:
 
 ### 2.1 Cloud Backend Test Suite
 
-* **Prerequisites**: Python 3.11+, virtual environment activated, dependencies installed (`pip install -r cloud/backend/requirements.txt`).
+* **Prerequisites**: Python 3.12+, virtual environment activated, dependencies installed (`pip install -r cloud/backend/requirements.lock`).
 * **Execution Command**:
   ```bash
-  # Run entire backend test suite from repository root
-  py -m pytest cloud/backend -q
+  # Run entire backend test suite from cloud/backend
+  cd cloud/backend && python -m pytest -q
   ```
 * **Single Integration Flow Run**:
   ```bash
-  py -m pytest cloud/backend/test_pg_p33_demo_flow_integration.py -v
+  cd cloud/backend && python -m pytest test_pg_p33_demo_flow_integration.py -v
   ```
-* **Observed Baseline**: **128 passed in 43.35s** (100% passing).
+* **Observed Baseline**: Verified via `python -m pytest -q` (SQLite suites pass; Postgres/Redis tests run when `TEST_POSTGRES_URL`/`REDIS_URL` are reachable in CI or Docker and skip cleanly when containers are offline).
 * **Coverage Scope**:
   - `test_backend.py`: Health endpoint diagnostics, gateway auth, dev key rejection in production.
   - `test_pg_p33_demo_flow_integration.py`: End-to-end demo lifecycle (SOS $\to$ Incident $\to$ Dispatch $\to$ Downlink $\to$ Status Transitions).
-  - `test_tenant_isolation.py`: Negative authorization tests preventing cross-organization incident access.
+  - `test_tenant_isolation.py` & `test_step2_tenant_and_zero_fab.py`: Negative authorization tests enforcing per-organization isolation across `/api/sos`, `/api/nodes`, `/api/v1/events/replay`, WebSockets, and device enrollment.
   - `test_spatial_dispatch.py`: PostGIS proximity matching and boundary calculations.
   - `test_assignment_transitions.py`: State transition graph validation (409 Conflict on invalid order).
   - `test_import_sqlite_to_pg.py`: Legacy SQLite data migration CLI verification.
 
 ### 2.2 Cloud Frontend Test Suite & Production Build
 
-* **Prerequisites**: Node.js 18+, frontend dependencies installed (`npm --prefix cloud/frontend install`).
+* **Prerequisites**: Node.js 22+, frontend dependencies installed (`npm --prefix cloud/frontend install`).
 * **Execution Command**:
   ```bash
   # Windows PowerShell
-  npm --prefix cloud/frontend test -- --run ; if ($LASTEXITCODE -eq 0) { npm --prefix cloud/frontend run build }
+  npm --prefix cloud/frontend test -- --run ; if ($LASTEXITCODE -eq 0) { $env:VITE_API_URL="https://api.example.com"; $env:VITE_WS_URL="wss://api.example.com"; npm --prefix cloud/frontend run build }
 
   # Linux / macOS / Bash
-  npm --prefix cloud/frontend test -- --run && npm --prefix cloud/frontend run build
+  npm --prefix cloud/frontend test -- --run && VITE_API_URL=https://api.example.com VITE_WS_URL=wss://api.example.com npm --prefix cloud/frontend run build
   ```
-* **Observed Baseline**: **17 passed across 3 test files in 4.57s**; production build completed cleanly in 694ms.
+* **Observed Baseline**: All Vitest suites across 6 test files pass; production `vite build` succeeds when `VITE_API_URL` and `VITE_WS_URL` are set and fails closed otherwise.
 * **Coverage Scope**:
   - `TacticalMap.test.jsx`: Base layer toggling (RF Mesh, Topo, Sat), responder plotting from live coordinates, `ONLINE TILES` / `OFFLINE TILES` / `NO MAP TILES` status badge updates, offline warning alerts.
   - `App.test.jsx`: Application shell, WebSocket event listener connection, and navigation.
@@ -57,27 +57,28 @@ The testing strategy spans three distinct tiers:
 * **Execution Command**:
   ```bash
   # Windows
-  .\gradlew.bat clean testDebugUnitTest
+  .\gradlew.bat :core:domain:test :core:crypto:test :core:data:test :core:mesh:test :app:testDebugUnitTest
 
   # Linux / macOS
-  ./gradlew clean testDebugUnitTest
+  ./gradlew :core:domain:test :core:crypto:test :core:data:test :core:mesh:test :app:testDebugUnitTest
   ```
-* **Observed Baseline**: **BUILD SUCCESSFUL in 1m 6s, 149 actionable tasks executed** (100% passing from clean state).
+* **Observed Baseline**: Debug unit & Robolectric suites pass across `:core:domain`, `:core:crypto`, `:core:data`, `:core:mesh`, and `:app` (`app:testDebugUnitTest`). (`testReleaseUnitTest` on `:app` excludes Compose `ComponentActivity` tests that rely on `debugImplementation(libs.compose.ui.test.manifest)`.)
 * **Coverage Scope**:
   - `:app`:
     - `AssignmentNotificationHelperTest.kt`: Robolectric tests validating heads-up notifications across Android 13+ (API 33) permission-granted, permission-denied, and pre-API 33 devices.
     - `GatewaySyncWorkerTest.kt` & `CloudSyncWorkerTest.kt`: WorkManager outbox sync and network retry handling.
     - `SosViewModelTest.kt`: Emergency trigger, cancellation, and state management.
     - `EmergencyGuideViewModelTest.kt`: Offline triage flow.
+    - `AiSafetyGuardTest.kt` & `RagEvaluationHarnessTest.kt`: Prompt injection, repetition-loop fallback, XML fence escaping, output bounds.
   - `:core:mesh`:
-    - `MeshRouterTest.kt`: Priority queue preemption (P10 SOS priority), packet deduplication, TTL hops.
+    - `MeshRouterTest.kt`: Priority queue preemption (P10 SOS priority), bounded queue eviction, `SeenMessageCache` deduplication, TTL hops.
     - `MeshSecurityHardeningTest.kt`: Replay attack protection and malformed packet rejection.
   - `:core:data`:
-    - `AppDatabaseMigrationTest.kt`: Room schema migrations 1 $\to$ 2, 2 $\to$ 3, 3 $\to$ 13, 13 $\to$ 14.
-    - `OutboxRepositoryTest.kt`: Transactional outbox persistence and status updates.
+    - `AppDatabaseMigrationTest.kt`: Room schema migrations 1 through 17 (`1..14`, `15..16`, `16..17`).
+    - `PendingMessageRepositoryImpl` & DAO ordering tests: Transactional outbox persistence (`ORDER BY priority DESC, enqueuedAt ASC`).
     - `LocationSyncTest.kt`: MockWebServer integration for responder location updates.
   - `:core:crypto`:
-    - `TinkCryptoManagerTest.kt`: ECIES encryption, AES-GCM envelope security, and key rotation.
+    - `EncryptionServiceTest.kt`, `EciesServiceTest.kt`, `HandshakeManagerTest.kt`: ECIES encryption, AES-256-GCM AEAD envelope security, and TOFU SAS handshakes.
 
 ---
 
@@ -86,7 +87,7 @@ The testing strategy spans three distinct tiers:
 To maintain absolute release integrity, the following areas are documented as **NOT COVERED** by automated tests in this environment:
 
 1. **Physical RF Radio Transceiver Hardware**:
-   Tests run against software abstractions (`NearbyConnectionsTransport.kt`, Mock transports) and Robolectric. Over-the-air RF performance on physical Heltec LoRa ESP32 or Semtech SX1262 transceivers requires dedicated hardware in the test loop.
+   Tests run against software abstractions (`NearbyClient.kt` / `FakeNearbyClient` / `GoogleNearbyClient`) and Robolectric. Over-the-air RF performance on physical Heltec LoRa ESP32 or Semtech SX1262 transceivers requires dedicated hardware in the test loop.
 2. **Real-World Mesh Multipath & Austere RF Interference**:
    Multi-hop ad-hoc mesh routing is verified algorithmically in unit tests, but real-world RF degradation (concrete penetration, multipath fading, rain attenuation, extreme node mobility) cannot be modeled in JVM unit tests.
 3. **Live Docker Daemon Execution on Current Windows Host**:

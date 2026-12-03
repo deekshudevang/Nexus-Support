@@ -6,7 +6,7 @@
 [![CI](https://github.com/deekshudevang/Nexus-Support/actions/workflows/ci.yml/badge.svg)](https://github.com/deekshudevang/Nexus-Support/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Backend](https://img.shields.io/badge/FastAPI-1.0.0-009688?logo=fastapi&logoColor=white)](cloud/backend)
-[![Frontend](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](cloud/frontend)
+[![Frontend](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)](cloud/frontend)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **An academic engineering prototype (3rd-Year Capstone Project) for peer-to-peer emergency distress messaging, encrypted local persistence, and tactical command center coordination.**
@@ -16,7 +16,7 @@
 ---
 
 > **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an active working prototype and proof-of-concept for disaster relief operations. Latest local CI checks pass across all tiers (142 backend pytest, 25 frontend Vitest + production Vite build, 435 Android JUnit XML unit tests + lintDebug + assembleDebug, Playwright desktop/mobile E2E with 0.35s live SOS latency & 0 console/page errors, Alembic head `d4f1a2b3c4e5`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, physical Android Wi-Fi/Airplane-mode offline map & frame-timing checks on this APK build, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
+> Nexus Support is an engineering system under production hardening. Automated JVM unit/Robolectric tests (`:core:domain:test`, `:core:crypto:test`, `:core:data:test`, `:core:mesh:test`, `:app:testDebugUnitTest`), Android `lint`, `assembleDebug`, backend `pytest` (SQLite suites, with Postgres/Redis integration tests gated on Docker), and frontend Vitest + production Vite build are verified locally against Alembic head `g2c4d6e8f0a2`. However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, live Docker PostGIS/Redis runs, live FCM delivery, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
 
 ---
 
@@ -42,7 +42,7 @@ When municipal power, cellular towers, and internet connections collapse during 
                      \                 /
                       v               v
                      +------------------+
-                     |   Gateway Node   |  (OutboxEntity / GatewaySyncWorker)
+                     |   Gateway Node   |  (PendingMessageEntity / GatewaySyncWorker)
                      +------------------+
                                |
                    HTTPS POST /api/v1/sync/sos
@@ -69,13 +69,13 @@ For complete architecture diagrams, module ownership, and design decisions, see 
 
 | Directory | Subsystem | Key Technologies & Responsibilities |
 | :--- | :--- | :--- |
-| **`app/`** | Android Application | Jetpack Compose UI, Material 3, ViewModels, `GatewaySyncWorker.kt`, `AssignmentNotificationHelper.kt`, `OfflineRagManager.kt`. |
-| **`core/mesh/`** | Mesh Network Engine | `MeshRouter.kt` (P10 priority preemption, deduplication, TTL hops), `NearbyConnectionsTransport.kt`, packet serialization. |
-| **`core/data/`** | Persistence & Network | Encrypted Room DB (`DatabaseModule.kt` via SQLCipher 4.9.0), `OutboxEntity.kt`, Retrofit API service (`MeshBackendService.kt`). |
-| **`core/crypto/`** | Security & Cryptography | Google Tink AEAD (AES-256-GCM) and ECIES hybrid encryption (`TinkCryptoManager.kt`), Android Keystore. |
+| **`app/`** | Android Application | Jetpack Compose UI, Material 3, ViewModels, `GatewaySyncWorker.kt`, `AssignmentNotificationHelper.kt`, `EmergencyRagServiceImpl.kt`, `AiSafetyGuard.kt`. |
+| **`core/mesh/`** | Mesh Network Engine | `MeshRouter.kt` (P10 priority preemption, `SeenMessageCache` LRU+Bloom dedup, TTL hops), `GoogleNearbyClient` (`NearbyRepositoryImpl.kt`), packet serialization. |
+| **`core/data/`** | Persistence & Network | Encrypted Room DB v17 (`DatabaseModule.kt` via SQLCipher 4.9.0), `PendingMessageEntity.kt`, `SosPacketDao.kt`, Retrofit API service (`MeshBackendService.kt`). |
+| **`core/crypto/`** | Security & Cryptography | Google Tink 1.24.0 AEAD (AES-256-GCM) and ECIES hybrid encryption (`EncryptionService.kt`, `EciesService.kt`), Android Keystore (`ProductionKeyManager.kt`). |
 | **`core/domain/`** | Pure Domain Models | Pure Kotlin domain entities (`Incident.kt`, `Node.kt`, `Responder.kt`, `Message.kt`), zero Android dependencies. |
-| **`cloud/backend/`** | Cloud Backend API | FastAPI service, PostgreSQL 16 + PostGIS 3.4 spatial queries, Alembic migrations (`8a2c4f91d3b0`), WebSocket event hub. |
-| **`cloud/frontend/`** | Command Center UI | React 18, Vite, React-Leaflet (`TacticalMap.jsx`), sound alerts, offline tile fallback (`docs/OFFLINE_TILES_GUIDE.md`). |
+| **`cloud/backend/`** | Cloud Backend API | FastAPI service, PostgreSQL 16 + PostGIS 3.4 spatial queries, Alembic migrations (head `g2c4d6e8f0a2`), WebSocket event hub. |
+| **`cloud/frontend/`** | Command Center UI | React 19.3, Vite 8, React-Leaflet (`TacticalMap.jsx`), sound alerts, offline tile fallback (`docs/OFFLINE_TILES_GUIDE.md`). |
 | **`docs/`** | Technical Documentation | System architecture, security threat models, testing guides, limitations, and examiner Viva Q&A. |
 | **`scripts/`** | Operations & Automation | `seed_demo.py`, `demo_flow.md` walkthrough, legacy SQLite-to-PG migration CLI (`import_sqlite_to_pg.py`). |
 
@@ -84,9 +84,9 @@ For complete architecture diagrams, module ownership, and design decisions, see 
 ## Getting Started
 
 ### 1. Prerequisites
-- **Android**: Android Studio Hedgehog+, JDK 21 (`JAVA_HOME`), Android SDK API 26+ (Target API 34).
-- **Backend**: Python 3.11+, PostgreSQL 15 with PostGIS extension (or Docker).
-- **Frontend**: Node.js 18+ (tested on Node 20/24) and npm.
+- **Android**: Android Studio Hedgehog+, JDK 21 (`JAVA_HOME`), Android SDK API 26+ (Compile/Target SDK 36).
+- **Backend**: Python 3.12+, PostgreSQL 16 with PostGIS 3.4 extension (or Docker).
+- **Frontend**: Node.js 22+ and npm.
 
 ---
 
@@ -117,7 +117,7 @@ python main.py
 Verify backend health:
 ```bash
 curl -s http://localhost:8000/health
-# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"9c3d5e72f4a1",...}
+# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"g2c4d6e8f0a2",...}
 ```
 
 **Environment Variables (`cloud/backend/.env`):**

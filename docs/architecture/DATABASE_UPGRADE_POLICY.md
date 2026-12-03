@@ -3,7 +3,7 @@
 **Document ID:** `docs/architecture/DATABASE_UPGRADE_POLICY.md`  
 **Status:** Approved / Active  
 **Database Name:** `meshlink.db`  
-**Current Target Version:** 14  
+**Current Target Version:** 17 (`MIGRATION_15_16` + `MIGRATION_16_17` on top of v14 baseline)  
 **Encryption:** SQLCipher 4.9.0 with Google Tink Keystore AEAD passphrase derivation  
 
 ---
