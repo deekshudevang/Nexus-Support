@@ -84,6 +84,14 @@ object NearbyProvideModule {
         keyStore: com.meshlink.app.mesh.transport.SosBeaconKeyStore
     ): com.meshlink.app.mesh.transport.SosBeaconAuthenticator =
         com.meshlink.app.mesh.transport.SosBeaconAuthenticator(keyStore)
+
+    @Provides
+    @Singleton
+    fun provideSeenMessageCache(@ApplicationContext context: Context): com.meshlink.app.mesh.routing.SeenMessageCache =
+        com.meshlink.app.mesh.routing.SeenMessageCache(
+            clock = { System.currentTimeMillis() },
+            snapshotFile = java.io.File(context.filesDir, "seen_mesh_lru.cache")
+        )
 }
 
 @Module

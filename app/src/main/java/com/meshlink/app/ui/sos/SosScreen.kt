@@ -255,7 +255,7 @@ fun SosScreen(
             )
             Spacer(modifier = Modifier.width(12.dp))
             SelectionPill(
-                text = "LoRa RF (Meshtastic)",
+                text = "LoRa RF (+ BLE Mesh)",
                 selected = activeUplink == SosViewModel.UplinkType.LORA_RF,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

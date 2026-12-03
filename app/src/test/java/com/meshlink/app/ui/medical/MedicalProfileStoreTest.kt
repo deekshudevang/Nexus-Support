@@ -48,4 +48,31 @@ class MedicalProfileStoreTest {
         assertEquals(1, reloaded.emergencyContacts.size)
         assertFalse(legacy.contains(MedicalProfileStore.KEY_BLOOD_GROUP))
     }
+
+    @Test
+    fun `fails closed and never falls back to plaintext when Tink secure storage is unavailable`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val legacy = context.getSharedPreferences(MedicalProfileStore.LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        legacy.edit().clear().commit()
+
+        val prevOpener = MedicalProfileStore.secureStorageOpener
+        MedicalProfileStore.secureStorageOpener = { null }
+        try {
+            var threwSecurity = false
+            try {
+                MedicalProfileStore.save(
+                    context,
+                    MedicalProfileState(fullName = "Secret Patient", bloodGroup = "B+", allergies = "Peanuts")
+                )
+            } catch (_: SecurityException) {
+                threwSecurity = true
+            }
+            assertTrue("MedicalProfileStore.save must throw SecurityException fail-closed", threwSecurity)
+            assertFalse(legacy.contains(MedicalProfileStore.KEY_FULL_NAME))
+            assertFalse(legacy.contains(MedicalProfileStore.KEY_BLOOD_GROUP))
+            assertFalse(legacy.contains(MedicalProfileStore.KEY_ALLERGIES))
+        } finally {
+            MedicalProfileStore.secureStorageOpener = prevOpener
+        }
+    }
 }

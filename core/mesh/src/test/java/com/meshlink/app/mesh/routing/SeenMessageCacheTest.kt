@@ -95,4 +95,31 @@ class SeenMessageCacheTest {
             timedCache.isAlreadySeen("unseen-critical-sos-123", isCritical = true)
         )
     }
+
+    @Test
+    fun `persists non-expired LRU entries across restart snapshot and drops expired entries`() {
+        var simulatedTime = 1_000_000L
+        val tempFile = java.io.File.createTempFile("seen_cache_", ".dat")
+        tempFile.deleteOnExit()
+        try {
+            val firstInstance = SeenMessageCache({ simulatedTime }, tempFile)
+            firstInstance.markSeen("fresh-msg-1")
+
+            // Advance 5 minutes -> still inside 10-minute TTL
+            simulatedTime += 300_000L
+            firstInstance.markSeen("fresh-msg-2")
+
+            val restartedSameWindow = SeenMessageCache({ simulatedTime }, tempFile)
+            assertTrue(restartedSameWindow.isAlreadySeen("fresh-msg-1"))
+            assertTrue(restartedSameWindow.isAlreadySeen("fresh-msg-2"))
+
+            // Advance past 10-minute TTL for fresh-msg-1 only
+            simulatedTime += 350_000L
+            val restartedAfterExpiry = SeenMessageCache({ simulatedTime }, tempFile)
+            assertFalse(restartedAfterExpiry.isAlreadySeen("fresh-msg-1"))
+            assertTrue(restartedAfterExpiry.isAlreadySeen("fresh-msg-2"))
+        } finally {
+            tempFile.delete()
+        }
+    }
 }

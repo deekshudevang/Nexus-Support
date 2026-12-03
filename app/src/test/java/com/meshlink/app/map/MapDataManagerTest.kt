@@ -251,4 +251,58 @@ class MapDataManagerTest {
         assertTrue(newFile.exists())
         coVerify { dao.deleteById("cell_10_10_r10") }
     }
+
+    @Test
+    fun `skips static gateway key header when ECDSA KeyProvider and OkHttpClient are present`() = runTest {
+        val mapBytes = "mapsforge binary OSM\u0000\u0000\u0000\u0005".toByteArray(Charsets.US_ASCII) + ByteArray(64)
+        val sha = sha256Hex(mapBytes)
+        var capturedDownloadGwHeader: String? = "UNSET"
+
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.path == "/api/v1/maps/regions" -> MockResponse().setResponseCode(200).setBody(
+                        """{"region_id":"cell_162_969_r10","cell":"cell_162_969","radius_km":10,"status":"ready","bbox":[12.9,77.5,13.0,77.6],"size_bytes":${mapBytes.size},"sha256":"$sha","data_version":"2026","expires_at":9999999999}"""
+                    )
+                    request.path?.endsWith("/download") == true -> {
+                        capturedDownloadGwHeader = request.getHeader("X-Gateway-Key")
+                        MockResponse().setResponseCode(200).setBody(okio.Buffer().write(mapBytes))
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        mockWebServer.start()
+
+        val keyProvider = mockk<com.meshlink.app.crypto.identity.KeyProvider>(relaxed = true)
+        every { keyProvider.deviceId } returns "ecdsa-dev-123456"
+        val mockApi = mockk<MeshBackendService>()
+        coEvery { mockApi.requestMapRegion(any(), any(), any()) } returns retrofit2.Response.success(
+            com.meshlink.app.data.remote.MapRegionResponseDto(
+                region_id = "cell_162_969_r10",
+                cell = "cell_162_969",
+                radius_km = 10,
+                status = "ready",
+                bbox = listOf(12.9, 77.5, 13.0, 77.6),
+                size_bytes = mapBytes.size.toLong(),
+                sha256 = sha,
+                data_version = "2026",
+                expires_at = 9999999999L
+            )
+        )
+
+        val manager = MapDataManager(
+            context = appContext,
+            offlineMapRegionDao = mockk(relaxed = true),
+            backendService = mockApi,
+            settingsRepository = fakeSettings(mockWebServer.url("/").toString()),
+            okHttpClient = OkHttpClient(),
+            localDeviceId = "ecdsa-dev-123456",
+            keyProvider = keyProvider
+        )
+
+        assertTrue(manager.downloadCellRegionForLocation(12.9716, 77.5946, 10))
+        coVerify { mockApi.requestMapRegion(any(), null, "ecdsa-dev-123456") }
+        assertEquals(null, capturedDownloadGwHeader)
+    }
 }

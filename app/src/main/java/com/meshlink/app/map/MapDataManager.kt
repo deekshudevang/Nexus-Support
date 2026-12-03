@@ -2,6 +2,7 @@ package com.meshlink.app.map
 
 import android.content.Context
 import android.os.StatFs
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.OfflineMapRegionDao
 import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
 import com.meshlink.app.data.remote.MapRegionRequestDto
@@ -55,10 +56,11 @@ class MapDataManager @Inject constructor(
     private val backendService: MeshBackendService? = null,
     private val settingsRepository: SettingsRepository? = null,
     private val okHttpClient: OkHttpClient? = null,
-    @Named("localDeviceId") private val localDeviceId: String = "android-device"
+    @Named("localDeviceId") private val localDeviceId: String = "android-device",
+    private val keyProvider: KeyProvider? = null
 ) {
     /** Secondary constructor preserving pure unit test compatibility. */
-    constructor(context: Context) : this(context, null, null, null, null, "test-device")
+    constructor(context: Context) : this(context, null, null, null, null, "test-device", null)
 
     private val mapsDir = File(context.filesDir, "offline_maps").apply {
         if (!exists()) mkdirs()
@@ -182,7 +184,8 @@ class MapDataManager @Inject constructor(
         pausedRegions.remove(regionId)
         cancelledRegions.remove(regionId)
 
-        val gatewayKey = settings.getEffectiveGatewayKey()
+        val hasEcdsaIdentity = !keyProvider?.deviceId.isNullOrBlank()
+        val gatewayKey = if (hasEcdsaIdentity && okHttpClient != null) "" else settings.getEffectiveGatewayKey().trim()
         val now = System.currentTimeMillis() / 1000L
 
         try {
@@ -204,7 +207,7 @@ class MapDataManager @Inject constructor(
             // 1. Enqueue/check build (only snapped cell sent!)
             val reqResp = api.requestMapRegion(
                 req = MapRegionRequestDto(cell = cell, radius_km = r),
-                gatewayKey = gatewayKey,
+                gatewayKey = gatewayKey.ifBlank { null },
                 deviceId = localDeviceId
             )
             if (!reqResp.isSuccessful || reqResp.body() == null) {
@@ -224,7 +227,7 @@ class MapDataManager @Inject constructor(
                 }
                 upsertProgress(regionId, statusDto.status.uppercase(), 0L, null)
                 delay(2000L)
-                statusDto = api.getMapRegionStatus(regionId, gatewayKey = gatewayKey, deviceId = localDeviceId)
+                statusDto = api.getMapRegionStatus(regionId, gatewayKey = gatewayKey.ifBlank { null }, deviceId = localDeviceId)
                 attempts++
             }
 
@@ -246,12 +249,16 @@ class MapDataManager @Inject constructor(
             // 3. Stream download with Range resume + SHA-256 + Mapsforge header check
             val baseUrl = settings.getEffectiveBackendBaseUrl().trimEnd('/')
             val downloadUrl = "$baseUrl/api/v1/maps/regions/$regionId/download"
+            val downloadHeaders = buildMap {
+                if (gatewayKey.isNotBlank()) put("X-Gateway-Key", gatewayKey)
+                put("X-Device-Id", localDeviceId)
+            }
             val ok = downloadFileWithResume(
                 regionId = regionId,
                 downloadUrl = downloadUrl,
                 expectedSize = statusDto.size_bytes,
                 expectedSha256 = statusDto.sha256,
-                extraHeaders = mapOf("X-Gateway-Key" to gatewayKey, "X-Device-Id" to localDeviceId),
+                extraHeaders = downloadHeaders,
                 onProgress = onProgress
             )
             if (!ok) return@withContext false

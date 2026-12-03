@@ -25,15 +25,19 @@ internal object MedicalProfileStore {
     const val KEY_MEDICATIONS = "medications"
     const val KEY_EMERGENCY_CONTACTS = "emergency_contacts"
 
+    internal var secureStorageOpener: (Context) -> TinkSecureStorage? = { ctx ->
+        defaultOpenSecureStorage(ctx)
+    }
+
     fun load(context: Context): MedicalProfileState {
         val secure = openSecureStorage(context)
         migrateLegacyIfNeeded(context, secure)
 
-        val fullName = readString(context, secure, KEY_FULL_NAME)
-        val bloodGroup = readString(context, secure, KEY_BLOOD_GROUP) ?: ""
-        val allergies = readString(context, secure, KEY_ALLERGIES) ?: ""
-        val medications = readString(context, secure, KEY_MEDICATIONS) ?: ""
-        val contactsJson = readString(context, secure, KEY_EMERGENCY_CONTACTS)
+        val fullName = readString(secure, KEY_FULL_NAME)
+        val bloodGroup = readString(secure, KEY_BLOOD_GROUP) ?: ""
+        val allergies = readString(secure, KEY_ALLERGIES) ?: ""
+        val medications = readString(secure, KEY_MEDICATIONS) ?: ""
+        val contactsJson = readString(secure, KEY_EMERGENCY_CONTACTS)
 
         val contacts = contactsJson?.let { json ->
             try {
@@ -75,31 +79,27 @@ internal object MedicalProfileStore {
         }.toString()
 
         val secure = openSecureStorage(context)
-        if (secure != null) {
-            secure.putString(KEY_FULL_NAME, state.fullName)
-            secure.putString(KEY_BLOOD_GROUP, state.bloodGroup)
-            secure.putString(KEY_ALLERGIES, state.allergies)
-            secure.putString(KEY_MEDICATIONS, state.medications)
-            secure.putString(KEY_EMERGENCY_CONTACTS, contactsJson)
-            clearLegacyPrefs(context)
-        } else {
-            legacyPrefs(context)?.edit()
-                ?.putString(KEY_FULL_NAME, state.fullName)
-                ?.putString(KEY_BLOOD_GROUP, state.bloodGroup)
-                ?.putString(KEY_ALLERGIES, state.allergies)
-                ?.putString(KEY_MEDICATIONS, state.medications)
-                ?.putString(KEY_EMERGENCY_CONTACTS, contactsJson)
-                ?.apply()
-        }
+            ?: throw SecurityException("Encrypted medical profile storage unavailable (fail-closed)")
+        secure.putString(KEY_FULL_NAME, state.fullName)
+        secure.putString(KEY_BLOOD_GROUP, state.bloodGroup)
+        secure.putString(KEY_ALLERGIES, state.allergies)
+        secure.putString(KEY_MEDICATIONS, state.medications)
+        secure.putString(KEY_EMERGENCY_CONTACTS, contactsJson)
+        clearLegacyPrefs(context)
     }
 
     private fun openSecureStorage(context: Context): TinkSecureStorage? =
+        runCatching { secureStorageOpener(context) }
+            .onFailure { e -> Timber.e(e, "MedicalProfileStore: Tink secure storage unavailable (fail-closed)") }
+            .getOrNull()
+
+    private fun defaultOpenSecureStorage(context: Context): TinkSecureStorage? =
         runCatching {
             val prefsCheck = context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
             if (prefsCheck == null) return null
             TinkSecureStorage(context, SECURE_PREFS_NAME, MASTER_KEY_ALIAS)
         }.onFailure { e ->
-            Timber.w(e, "MedicalProfileStore: Tink unavailable in current runtime, using private prefs fallback")
+            Timber.e(e, "MedicalProfileStore: failed opening Tink secure storage")
         }.getOrNull()
 
     private fun migrateLegacyIfNeeded(context: Context, secure: TinkSecureStorage?) {
@@ -122,12 +122,8 @@ internal object MedicalProfileStore {
         legacyPrefs(context)?.edit()?.clear()?.apply()
     }
 
-    private fun readString(context: Context, secure: TinkSecureStorage?, key: String): String? {
-        if (secure != null) {
-            return secure.getString(key, null)
-        }
-        return legacyPrefs(context)?.getString(key, null)
-    }
+    private fun readString(secure: TinkSecureStorage?, key: String): String? =
+        secure?.getString(key, null)
 
     private fun legacyPrefs(context: Context): SharedPreferences? =
         runCatching { context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()

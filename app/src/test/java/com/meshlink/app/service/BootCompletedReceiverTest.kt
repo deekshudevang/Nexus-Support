@@ -95,4 +95,15 @@ class BootCompletedReceiverTest {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertTrue(Shadows.shadowOf(nm).allNotifications.isEmpty())
     }
+
+    @Test
+    fun `ignores spoofed non-boot intent actions`() {
+        BootCompletedReceiver { mockWorkManager }.onReceive(app, Intent("com.evil.SPOOFED_ACTION"))
+
+        verify(exactly = 0) {
+            mockWorkManager.enqueueUniquePeriodicWork(any(), any(), any())
+        }
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertTrue(Shadows.shadowOf(nm).allNotifications.isEmpty())
+    }
 }

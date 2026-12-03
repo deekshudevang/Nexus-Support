@@ -15,8 +15,10 @@ android {
         applicationId = "com.meshlink.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = System.getenv("MESHLINK_VERSION_CODE")?.toIntOrNull()
+            ?: (project.findProperty("meshlink.versionCode") as? String)?.toIntOrNull()
+            ?: 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "com.meshlink.app.HiltTestRunner"
     }
@@ -65,10 +67,18 @@ android {
             versionNameSuffix = "-debug"
         }
         create("staging") {
-            initWith(getByName("debug"))
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
-            matchingFallbacks += listOf("debug", "release")
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            matchingFallbacks += listOf("release", "debug")
         }
     }
 
@@ -169,4 +179,20 @@ dependencies {
     androidTestImplementation(libs.hilt.android.testing)
     kspAndroidTest(libs.hilt.compiler)
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any {
+        it.project == project &&
+            (it.name.contains("assembleRelease", ignoreCase = true) ||
+                it.name.contains("bundleRelease", ignoreCase = true))
+    }
+    if (wantsRelease &&
+        android.signingConfigs.getByName("release").storeFile == null &&
+        !project.hasProperty("allowUnsignedRelease")
+    ) {
+        throw GradleException(
+            "Release build aborted (fail-closed): set MESHLINK_KEYSTORE_PATH or -Pmeshlink.keystore.path (pass -PallowUnsignedRelease to override)."
+        )
+    }
 }

@@ -48,20 +48,38 @@ class ChatViewModel @Inject constructor(
     @Named("localDeviceId") val localDeviceId: String
 ) : ViewModel() {
 
+    companion object {
+        private val CONTROL_CHARS = Regex("[\\p{Cntrl}\\u200E\\u200F\\u202A-\\u202E]")
+
+        internal fun sanitizeDeepLinkArg(raw: String?, fallback: String = "", maxLen: Int = 128): String {
+            if (raw.isNullOrBlank()) return fallback
+            val cleaned = CONTROL_CHARS.replace(raw, "").trim()
+            return if (cleaned.isEmpty()) fallback else cleaned.take(maxLen)
+        }
+    }
+
     private val chatRoute: Screen.Chat? = runCatching {
         savedStateHandle.toRoute<Screen.Chat>()
     }.getOrNull()
 
     /**
-     * Volatile Nearby endpointId from nav args.
+     * Volatile Nearby endpointId from nav args / sanitized external deep links.
      * Only used for Nearby API calls (requestConnection etc.).
      * Never used as a Room key — use [peerDeviceId] for that.
      */
-    val deviceId: String = chatRoute?.deviceId ?: checkNotNull(savedStateHandle["deviceId"])
+    val deviceId: String = sanitizeDeepLinkArg(
+        chatRoute?.deviceId ?: savedStateHandle.get<String>("deviceId"),
+        fallback = "unknown-peer",
+        maxLen = 128
+    )
 
-    val deviceName: String = chatRoute?.deviceName ?: (savedStateHandle.get<String>("deviceName"))?.let {
-        try { URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it }
-    } ?: deviceId
+    val deviceName: String = sanitizeDeepLinkArg(
+        chatRoute?.deviceName ?: savedStateHandle.get<String>("deviceName")?.let {
+            try { URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it }
+        },
+        fallback = deviceId,
+        maxLen = 128
+    )
 
     /**
      * Always returns the freshest Nearby endpointId for this peer.
