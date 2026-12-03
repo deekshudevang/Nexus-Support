@@ -134,8 +134,20 @@ def live_console_stack(tmp_path_factory):
         stdout=be_log_f,
         stderr=subprocess.STDOUT,
     )
+    node_cmd = shutil.which("node") or "node"
+    vite_bin = str(FRONTEND_DIR / "node_modules" / "vite" / "bin" / "vite.js")
     fe_proc = subprocess.Popen(
-        [npm_cmd, "run", "preview", "--", "--host", "127.0.0.1", "--port", str(fe_port), "--strictPort"],
+        [
+            node_cmd,
+            vite_bin,
+            "preview",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(fe_port),
+            "--strictPort",
+            "--bypass-lock",
+        ],
         cwd=str(FRONTEND_DIR),
         env=env_fe,
         stdout=fe_log_f,
