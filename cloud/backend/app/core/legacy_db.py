@@ -40,6 +40,7 @@ def _ensure_additive_columns_sqlite(target_engine) -> None:
             "gatewayDeviceId": "VARCHAR(128)",
             "relayDeviceId": "VARCHAR(128)",
             "meshAckAt": "BIGINT",
+            "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
         },
         "incidents": {
             "origin_channel": "VARCHAR(32)",
@@ -54,9 +55,6 @@ def _ensure_additive_columns_sqlite(target_engine) -> None:
             "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
         },
         "outbox_events": {
-            "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
-        },
-        "sos_packets": {
             "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
         },
         "node_status": {

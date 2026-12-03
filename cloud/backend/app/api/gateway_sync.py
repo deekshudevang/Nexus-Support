@@ -99,6 +99,98 @@ class PushSubscribeRequest(BaseModel):
     auth_secret: Optional[str] = Field(None, max_length=256)
 
 
+_SOS_STATUS_RANK = {
+    "PENDING": 1,
+    "SENT": 1,
+    "ACTIVE": 1,
+    "RELAYED": 1,
+    "ACKNOWLEDGED": 2,
+    "DELIVERED": 3,
+    "RESOLVED": 4,
+    "CLOSED": 4,
+    "CANCELLED": 4,
+    "EXPIRED": 4,
+}
+_FUTURE_TS_TOLERANCE_SEC = 3600
+_ALLOWED_ASSIGNMENT_STATUSES = {"DISPATCHED", "ACCEPTED", "DECLINED", "EN_ROUTE", "ON_SCENE", "COMPLETED", "CANCELLED"}
+
+
+def _sync_assignment_transition(
+    db,
+    asgn: AssignmentModel,
+    target_status: str,
+    caller_org: str,
+    dev_id: Optional[str],
+    strict_http: bool = False,
+) -> bool:
+    """Validate ownership and assignment state machine transitions before updating an assignment."""
+    from app.services.dispatch_service import ALLOWED_ASSIGNMENT_TRANSITIONS
+
+    if dev_id:
+        responder = db.query(ResponderModel).filter(
+            (ResponderModel.device_id == dev_id) | (ResponderModel.id == dev_id),
+            ResponderModel.organization_id == caller_org,
+        ).first()
+        if (responder is not None and responder.id != asgn.responder_id) or (
+            responder is None and asgn.responder_id != dev_id
+        ):
+            if strict_http:
+                raise HTTPException(status_code=403, detail="Device not authorized for this assignment")
+            return False
+
+    if target_status not in _ALLOWED_ASSIGNMENT_STATUSES:
+        if strict_http:
+            raise HTTPException(status_code=400, detail=f"Invalid assignment status: {target_status}")
+        return False
+
+    current_status = (asgn.status or "").upper().strip()
+    if target_status != current_status:
+        valid_targets = set(ALLOWED_ASSIGNMENT_TRANSITIONS.get(current_status, set()))
+        if not strict_http and current_status == "ACCEPTED":
+            valid_targets.add("ON_SCENE")
+        if target_status not in valid_targets:
+            if strict_http:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Illegal assignment transition from '{current_status}' to '{target_status}'",
+                )
+            return False
+
+    now = int(time.time())
+    asgn.status = target_status
+    if target_status in ("ACCEPTED", "DECLINED"):
+        asgn.responded_at = now
+    if target_status in ("COMPLETED", "CANCELLED"):
+        asgn.completed_at = now
+
+    resp = db.query(ResponderModel).filter(
+        ResponderModel.id == asgn.responder_id,
+        ResponderModel.organization_id == caller_org,
+    ).first()
+    if resp:
+        if target_status in ("ACCEPTED", "EN_ROUTE"):
+            resp.availability = "ASSIGNED"
+        elif target_status == "ON_SCENE":
+            resp.availability = "ACTIVE"
+        elif target_status in ("COMPLETED", "DECLINED", "CANCELLED"):
+            resp.availability = "AVAILABLE"
+    return True
+
+
+def _reject_sos_packet(db, p: SosPacket, caller_org: str, dev_id: str, reason: str) -> dict:
+    """Record audit event and return per-packet non-synced receipt without mutating state."""
+    record_audit_log(
+        db=db,
+        event_type="SOS_SYNC_REJECTED",
+        actor_id=dev_id,
+        organization_id=caller_org,
+        target_type="incident",
+        target_id=p.uuid,
+        details={"reason": reason, "sender_id": p.senderId},
+    )
+    return {"uuid": p.uuid, "status": "REJECTED", "synced": False, "error": reason}
+
+
 @router.post("/api/sync/sos")
 @router.post("/api/v1/sync/sos")
 async def sync_sos(
@@ -120,6 +212,7 @@ async def sync_sos(
     if organization_id and organization_id.strip() != caller_org and actor.device_id:
         raise HTTPException(status_code=403, detail="Cross-tenant organization query spoofing rejected")
     dev_id = actor.device_id or x_device_id or device_id or "unspecified"
+    explicit_dev_id = actor.device_id or x_device_id or device_id
 
     with get_db() as db:
         count = 0
@@ -127,8 +220,29 @@ async def sync_sos(
         try:
             enriched_packets = []
             for p in packets:
+                now_sec = int(time.time())
+                ts_sec = p.timestamp // 1000 if p.timestamp > 10_000_000_000 else p.timestamp
+                if p.timestamp <= 0 or ts_sec > now_sec + _FUTURE_TS_TOLERANCE_SEC:
+                    receipts.append(_reject_sos_packet(db, p, caller_org, dev_id, "invalid_timestamp"))
+                    continue
+
+                sos_entry = db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
+                inc = db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
+                if (sos_entry is not None and sos_entry.organization_id != caller_org) or (
+                    inc is not None and inc.organization_id != caller_org
+                ):
+                    receipts.append(_reject_sos_packet(db, p, caller_org, dev_id, "cross_tenant_conflict"))
+                    continue
+
+                if sos_entry is not None and sos_entry.senderId and p.senderId != sos_entry.senderId:
+                    receipts.append(_reject_sos_packet(db, p, caller_org, dev_id, "sender_mismatch"))
+                    continue
+
+                lat, lon = _sanitize_zero_fab_coords(p.latitude, p.longitude)
                 has_fix = bool(
-                    p.gpsFixAvailable if p.gpsFixAvailable is not None else (p.latitude is not None and p.longitude is not None)
+                    lat is not None
+                    and lon is not None
+                    and (p.gpsFixAvailable if p.gpsFixAvailable is not None else True)
                 )
                 normalized_sender_name = (p.senderName or "").strip() or p.senderId or "Unknown Node"
                 gw_id = p.gatewayDeviceId or (None if dev_id == "unspecified" else dev_id)
@@ -138,10 +252,8 @@ async def sync_sos(
                     if ((p.hopCount or 0) > 0 or relay_id is not None or (gw_id and gw_id != p.senderId))
                     else "DIRECT_CLOUD"
                 )
-                now_sec = int(time.time())
                 mesh_ack_ts = p.meshAckAt or (now_sec if p.status.upper() in ("ACKNOWLEDGED", "DELIVERED") else None)
 
-                sos_entry = db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
                 if not sos_entry:
                     sos_entry = SosPacketModel(
                         uuid=p.uuid,
@@ -149,8 +261,8 @@ async def sync_sos(
                         senderName=normalized_sender_name,
                         emergencyType=p.emergencyType,
                         severity=p.severity,
-                        latitude=p.latitude,
-                        longitude=p.longitude,
+                        latitude=lat,
+                        longitude=lon,
                         gpsFixAvailable=has_fix,
                         message=p.message,
                         timestamp=p.timestamp,
@@ -164,25 +276,23 @@ async def sync_sos(
                     )
                     db.add(sos_entry)
                 else:
-                    sos_entry.senderId = p.senderId
-                    sos_entry.senderName = normalized_sender_name
+                    # Keep immutable senderId and enforce monotonic severity, status, hopCount
                     sos_entry.emergencyType = p.emergencyType
-                    sos_entry.severity = p.severity
-                    sos_entry.latitude = p.latitude
-                    sos_entry.longitude = p.longitude
-                    sos_entry.gpsFixAvailable = has_fix
-                    sos_entry.message = p.message
-                    sos_entry.timestamp = p.timestamp
-                    sos_entry.status = p.status
-                    sos_entry.hopCount = p.hopCount or 0
-                    sos_entry.originChannel = origin_channel
+                    sos_entry.severity = max(sos_entry.severity or 0, p.severity)
+                    if lat is not None and lon is not None:
+                        sos_entry.latitude = lat
+                        sos_entry.longitude = lon
+                        sos_entry.gpsFixAvailable = has_fix
+                    if _SOS_STATUS_RANK.get(p.status.upper(), 0) >= _SOS_STATUS_RANK.get((sos_entry.status or "").upper(), 0):
+                        sos_entry.status = p.status
+                    sos_entry.hopCount = max(sos_entry.hopCount or 0, p.hopCount or 0)
+                    sos_entry.originChannel = sos_entry.originChannel or origin_channel
                     sos_entry.gatewayDeviceId = gw_id or sos_entry.gatewayDeviceId
                     sos_entry.relayDeviceId = relay_id or sos_entry.relayDeviceId
                     if mesh_ack_ts and not sos_entry.meshAckAt:
                         sos_entry.meshAckAt = mesh_ack_ts
 
                 prio = max(1, min(5, (p.severity + 1) // 2)) if p.severity else 3
-                inc = db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
                 if not inc:
                     inc = IncidentModel(
                         id=p.uuid,
@@ -200,8 +310,8 @@ async def sync_sos(
                         mesh_ack_at=mesh_ack_ts,
                         reporter_name=normalized_sender_name,
                         reporter_contact=p.senderId,
-                        latitude=p.latitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
-                        longitude=p.longitude if (p.latitude != 0.0 or p.longitude != 0.0) else None,
+                        latitude=lat,
+                        longitude=lon,
                         version=1,
                         created_at=p.timestamp,
                         updated_at=now_sec,
@@ -267,8 +377,9 @@ async def sync_sos(
                     )
                 else:
                     inc.updated_at = now_sec
-                    inc.severity = p.severity
-                    if origin_channel:
+                    inc.severity = max(inc.severity or 0, p.severity)
+                    inc.priority = min(inc.priority or 5, prio)
+                    if origin_channel and not inc.origin_channel:
                         inc.origin_channel = origin_channel
                     if gw_id:
                         inc.gateway_device_id = gw_id
@@ -276,11 +387,14 @@ async def sync_sos(
                         inc.relay_device_id = relay_id
                     if mesh_ack_ts and not inc.mesh_ack_at:
                         inc.mesh_ack_at = mesh_ack_ts
-                    if p.latitude and (p.latitude != 0.0 or p.longitude != 0.0):
-                        inc.latitude = p.latitude
-                        inc.longitude = p.longitude
+                    if lat is not None and lon is not None:
+                        inc.latitude = lat
+                        inc.longitude = lon
 
                 dumped = p.model_dump()
+                dumped["latitude"] = lat
+                dumped["longitude"] = lon
+                dumped["gpsFixAvailable"] = has_fix
                 dumped["originChannel"] = origin_channel
                 dumped["gatewayDeviceId"] = gw_id
                 dumped["relayDeviceId"] = relay_id
@@ -295,7 +409,6 @@ async def sync_sos(
             raw_updates = x_assignment_updates or assignment_updates or x_ack_assignment_ids or ack_assignment_ids
             if raw_updates:
                 update_items = [i.strip() for i in raw_updates.split(",") if i.strip()]
-                now = int(time.time())
                 for item in update_items:
                     if ":" in item:
                         ack_id, target_status = item.split(":", 1)
@@ -308,22 +421,7 @@ async def sync_sos(
                         AssignmentModel.organization_id == caller_org,
                     ).first()
                     if asgn:
-                        asgn.status = target_status
-                        if target_status in ("ACCEPTED", "DECLINED"):
-                            asgn.responded_at = now
-                        if target_status in ("COMPLETED", "CANCELLED"):
-                            asgn.completed_at = now
-                        resp = db.query(ResponderModel).filter(
-                            ResponderModel.id == asgn.responder_id,
-                            ResponderModel.organization_id == caller_org,
-                        ).first()
-                        if resp:
-                            if target_status in ("ACCEPTED", "EN_ROUTE"):
-                                resp.availability = "ASSIGNED"
-                            elif target_status == "ON_SCENE":
-                                resp.availability = "ACTIVE"
-                            elif target_status in ("COMPLETED", "DECLINED", "CANCELLED"):
-                                resp.availability = "AVAILABLE"
+                        _sync_assignment_transition(db, asgn, target_status, caller_org, explicit_dev_id, strict_http=False)
 
             relevant_ids = set()
             if x_device_id:
@@ -409,49 +507,13 @@ def ack_downlink_assignment(
 
         caller_org = actor.organization_id
         dev_id = actor.device_id or x_device_id or (req.device_id if req else None)
-        if dev_id:
-            responder = db.query(ResponderModel).filter(
-                (ResponderModel.device_id == dev_id) | (ResponderModel.id == dev_id),
-                ResponderModel.organization_id == caller_org,
-            ).first()
-            if responder and responder.id != asgn.responder_id:
-                raise HTTPException(status_code=403, detail="Device not authorized for this assignment")
-
-        current_status = asgn.status.upper().strip()
         new_status = req.status.upper().strip() if req and req.status else "ACCEPTED"
-        allowed_statuses = {"DISPATCHED", "ACCEPTED", "DECLINED", "EN_ROUTE", "ON_SCENE", "COMPLETED", "CANCELLED"}
-        if new_status not in allowed_statuses:
-            raise HTTPException(status_code=400, detail=f"Invalid assignment status: {new_status}")
-
-        if new_status != current_status:
-            from app.services.dispatch_service import ALLOWED_ASSIGNMENT_TRANSITIONS
-
-            valid_targets = ALLOWED_ASSIGNMENT_TRANSITIONS.get(current_status, set())
-            if new_status not in valid_targets:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Illegal assignment transition from '{current_status}' to '{new_status}'",
-                )
-
-        now = int(time.time())
-        asgn.status = new_status
-        if new_status in ("ACCEPTED", "DECLINED"):
-            asgn.responded_at = now
-        if new_status in ("COMPLETED", "CANCELLED"):
-            asgn.completed_at = now
+        _sync_assignment_transition(db, asgn, new_status, caller_org, dev_id, strict_http=True)
 
         resp = db.query(ResponderModel).filter(
             ResponderModel.id == asgn.responder_id,
             ResponderModel.organization_id == caller_org,
         ).first()
-        if resp:
-            if new_status in ("ACCEPTED", "EN_ROUTE"):
-                resp.availability = "ASSIGNED"
-            elif new_status == "ON_SCENE":
-                resp.availability = "ACTIVE"
-            elif new_status in ("COMPLETED", "DECLINED", "CANCELLED"):
-                resp.availability = "AVAILABLE"
-
         db.commit()
         return {
             "status": "success",
@@ -523,6 +585,8 @@ def sync_location_events(
         try:
             for ev in events:
                 existing = db.query(LocationEventModel).filter(LocationEventModel.event_id == ev.eventId).first()
+                if existing and existing.organization_id != caller_org:
+                    raise HTTPException(status_code=403, detail="Cross-tenant location event update rejected")
                 if not existing:
                     db.add(
                         LocationEventModel(
@@ -556,6 +620,9 @@ def sync_location_events(
                     responder.last_location_at = ev.timestamp
                 count += 1
             db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
         except Exception as e:
             db.rollback()
             logger.error("Failed to sync location events: %s", str(e))
@@ -658,11 +725,12 @@ def get_nodes(
         ]
 
 
-def _assert_sos_tenant_access(sos_id: str, actor_org: str) -> None:
+def _assert_sos_tenant_access(sos_id: str, actor_org: str) -> bool:
     with get_db() as db:
         sos_row = db.query(SosPacketModel).filter(SosPacketModel.uuid == sos_id).first()
         if sos_row is not None and sos_row.organization_id != actor_org:
             raise HTTPException(status_code=404, detail="SOS delivery record not found")
+        return sos_row is not None
 
 
 @router.post("/api/v1/sos/{sos_id}/ack")
@@ -672,7 +740,9 @@ def acknowledge_sos_delivery(
     actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_TRIAGE)),
 ):
     caller_org = actor.organization_id
-    _assert_sos_tenant_access(sos_id, caller_org)
+    sos_exists = _assert_sos_tenant_access(sos_id, caller_org)
+    if not sos_exists and push_fallback_service.delivery_records.get(sos_id) is None:
+        raise HTTPException(status_code=404, detail="SOS packet or delivery record not found")
     try:
         record = push_fallback_service.process_authenticated_ack(
             message_id=sos_id,
