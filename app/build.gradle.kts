@@ -141,8 +141,8 @@ dependencies {
     implementation(libs.mapsforge.map.reader)
     implementation(libs.mapsforge.themes)
     implementation(libs.osmbonuspack)
-    implementation("com.google.mlkit:image-labeling:17.0.9")
-    implementation("com.google.mediapipe:tasks-genai:0.10.35")
+    implementation(libs.mlkit.image.labeling)
+    implementation(libs.mediapipe.tasks.genai)
 
     // Testing — unit tests
     testImplementation(libs.junit)
@@ -151,8 +151,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
-    testImplementation("org.json:json:20210307")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation(libs.org.json)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.retrofit)
     testImplementation(libs.retrofit.converter.gson)
     testImplementation(libs.navigation.testing)

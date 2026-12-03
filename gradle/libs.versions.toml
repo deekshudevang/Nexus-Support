@@ -25,11 +25,16 @@ protobufLite = "4.26.1"
 mapsforge = "0.20.0"
 retrofit = "2.11.0"
 sqlcipher = "4.9.0"
-tink = "1.15.0"
+tink = "1.24.0"
 robolectric = "4.14.1"
 gson = "2.10.1"
 datastore = "1.1.2"
 kotlinxSerialization = "1.7.3"
+playServicesLocation = "21.3.0"
+mediapipeGenai = "0.10.35"
+mlkitImageLabeling = "17.0.9"
+mockwebserver = "4.12.0"
+orgJson = "20210307"
 
 [libraries]
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
@@ -74,7 +79,7 @@ lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }
 play-services-nearby = { group = "com.google.android.gms", name = "play-services-nearby", version.ref = "nearby" }
-play-services-location = { group = "com.google.android.gms", name = "play-services-location", version = "21.3.0" }
+play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -100,6 +105,10 @@ sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version
 tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+mediapipe-tasks-genai = { group = "com.google.mediapipe", name = "tasks-genai", version.ref = "mediapipeGenai" }
+mlkit-image-labeling = { group = "com.google.mlkit", name = "image-labeling", version.ref = "mlkitImageLabeling" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "mockwebserver" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
