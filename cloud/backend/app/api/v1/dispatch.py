@@ -15,6 +15,7 @@ from app.core.rbac import (
     Permission,
 )
 from app.models.assignment import AssignmentModel
+from app.models.incident import IncidentModel
 from app.models.responder import ResponderModel
 from app.models.team import TeamModel
 from app.services import dispatch_service

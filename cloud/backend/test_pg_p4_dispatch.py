@@ -151,6 +151,14 @@ def test_dispatch_and_double_dispatch_prevention(test_client, db_session, comman
     asgn1_id = asgn_resp.json()["id"]
     assert asgn_resp.json()["status"] == "DISPATCHED"
 
+    # List assignments for Incident 1 (exercises IncidentModel lookup + tenant scoping)
+    list_resp = test_client.get(
+        f"/api/v1/incidents/{inc1_id}/assignments",
+        headers={"Authorization": f"Bearer {dispatcher_token}"},
+    )
+    assert list_resp.status_code == 200
+    assert any(item["id"] == asgn1_id for item in list_resp.json())
+
     # Verify responder availability is now ASSIGNED
     resp_check = test_client.get(
         f"/api/v1/responders/{responder_id}",
