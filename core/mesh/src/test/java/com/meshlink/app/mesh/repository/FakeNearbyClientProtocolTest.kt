@@ -384,6 +384,14 @@ class FakeNearbyClientProtocolTest {
         dbB.close()
     }
 
+    private inline fun waitUntil(timeoutMs: Long = 3000L, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return
+            Thread.sleep(25)
+        }
+    }
+
     private suspend fun connectBothSides() {
         repoA.startAdvertisingOnly()
         repoB.startDiscoveryOnly()
@@ -401,12 +409,9 @@ class FakeNearbyClientProtocolTest {
         repoA.acceptConnection("ep-B")
 
         // Give IO dispatcher a moment to run ECDH coroutine
-        val deadline = System.currentTimeMillis() + 3000
-        while (System.currentTimeMillis() < deadline) {
-            if (repoA.connectionStates.value["ep-B"] == ConnectionState.AUTHENTICATED &&
+        waitUntil {
+            repoA.connectionStates.value["ep-B"] == ConnectionState.AUTHENTICATED &&
                 repoB.connectionStates.value["ep-A"] == ConnectionState.AUTHENTICATED
-            ) break
-            Thread.sleep(25)
         }
         assertEquals(ConnectionState.AUTHENTICATED, repoA.connectionStates.value["ep-B"])
         assertEquals(ConnectionState.AUTHENTICATED, repoB.connectionStates.value["ep-A"])
@@ -435,12 +440,10 @@ class FakeNearbyClientProtocolTest {
         repoA.sendSos(sos.toJson())
 
         // Wait for SOS to arrive on B and ACK to return to A
-        val deadline = System.currentTimeMillis() + 3000
-        while (System.currentTimeMillis() < deadline) {
+        waitUntil {
             val ackArrived = receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-e2e-uuid-001" }
             val savedOnB = sosRepoB.getSosByUuid("sos-e2e-uuid-001")
-            if (ackArrived && savedOnB != null) break
-            Thread.sleep(25)
+            ackArrived && savedOnB != null
         }
 
         // Verify wire payload was AES-GCM encrypted (not plaintext SOS text)
@@ -479,7 +482,9 @@ class FakeNearbyClientProtocolTest {
             message = "Smoke in stairwell"
         )
         repoA.sendSos(sos.toJson())
-        Thread.sleep(200)
+        waitUntil {
+            fakeClientA.sentWirePayloads.any { it.second.toMeshPacket()?.type == MeshPacket.PacketType.SOS }
+        }
 
         // Grab wire packet and flip bytes in Base64 ciphertext to forge a tampered packet
         val origWire = fakeClientA.sentWirePayloads
@@ -492,10 +497,8 @@ class FakeNearbyClientProtocolTest {
         val payload = Payload.fromBytes(forged.toBytes())
         // Deliver tampered packet directly to B's payload callback
         fakeClientB.acceptedPayloadCallbacks["ep-A"]?.onPayloadReceived("ep-A", payload)
-        val errDeadline = System.currentTimeMillis() + 2000
-        while (System.currentTimeMillis() < errDeadline) {
-            if (repoB.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.DECRYPTION_FAILED }) break
-            Thread.sleep(25)
+        waitUntil(2000L) {
+            repoB.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.DECRYPTION_FAILED }
         }
 
         val notSaved = sosRepoB.getSosByUuid("sos-tamper-002")
@@ -518,14 +521,14 @@ class FakeNearbyClientProtocolTest {
             message = "Lost on trail"
         )
         repoA.sendSos(sos.toJson())
-        Thread.sleep(250)
+        waitUntil { sosRepoB.getSosByUuid("sos-replay-001") != null }
         assertNotNull(sosRepoB.getSosByUuid("sos-replay-001"))
 
         val countBefore = repoB.diagnosticsSnapshot.value.messagesReceivedCount
         // Re-deliver exact same raw wire payload
         val rawWireBytes = fakeClientA.sentWirePayloads.last { it.second.toMeshPacket()?.type == MeshPacket.PacketType.SOS }.second
         fakeClientB.acceptedPayloadCallbacks["ep-A"]?.onPayloadReceived("ep-A", Payload.fromBytes(rawWireBytes))
-        Thread.sleep(200)
+        waitUntil { repoB.diagnosticsSnapshot.value.recentLogs.any { it.contains("REPLAY_DROPPED") } }
 
         assertEquals(countBefore, repoB.diagnosticsSnapshot.value.messagesReceivedCount)
         assertTrue(
@@ -545,7 +548,7 @@ class FakeNearbyClientProtocolTest {
             "ep-A",
             Payload.fromBytes(ByteArray(MAX_PACKET_BYTES + 100) { 0x41 })
         )
-        Thread.sleep(150)
+        waitUntil { repoB.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET } }
 
         val errors = repoB.diagnosticsSnapshot.value.recentErrors
         assertTrue(errors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET })
@@ -571,7 +574,7 @@ class FakeNearbyClientProtocolTest {
             "ep-unknown",
             Payload.fromBytes(spoofed.toBytes())
         )
-        Thread.sleep(150)
+        waitUntil { repoB.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.UNAUTHENTICATED_PEER } }
         assertEquals(null, sosRepoB.getSosByUuid("sos-unauth-999"))
         assertTrue(repoB.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.UNAUTHENTICATED_PEER })
     }
@@ -584,10 +587,8 @@ class FakeNearbyClientProtocolTest {
         // but expands past Google Nearby 32,768 B Payload.Type.BYTES limit after AES-GCM + Base64.
         val oversizedRawContent = """{"uuid":"sos-big-001","message":"${"Z".repeat(26_000)}"}"""
         repoA.sendSos(oversizedRawContent)
-        val deadline = System.currentTimeMillis() + 2000
-        while (System.currentTimeMillis() < deadline) {
-            if (repoA.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET }) break
-            Thread.sleep(25)
+        waitUntil(2000L) {
+            repoA.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET }
         }
         val sosAfter = fakeClientA.sentWirePayloads.count { it.second.toMeshPacket()?.type == MeshPacket.PacketType.SOS }
 
@@ -609,13 +610,9 @@ class FakeNearbyClientProtocolTest {
             message = secretPlaintext
         )
         repoA.sendSos(sos.toJson())
-        val deadline = System.currentTimeMillis() + 3000
-        while (System.currentTimeMillis() < deadline) {
-            if (sosRepoB.getSosByUuid("sos-log-check-001") != null) break
-            Thread.sleep(25)
-        }
+        waitUntil { sosRepoB.getSosByUuid("sos-log-check-001") != null }
         repoA.disconnect("ep-B")
-        Thread.sleep(100)
+        waitUntil { repoA.diagnosticsSnapshot.value.recentLogs.any { it.contains("DISCONNECTED") } }
 
         val logsA = repoA.diagnosticsSnapshot.value.recentLogs
         val logsB = repoB.diagnosticsSnapshot.value.recentLogs

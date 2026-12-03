@@ -111,8 +111,7 @@ class NearbyRepositoryCharacterizationTest {
         verify { advertiser.startScanning() }
 
         repo.sendSos("""{"emergencyType":"MEDICAL","severity":5,"message":"Need help"}""")
-        Thread.sleep(150)
-        verify(atLeast = 1) { advertiser.startAdvertising(any()) }
+        verify(timeout = 2000, atLeast = 1) { advertiser.startAdvertising(any()) }
 
         assertTrue(repo.diagnosticsSnapshot.value.localDeviceId == "local-char-node")
         assertEquals(emptyList<String>(), repo.checkStalePeers())
