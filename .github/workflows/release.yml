@@ -37,21 +37,21 @@ jobs:
             exit 1
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          cat > keystore.properties <<EOF
-          storeFile=$RUNNER_TEMP/release.jks
-          storePassword=$KEYSTORE_PASS
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASS
-          EOF
 
       - name: Grant Execute Permission & Build Release
+        env:
+          MESHLINK_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          MESHLINK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MESHLINK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MESHLINK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
+          test -f app/build/outputs/apk/release/app-release.apk
 
       - name: Shred Temporary Keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" keystore.properties
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
