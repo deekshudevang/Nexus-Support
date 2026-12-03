@@ -41,7 +41,31 @@ export function buildAuthHeaders(token, method = 'GET', extra = {}) {
   return headers;
 }
 
+let runtimeConfig = {};
+
+export function setRuntimeConfig(config = {}) {
+  runtimeConfig = config && typeof config === 'object' ? { ...config } : {};
+}
+
+export async function loadRuntimeConfig(fetchImpl = globalThis.fetch) {
+  if (typeof fetchImpl !== 'function') return runtimeConfig;
+  try {
+    const res = await fetchImpl('/config.json', { cache: 'no-store' });
+    if (res && res.ok) {
+      const data = await res.json();
+      setRuntimeConfig(data);
+    }
+  } catch {
+    // Fallback cleanly to Vite build-time env vars when /config.json is unavailable
+  }
+  return runtimeConfig;
+}
+
 export const getApiBaseUrl = () => {
+  const runtimeApi = runtimeConfig.apiUrl || globalThis.__MESHLINK_CONFIG__?.apiUrl;
+  if (runtimeApi && String(runtimeApi).trim()) {
+    return String(runtimeApi).trim().replace(/\/+$/, '');
+  }
   if (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.trim()) {
     return import.meta.env.VITE_API_URL.trim().replace(/\/+$/, '');
   }
@@ -52,6 +76,10 @@ export const getApiBaseUrl = () => {
 };
 
 export const getWsBaseUrl = () => {
+  const runtimeWs = runtimeConfig.wsUrl || globalThis.__MESHLINK_CONFIG__?.wsUrl;
+  if (runtimeWs && String(runtimeWs).trim()) {
+    return String(runtimeWs).trim().replace(/\/+$/, '');
+  }
   if (import.meta.env.VITE_WS_URL && import.meta.env.VITE_WS_URL.trim()) {
     return import.meta.env.VITE_WS_URL.trim().replace(/\/+$/, '');
   }
