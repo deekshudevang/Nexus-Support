@@ -25,6 +25,11 @@ object NetworkModule {
     internal const val PLACEHOLDER_HOST = "meshlink.local"
     private const val PLACEHOLDER_BASE_URL = "https://$PLACEHOLDER_HOST/"
 
+    private fun isPlaceholderPin(pin: String): Boolean {
+        val body = pin.removePrefix("sha256/").trim().trimEnd('=')
+        return body.isEmpty() || body.toSet().size <= 1
+    }
+
     @androidx.annotation.VisibleForTesting
     fun buildCertificatePinner(
         host: String,
@@ -37,11 +42,11 @@ object NetworkModule {
         val cleanPrimary = primaryPin.trim()
         val cleanBackup = backupPin.trim()
         require(cleanHost.isNotEmpty()) { "TLS pinning host must be configured in non-debug builds" }
-        require(cleanPrimary.startsWith("sha256/") && cleanPrimary.length > 16) {
-            "Primary TLS SPKI pin must use sha256/... format"
+        require(cleanPrimary.startsWith("sha256/") && cleanPrimary.length > 16 && !isPlaceholderPin(cleanPrimary)) {
+            "Primary TLS SPKI pin must be a real non-placeholder sha256/... pin"
         }
-        require(cleanBackup.startsWith("sha256/") && cleanBackup.length > 16 && cleanBackup != cleanPrimary) {
-            "Backup TLS SPKI pin must be configured and distinct from primary pin"
+        require(cleanBackup.startsWith("sha256/") && cleanBackup.length > 16 && cleanBackup != cleanPrimary && !isPlaceholderPin(cleanBackup)) {
+            "Backup TLS SPKI pin must be a real distinct non-placeholder sha256/... pin"
         }
         return CertificatePinner.Builder()
             .add(cleanHost, cleanPrimary, cleanBackup)

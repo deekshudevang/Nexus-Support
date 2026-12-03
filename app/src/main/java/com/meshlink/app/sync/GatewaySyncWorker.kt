@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.local.entity.AssignmentEntity
@@ -43,7 +44,8 @@ class GatewaySyncWorker @AssistedInject constructor(
     private val sosDao: SosPacketDao,
     private val assignmentDao: AssignmentDao,
     private val backendService: MeshBackendService,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val keyProvider: KeyProvider
 ) : CoroutineWorker(context, params) {
 
     companion object {
@@ -134,8 +136,9 @@ class GatewaySyncWorker @AssistedInject constructor(
             settingsRepository.recordSyncResult(now, success = false, error = msg)
             return@withContext Result.failure()
         }
-        if (effectiveKey.isBlank()) {
-            val msg = "Gateway API Key is not configured; set X-Gateway-Key in Settings or BuildConfig."
+        val hasEcdsaIdentity = keyProvider.deviceId.isNotBlank()
+        if (effectiveKey.isBlank() && !hasEcdsaIdentity) {
+            val msg = "Gateway API Key and ECDSA device identity are both unconfigured; cannot authenticate sync."
             Timber.e("GatewaySyncWorker: $msg")
             settingsRepository.recordSyncResult(now, success = false, error = msg)
             return@withContext Result.failure()

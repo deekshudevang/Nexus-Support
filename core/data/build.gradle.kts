@@ -44,7 +44,8 @@ android {
 
     buildTypes {
         release {
-            buildConfigField("String", "GATEWAY_KEY", "\"${project.findProperty("MESHLINK_GATEWAY_KEY") ?: ""}\"")
+            // Production builds authenticate via per-device ECDSA keys (never compile static shared secrets)
+            buildConfigField("String", "GATEWAY_KEY", "\"\"")
             buildConfigField("String", "BACKEND_BASE_URL", "\"$backendProdUrl\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_HTTP", "false")
             buildConfigField("boolean", "ENABLE_TLS_PINNING", "true")
@@ -55,7 +56,7 @@ android {
         create("staging") {
             initWith(getByName("debug"))
             matchingFallbacks += listOf("debug", "release")
-            buildConfigField("String", "GATEWAY_KEY", "\"${project.findProperty("MESHLINK_STAGING_GATEWAY_KEY") ?: gatewayDevKey}\"")
+            buildConfigField("String", "GATEWAY_KEY", "\"\"")
             buildConfigField("String", "BACKEND_BASE_URL", "\"$backendStagingUrl\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_HTTP", "false")
             buildConfigField("boolean", "ENABLE_TLS_PINNING", "true")

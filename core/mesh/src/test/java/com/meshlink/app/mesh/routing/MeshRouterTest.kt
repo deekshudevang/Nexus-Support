@@ -296,4 +296,139 @@ class MeshRouterTest {
         // Beacon should NOT be inserted as duplicate message
         io.mockk.coVerify(exactly = 0) { messageRepository.insertMessage(match { it.id == beaconId }) }
     }
+
+    @Test
+    fun `buildSos persists priority 10 and flushPendingQueue prioritizes SOS ahead of low-priority chat`() = runTest {
+        val stored = mutableListOf<com.meshlink.app.domain.model.PendingMessage>()
+        coEvery { pendingMessageRepository.getAllPending() } answers {
+            stored.sortedWith(compareByDescending<com.meshlink.app.domain.model.PendingMessage> { it.priority }.thenBy { it.enqueuedAt })
+        }
+        coEvery { pendingMessageRepository.enqueue(any()) } answers {
+            stored.add(firstArg())
+            Unit
+        }
+        coEvery { pendingMessageRepository.remove(any()) } answers {
+            val id = firstArg<String>()
+            stored.removeAll { it.id == id }
+            Unit
+        }
+
+        // Seed low-priority queued chat packet (priority 0)
+        stored.add(
+            com.meshlink.app.domain.model.PendingMessage(
+                id = "low-prio-1",
+                packetJson = """{"messageId":"low-1","senderId":"DEVICE_A","receiverId":"DEVICE_Z","content":"hello","timestamp":1000,"type":"CHAT","originId":"DEVICE_A","finalDestId":"DEVICE_Z","hopCount":0,"maxHops":7,"routeHistory":[],"priority":0}""",
+                targetDeviceId = "DEVICE_Z",
+                enqueuedAt = 1000L,
+                expiresAt = System.currentTimeMillis() + 60_000L,
+                priority = 0
+            )
+        )
+
+        // Now build SOS (must persist priority = 10 both on PendingMessage and inner JSON)
+        meshRouter.buildSos("""{"uuid":"SOS-P10-FIRST","message":"Urgent rescue"}""", emptyMap())
+        val sosEntry = stored.first { it.packetJson.contains("SOS-P10-FIRST") }
+        assertEquals(10, sosEntry.priority)
+        assertTrue(sosEntry.packetJson.contains("\"priority\":10"))
+
+        val flushed = meshRouter.flushPendingQueue(mapOf("ep_z" to "DEVICE_Z"))
+        assertTrue(flushed.size >= 2)
+        assertEquals("SOS-P10-FIRST", flushed.first().packet.messageId)
+        assertEquals(10, flushed.first().packet.priority)
+    }
+
+    @Test
+    fun `enqueuePending evicts lowest-priority oldest entry at capacity and preserves P10 SOS`() = runTest {
+        val stored = mutableListOf<com.meshlink.app.domain.model.PendingMessage>()
+        for (i in 0 until 100) {
+            stored.add(
+                com.meshlink.app.domain.model.PendingMessage(
+                    id = "chat-$i",
+                    packetJson = """{"messageId":"msg-$i","senderId":"DEVICE_A","receiverId":"DEST","content":"c","timestamp":${1000L + i},"type":"CHAT"}""",
+                    targetDeviceId = "DEST",
+                    enqueuedAt = 1000L + i,
+                    expiresAt = System.currentTimeMillis() + 60_000L,
+                    priority = if (i == 0) 0 else 2
+                )
+            )
+        }
+        coEvery { pendingMessageRepository.getAllPending() } answers { stored.toList() }
+        coEvery { pendingMessageRepository.enqueue(any()) } answers {
+            stored.add(firstArg())
+            Unit
+        }
+        coEvery { pendingMessageRepository.remove(any()) } answers {
+            val id = firstArg<String>()
+            stored.removeAll { it.id == id }
+            Unit
+        }
+
+        meshRouter.buildSos("""{"uuid":"SOS-PREEMPT-999","message":"Critical SOS"}""", emptyMap())
+
+        assertTrue("Queue must remain bounded <= 100", stored.size <= 100)
+        assertTrue("Lowest-priority entry chat-0 must be evicted first", stored.none { it.id == "chat-0" })
+        assertTrue("P10 SOS must be retained in queue", stored.any { it.packetJson.contains("SOS-PREEMPT-999") })
+    }
+
+    @Test
+    fun `simulated 3-hop chain relays SOS, avoids loops, and drops when maxHops reached`() = runTest {
+        // Pure in-memory unit simulation (NOT hardware verified multi-hop)
+        val routerB = MeshRouter(
+            context = context,
+            myDeviceId = "NODE_B",
+            routingTable = RoutingTable("NODE_B"),
+            seenMessageCache = SeenMessageCache(),
+            encryptionService = encryptionService,
+            eciesService = eciesService,
+            sessionKeyStore = sessionKeyStore,
+            messageRepository = messageRepository,
+            deviceRepository = deviceRepository,
+            pendingMessageRepository = pendingMessageRepository,
+            userProfileManager = userProfileManager
+        )
+        val routerC = MeshRouter(
+            context = context,
+            myDeviceId = "NODE_C",
+            routingTable = RoutingTable("NODE_C"),
+            seenMessageCache = SeenMessageCache(),
+            encryptionService = encryptionService,
+            eciesService = eciesService,
+            sessionKeyStore = sessionKeyStore,
+            messageRepository = messageRepository,
+            deviceRepository = deviceRepository,
+            pendingMessageRepository = pendingMessageRepository,
+            userProfileManager = userProfileManager
+        )
+
+        val originSos = MeshPacket(
+            senderId = "NODE_A",
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = """{"uuid":"SIM-3HOP-1","message":"3-hop sim"}""",
+            timestamp = 1000L,
+            type = MeshPacket.PacketType.SOS,
+            messageId = "SIM-3HOP-1",
+            originId = "NODE_A",
+            finalDestId = MeshPacket.BROADCAST_DEST,
+            hopCount = 0,
+            maxHops = 3,
+            priority = 10
+        )
+
+        val resB = routerB.route("ep_a", originSos, mapOf("ep_a" to "NODE_A", "ep_c" to "NODE_C")) as RoutingResult.Processed
+        val relayToC = resB.forwardTargets.first { it.endpointId == "ep_c" }.packet
+        assertEquals(1, relayToC.hopCount)
+        assertTrue(relayToC.routeHistory.contains("NODE_B"))
+
+        val resC = routerC.route("ep_b", relayToC, mapOf("ep_b" to "NODE_B", "ep_d" to "NODE_D")) as RoutingResult.Processed
+        val relayToD = resC.forwardTargets.first { it.endpointId == "ep_d" }.packet
+        assertEquals(2, relayToD.hopCount)
+        assertEquals(listOf("NODE_B", "NODE_C"), relayToD.routeHistory)
+
+        // Loop back to B must drop because NODE_B is already in routeHistory
+        assertEquals(RoutingResult.Drop, routerB.route("ep_c", relayToD, mapOf("ep_a" to "NODE_A")))
+
+        // Exceeding maxHops drops cleanly
+        val expiredPacket = relayToD.copy(messageId = "SIM-3HOP-EXPIRED", hopCount = 3, maxHops = 3)
+        assertEquals(RoutingResult.Drop, routerB.route("ep_c", expiredPacket, mapOf("ep_d" to "NODE_D")))
+    }
 }

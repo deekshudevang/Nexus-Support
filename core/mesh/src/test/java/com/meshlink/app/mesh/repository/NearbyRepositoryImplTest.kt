@@ -14,7 +14,9 @@ import com.meshlink.app.mesh.routing.RoutingTable
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -95,13 +97,22 @@ class NearbyRepositoryImplTest {
             adaptiveScanController = adaptiveScanController,
             batteryMonitor = mockk(relaxed = true),
             userProfileManager = userProfileManager,
-            meshtasticTransport = mockk(relaxed = true),
+            meshtasticTransport = mockk(relaxed = true) {
+                every { incomingPackets } returns MutableSharedFlow()
+            },
             locationSyncManager = mockk(relaxed = true),
-            sosBeaconAdvertiser = mockk(relaxed = true)
+            sosBeaconAdvertiser = mockk(relaxed = true) {
+                every { detectedBeacons } returns MutableSharedFlow()
+            }
         )
 
         connectionCallback = extractConnectionCallback()
         discoveryCallback = extractDiscoveryCallback()
+    }
+
+    @After
+    fun tearDown() {
+        repo.cleanup()
     }
 
     @Test

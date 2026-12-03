@@ -127,4 +127,14 @@ class NetworkModuleTest {
         val pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         NetworkModule.buildCertificatePinner("api.meshlink.example", pin, pin, enforcePinning = true)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `certificate pinner rejects placeholder dummy pins in enforced mode`() {
+        NetworkModule.buildCertificatePinner(
+            host = "api.meshlink.example",
+            primaryPin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            backupPin = "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+            enforcePinning = true
+        )
+    }
 }

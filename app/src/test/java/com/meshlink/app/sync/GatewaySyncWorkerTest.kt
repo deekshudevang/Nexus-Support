@@ -5,6 +5,7 @@ import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.WorkerParameters
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.local.entity.AssignmentEntity
@@ -35,13 +36,28 @@ class GatewaySyncWorkerTest {
     private val sosDao: SosPacketDao = mockk(relaxed = true)
     private val assignmentDao: AssignmentDao = mockk(relaxed = true)
     private val settingsRepository: SettingsRepository = mockk(relaxed = true)
+    private val keyProvider: KeyProvider = mockk(relaxed = true)
     private var mockWebServer: MockWebServer? = null
+
+    private fun createWorker(
+        service: MeshBackendService = mockk(relaxed = true),
+        kp: KeyProvider = keyProvider
+    ) = GatewaySyncWorker(
+        context = context,
+        params = workerParams,
+        sosDao = sosDao,
+        assignmentDao = assignmentDao,
+        backendService = service,
+        settingsRepository = settingsRepository,
+        keyProvider = kp
+    )
 
     @Before
     fun setup() {
         every { workerParams.inputData } returns Data.EMPTY
         every { settingsRepository.getEffectiveBackendBaseUrl() } returns "http://127.0.0.1:8000/"
         every { settingsRepository.getEffectiveGatewayKey() } returns "meshlink_gw_dev_secret"
+        every { keyProvider.deviceId } returns ""
         coEvery { assignmentDao.getUnsyncedAssignments() } returns emptyList()
     }
 
@@ -54,7 +70,7 @@ class GatewaySyncWorkerTest {
     fun `doWork returns success immediately when no packets in database`() = runTest {
         coEvery { sosDao.getAllPacketsBlocking() } returns emptyList()
 
-        val worker = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao, mockk(relaxed = true), settingsRepository)
+        val worker = createWorker()
         val result = worker.doWork()
 
         assertEquals(ListenableWorker.Result.success(), result)
@@ -94,7 +110,7 @@ class GatewaySyncWorkerTest {
 
         coEvery { sosDao.getAllPacketsBlocking() } returns acknowledgedPackets
 
-        val worker = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao, mockk(relaxed = true), settingsRepository)
+        val worker = createWorker()
         val result = worker.doWork()
 
         assertEquals(ListenableWorker.Result.success(), result)
@@ -152,14 +168,7 @@ class GatewaySyncWorkerTest {
         )
         coEvery { assignmentDao.getUnsyncedAssignments() } returns unsynced
 
-        val worker = GatewaySyncWorker(
-            context = context,
-            params = workerParams,
-            sosDao = sosDao,
-            assignmentDao = assignmentDao,
-            backendService = backendService,
-            settingsRepository = settingsRepository
-        )
+        val worker = createWorker(service = backendService)
 
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.success(), result)
@@ -207,14 +216,7 @@ class GatewaySyncWorkerTest {
         )
         coEvery { assignmentDao.getUnsyncedAssignments() } returns unsynced
 
-        val worker = GatewaySyncWorker(
-            context = context,
-            params = workerParams,
-            sosDao = sosDao,
-            assignmentDao = assignmentDao,
-            backendService = backendService,
-            settingsRepository = settingsRepository
-        )
+        val worker = createWorker(service = backendService)
 
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.retry(), result)
@@ -258,14 +260,7 @@ class GatewaySyncWorkerTest {
         )
         coEvery { sosDao.getAllPacketsBlocking() } returns listOf(peerAcked)
 
-        val worker = GatewaySyncWorker(
-            context = context,
-            params = workerParams,
-            sosDao = sosDao,
-            assignmentDao = assignmentDao,
-            backendService = backendService,
-            settingsRepository = settingsRepository
-        )
+        val worker = createWorker(service = backendService)
 
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.success(), result)
@@ -308,14 +303,7 @@ class GatewaySyncWorkerTest {
         )
         coEvery { sosDao.getAllPacketsBlocking() } returns listOf(unsynced)
 
-        val worker = GatewaySyncWorker(
-            context = context,
-            params = workerParams,
-            sosDao = sosDao,
-            assignmentDao = assignmentDao,
-            backendService = backendService,
-            settingsRepository = settingsRepository
-        )
+        val worker = createWorker(service = backendService)
 
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.failure(), result)
@@ -326,17 +314,59 @@ class GatewaySyncWorkerTest {
     @Test
     fun `doWork fails loudly before network call when production URL placeholder is unconfigured or gateway key blank`() = runTest {
         every { settingsRepository.getEffectiveBackendBaseUrl() } returns "https://unconfigured.meshlink.invalid/"
-        val worker = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao, mockk(relaxed = true), settingsRepository)
+        val worker = createWorker()
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.failure(), result)
         coVerify(exactly = 1) { settingsRepository.recordSyncResult(any(), success = false, error = match { it.contains("not configured") }) }
 
         every { settingsRepository.getEffectiveBackendBaseUrl() } returns "https://command.example.org/"
         every { settingsRepository.getEffectiveGatewayKey() } returns ""
-        val worker2 = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao, mockk(relaxed = true), settingsRepository)
+        every { keyProvider.deviceId } returns ""
+        val worker2 = createWorker()
         val result2 = worker2.doWork()
         assertEquals(ListenableWorker.Result.failure(), result2)
         coVerify(exactly = 1) { settingsRepository.recordSyncResult(any(), success = false, error = match { it.contains("Gateway API Key") }) }
+    }
+
+    @Test
+    fun `doWork proceeds with per-device ECDSA identity when static gateway key is blank`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        mockWebServer = server
+
+        val backendService = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(MeshBackendService::class.java)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-ecdsa-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+        )
+
+        every { settingsRepository.getEffectiveBackendBaseUrl() } returns server.url("/").toString()
+        every { settingsRepository.getEffectiveGatewayKey() } returns ""
+        every { keyProvider.deviceId } returns "0123456789abcdef"
+
+        val packet = SosPacketEntity(
+            uuid = "sos-ecdsa-1",
+            senderId = "0123456789abcdef",
+            emergencyType = "MEDICAL",
+            severity = 5,
+            message = "ECDSA auth sync without static key",
+            timestamp = 1700000000L,
+            status = "PENDING",
+            cloudSynced = false
+        )
+        coEvery { sosDao.getAllPacketsBlocking() } returns listOf(packet)
+
+        val worker = createWorker(service = backendService)
+        val result = worker.doWork()
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { sosDao.markCloudSynced("sos-ecdsa-1") }
     }
 
     @Test
@@ -371,7 +401,7 @@ class GatewaySyncWorkerTest {
         )
         coEvery { sosDao.getAllPacketsBlocking() } returns listOf(packet)
 
-        val worker = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao, backendService, settingsRepository)
+        val worker = createWorker(service = backendService)
         val result = worker.doWork()
 
         assertEquals(ListenableWorker.Result.success(), result)
@@ -407,7 +437,7 @@ class GatewaySyncWorkerTest {
                 .setBody("""{"status":"success","synced_count":0,"receipts":[],"downlinks":[{"id":"asgn-dl-1","incident_id":"inc-dl-1","responder_id":"resp-1","status":"DISPATCHED","role":"LEAD","notes":"Rescue Sector 4","severity":9,"priority":1,"offered_at":1795845000}]}""")
         )
 
-        val worker = GatewaySyncWorker(context, workerParams, sosDao, assignmentDao, backendService, settingsRepository)
+        val worker = createWorker(service = backendService)
         val result = worker.doWork()
 
         assertEquals(ListenableWorker.Result.success(), result)

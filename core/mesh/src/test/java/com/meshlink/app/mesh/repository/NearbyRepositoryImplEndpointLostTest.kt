@@ -19,7 +19,9 @@ import com.meshlink.app.mesh.transport.MeshtasticTransport
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -110,12 +112,21 @@ class NearbyRepositoryImplEndpointLostTest {
             adaptiveScanController  = adaptiveScanController,
             batteryMonitor          = mockk(relaxed = true),
             userProfileManager      = userProfileManager,
-            meshtasticTransport     = mockk(relaxed = true),
+            meshtasticTransport     = mockk(relaxed = true) {
+                every { incomingPackets } returns MutableSharedFlow()
+            },
             locationSyncManager     = mockk(relaxed = true),
-            sosBeaconAdvertiser     = mockk(relaxed = true),
+            sosBeaconAdvertiser     = mockk(relaxed = true) {
+                every { detectedBeacons } returns MutableSharedFlow()
+            },
         )
 
         discoveryCallback = extractDiscoveryCallback()
+    }
+
+    @After
+    fun tearDown() {
+        repo.cleanup()
     }
 
     // -------------------------------------------------------------------------

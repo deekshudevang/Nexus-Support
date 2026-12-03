@@ -132,6 +132,8 @@ class MeshRouter(
         get() = (settingsRepository?.useMeshtastic as? kotlinx.coroutines.flow.StateFlow<Boolean>)?.value ?: isMeshtasticCached
     companion object {
         private const val PENDING_TTL_MS = 48 * 60 * 60 * 1_000L  // 48 hours
+        /** Bounded pending outbox capacity to avoid unbounded SQLite growth; lower-priority items evict first. */
+        const val MAX_PENDING_QUEUE_SIZE = 100
         /** Minimum interval between accepted heartbeats from any single peer (anti-flood). */
         private const val HEARTBEAT_MIN_INTERVAL_MS = 5_000L
         /** Maximum number of unverified beacon alert records kept in memory to prevent exhaustion. */
@@ -1027,17 +1029,31 @@ class MeshRouter(
     }
 
     private suspend fun enqueuePending(packet: MeshPacket, targetDeviceId: String, now: Long) {
-        // HACK: Hardcoding TTL to 48 hours for now. Should really be a node-configurable policy based on battery/storage limits.
+        val currentQueue = pendingMessageRepository.getAllPending()
+        if (currentQueue.size >= MAX_PENDING_QUEUE_SIZE) {
+            // Evict lowest-priority (and oldest among ties) packet so P10 SOS is never crowded out.
+            val victim = currentQueue.minWithOrNull(
+                compareBy<PendingMessage> { it.priority }.thenBy { it.enqueuedAt }
+            )
+            if (victim != null && victim.priority <= packet.priority) {
+                pendingMessageRepository.remove(victim.id)
+                Timber.w("MeshRouter: Pending queue at capacity ($MAX_PENDING_QUEUE_SIZE); evicted id=${victim.id} (prio=${victim.priority})")
+            } else {
+                Timber.w("MeshRouter: Dropping low-priority packet ${packet.messageId} (prio=${packet.priority}); queue full of higher-priority traffic")
+                return
+            }
+        }
         pendingMessageRepository.enqueue(
             PendingMessage(
                 id             = UUID.randomUUID().toString(),
                 packetJson     = packet.toJson(),
                 targetDeviceId = targetDeviceId,
                 enqueuedAt     = now,
-                expiresAt      = now + PENDING_TTL_MS
+                expiresAt      = now + PENDING_TTL_MS,
+                priority       = packet.priority
             )
         )
-        Timber.i("MeshRouter: queued pending message for $targetDeviceId (expires in 48h)")
+        Timber.i("MeshRouter: queued pending message for $targetDeviceId prio=${packet.priority} (expires in 48h)")
     }
 }
 
@@ -1073,7 +1089,7 @@ private fun MeshPacket.toJson(): String {
     sb.append(""""content":"${content.replace("\\", "\\\\").replace("\"", "\\\"")}",""")
     sb.append(""""timestamp":$timestamp,"type":"${type.name}",""")
     sb.append(""""originId":"$originId","finalDestId":"$finalDestId",""")
-    sb.append(""""hopCount":$hopCount,"maxHops":$maxHops,""")
+    sb.append(""""hopCount":$hopCount,"maxHops":$maxHops,"priority":$priority,""")
     val hist = routeHistory.joinToString(",") { "\"$it\"" }
     sb.append(""""routeHistory":[$hist],""")
     sb.append(""""senderName":"${senderName.replace("\\", "\\\\").replace("\"", "\\\"")}"}""")
@@ -1086,17 +1102,20 @@ private fun String.toMeshPacketOrNull(): MeshPacket? = try {
     val history   = buildList {
         if (histArray != null) for (i in 0 until histArray.length()) add(histArray.getString(i))
     }
+    val type = MeshPacket.PacketType.valueOf(j.optString("type", "CHAT"))
+    val defaultPriority = if (type == MeshPacket.PacketType.SOS) 10 else 0
     MeshPacket(
         messageId    = j.optString("messageId", java.util.UUID.randomUUID().toString()),
         senderId     = j.getString("senderId"),
         receiverId   = j.getString("receiverId"),
         content      = j.getString("content"),
         timestamp    = j.getLong("timestamp"),
-        type         = MeshPacket.PacketType.valueOf(j.optString("type", "CHAT")),
+        type         = type,
         originId     = j.optString("originId", j.getString("senderId")),
         finalDestId  = j.optString("finalDestId", j.getString("receiverId")),
         hopCount     = j.optInt("hopCount", 0),
         maxHops      = j.optInt("maxHops", 7),
+        priority     = j.optInt("priority", defaultPriority),
         routeHistory = history,
         senderName   = j.optString("senderName", "")
     )
