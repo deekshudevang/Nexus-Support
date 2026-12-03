@@ -11,6 +11,7 @@ class AlertConnectionManager:
     def __init__(self):
         self.active_connections: Set[WebSocket] = set()
         self.connection_orgs: Dict[WebSocket, str] = {}
+        self.connection_users: Dict[WebSocket, Optional[int]] = {}
         self._lock: Optional[asyncio.Lock] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._pubsub_task: Optional[asyncio.Task] = None
@@ -42,17 +43,50 @@ class AlertConnectionManager:
             except Exception:
                 pass
 
-    async def connect(self, websocket: WebSocket, organization_id: str = "org-default"):
+    def count_for_org(self, organization_id: str) -> int:
+        org = (organization_id or "org-default").strip() or "org-default"
+        return sum(1 for ws_org in list(self.connection_orgs.values()) if ws_org == org)
+
+    async def connect(self, websocket: WebSocket, organization_id: str = "org-default", user_id: Optional[int] = None):
         lock = self._ensure_loop_primitives()
         async with lock:
             self.active_connections.add(websocket)
             self.connection_orgs[websocket] = (organization_id or "org-default").strip() or "org-default"
+            self.connection_users[websocket] = user_id
 
     async def disconnect(self, websocket: WebSocket):
         lock = self._ensure_loop_primitives()
         async with lock:
             self.active_connections.discard(websocket)
             self.connection_orgs.pop(websocket, None)
+            self.connection_users.pop(websocket, None)
+
+    async def disconnect_user(self, user_id: int) -> None:
+        lock = self._ensure_loop_primitives()
+        async with lock:
+            targets = [ws for ws, uid in list(self.connection_users.items()) if uid == user_id]
+            for ws in targets:
+                self.active_connections.discard(ws)
+                self.connection_orgs.pop(ws, None)
+                self.connection_users.pop(ws, None)
+                try:
+                    await ws.send_text(json.dumps({"type": "error", "message": "Session revoked"}))
+                except Exception:
+                    pass
+                try:
+                    await ws.close(code=1008)
+                except Exception:
+                    pass
+
+    def schedule_disconnect_user(self, user_id: Optional[int]) -> None:
+        if user_id is None or not any(uid == user_id for uid in list(self.connection_users.values())):
+            return
+        try:
+            running = asyncio.get_running_loop()
+            running.create_task(self.disconnect_user(user_id))
+        except RuntimeError:
+            if self._loop is not None and self._loop.is_running():
+                asyncio.run_coroutine_threadsafe(self.disconnect_user(user_id), self._loop)
 
     async def send_local_payload(self, payload: str) -> None:
         if not self.active_connections:

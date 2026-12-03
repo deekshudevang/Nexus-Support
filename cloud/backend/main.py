@@ -1,13 +1,13 @@
 """MeshLink Gateway Backend — slim FastAPI application entrypoint & middleware assembly."""
 
-import asyncio
 from contextlib import asynccontextmanager
+import ipaddress
 import json
 import logging
 import os
 import time
 import uuid
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,13 +25,17 @@ from app.core.config import (
     RATE_LIMIT_WINDOW_SEC,
     REDIS_URL,
     REVOKED_CREDENTIALS,
+    TRUSTED_PROXY_IPS,
+    build_csp_policy,
     validate_production_configuration,
     validate_push_configuration,
 )
 from app.core.legacy_db import get_db, get_migration_head, init_db
 from app.core.observability import (
+    actor_id_var,
     configure_structured_logging,
     metrics_registry,
+    organization_id_var,
     request_id_var,
     sanitize_request_id,
 )
@@ -48,11 +52,14 @@ logging.basicConfig(
 configure_structured_logging()
 logger = logging.getLogger("meshlink.backend")
 
-init_db()
+if os.getenv("SKIP_IMPORT_INIT_DB", "0").strip() != "1":
+    init_db()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if os.getenv("SKIP_IMPORT_INIT_DB", "0").strip() == "1":
+        init_db()
     validate_push_configuration()
     if verify_redis_startup_or_fail_closed():
         alert_manager.start_pubsub()
@@ -62,26 +69,28 @@ async def lifespan(_app: FastAPI):
         await alert_manager.stop_pubsub()
 
 
-app = FastAPI(
-    title="MeshLink Gateway Backend",
-    version="1.0.0",
-    docs_url="/docs" if ENVIRONMENT != "production" else None,
-    redoc_url=None,
-    lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
-)
+ALLOWED_CORS_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "Accept",
+    "Origin",
+    "X-CSRF-Token",
+    "X-Requested-With",
+    "X-Request-ID",
+    "X-Gateway-Key",
+    "X-Organization-Id",
+    "X-Device-Id",
+    "X-Device-Timestamp",
+    "X-Device-Nonce",
+    "X-Device-Signature",
+    "X-Ack-Assignment-Ids",
+    "X-Assignment-Updates",
+    "Idempotency-Key",
+]
 
 # ── Rate Limiting & Security Headers Middleware ──────────────────────────────
 _ip_request_history: Dict[str, List[float]] = {}
 _auth_request_history: Dict[str, List[float]] = {}
-_ip_lock = asyncio.Lock() if hasattr(asyncio, "Lock") else None
 AUTH_RATE_LIMIT_REQUESTS = int(os.getenv("AUTH_RATE_LIMIT_REQUESTS", "10"))
 AUTH_RATE_LIMIT_WINDOW_SEC = int(os.getenv("AUTH_RATE_LIMIT_WINDOW_SEC", "60"))
 _AUTH_RATE_LIMITED_PATHS = frozenset({
@@ -90,36 +99,56 @@ _AUTH_RATE_LIMITED_PATHS = frozenset({
     "/api/auth/register",
 })
 
-_CSP_CONNECT_SRC = (
-    "'self' https: wss: http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000"
-    if IS_DEV
-    else "'self' https: wss:"
-)
-
-CSP_POLICY = (
-    "default-src 'self'; "
-    "script-src 'self'; "
-    "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com; "
-    f"connect-src {_CSP_CONNECT_SRC}; "
-    "font-src 'self' data:; "
-    "object-src 'none'; "
-    "base-uri 'self'; "
-    "frame-ancestors 'none'"
-)
+CSP_POLICY = build_csp_policy(IS_DEV)
 
 
-@app.middleware("http")
+def _is_trusted_proxy(host: str) -> bool:
+    if not host or not TRUSTED_PROXY_IPS:
+        return False
+    if host in TRUSTED_PROXY_IPS:
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    for entry in TRUSTED_PROXY_IPS:
+        try:
+            if "/" in entry:
+                if ip_obj in ipaddress.ip_network(entry, strict=False):
+                    return True
+            elif ip_obj == ipaddress.ip_address(entry):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _resolve_client_ip(request: Request) -> str:
+    peer_host = request.client.host if request.client and request.client.host else "unknown"
+    if not _is_trusted_proxy(peer_host):
+        return peer_host
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if not xff:
+        return peer_host
+    hops = [h.strip() for h in xff.split(",") if h.strip()]
+    for hop in reversed(hops):
+        if not _is_trusted_proxy(hop):
+            return hop
+    return hops[0]
+
+
 async def rate_limit_middleware(request: Request, call_next):
     req_id = sanitize_request_id(request.headers.get("x-request-id")) or uuid.uuid4().hex[:16]
-    token = request_id_var.set(req_id)
+    req_token = request_id_var.set(req_id)
+    actor_token = actor_id_var.set("-")
+    org_token = organization_id_var.set("-")
     started = time.perf_counter()
     try:
         path = request.url.path
         if path.startswith("/health") or path in ("/healthz", "/readyz", "/metrics"):
             resp = await call_next(request)
         else:
-            client_ip = request.client.host if request.client else "unknown"
+            client_ip = _resolve_client_ip(request)
             if path in _AUTH_RATE_LIMITED_PATHS and request.method.upper() == "POST":
                 auth_key = f"auth:{client_ip}:{path}"
                 auth_allowed, _ = check_sliding_window_rate_limit(
@@ -164,6 +193,8 @@ async def rate_limit_middleware(request: Request, call_next):
             "http_request",
             extra={
                 "request_id": req_id,
+                "actor_id": getattr(request.state, "actor_id", None) or actor_id_var.get("-"),
+                "organization_id": getattr(request.state, "organization_id", None) or organization_id_var.get("-"),
                 "method": request.method,
                 "path": path,
                 "status_code": resp.status_code,
@@ -172,10 +203,11 @@ async def rate_limit_middleware(request: Request, call_next):
         )
         return resp
     finally:
-        request_id_var.reset(token)
+        request_id_var.reset(req_token)
+        actor_id_var.reset(actor_token)
+        organization_id_var.reset(org_token)
 
 
-@app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("Content-Security-Policy", CSP_POLICY)
@@ -207,6 +239,7 @@ from app.api.v1.incidents import router as incidents_v1_router
 from app.api.v1.maps import router as maps_v1_router
 from app.api.v1.handover import router as handover_v1_router
 
+
 def _mount_root_router(target_app: FastAPI, router) -> None:
     for route in router.routes:
         if hasattr(route, "dependency_overrides_provider"):
@@ -214,18 +247,41 @@ def _mount_root_router(target_app: FastAPI, router) -> None:
         target_app.router.routes.append(route)
 
 
-_mount_root_router(app, health_router)
-_mount_root_router(app, legacy_auth_router)
-_mount_root_router(app, gateway_sync_router)
-_mount_root_router(app, ws_stream_router)
-app.include_router(auth_v1_router, prefix="/api/v1")
-app.include_router(devices_v1_router, prefix="/api/v1")
-app.include_router(incidents_v1_router, prefix="/api/v1")
-app.include_router(dispatch_v1_router, prefix="/api/v1")
-app.include_router(events_v1_router, prefix="/api/v1")
-app.include_router(admin_v1_router, prefix="/api/v1")
-app.include_router(maps_v1_router, prefix="/api/v1")
-app.include_router(handover_v1_router, prefix="/api/v1")
+def create_app(environment: Optional[str] = None) -> FastAPI:
+    env = (environment or ENVIRONMENT or "development").strip().lower()
+    target = FastAPI(
+        title="MeshLink Gateway Backend",
+        version="1.0.0",
+        docs_url="/docs" if env != "production" else None,
+        openapi_url="/openapi.json" if env != "production" else None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+    target.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=ALLOWED_CORS_HEADERS,
+    )
+    target.middleware("http")(rate_limit_middleware)
+    target.middleware("http")(security_headers_middleware)
+    _mount_root_router(target, health_router)
+    _mount_root_router(target, legacy_auth_router)
+    _mount_root_router(target, gateway_sync_router)
+    _mount_root_router(target, ws_stream_router)
+    target.include_router(auth_v1_router, prefix="/api/v1")
+    target.include_router(devices_v1_router, prefix="/api/v1")
+    target.include_router(incidents_v1_router, prefix="/api/v1")
+    target.include_router(dispatch_v1_router, prefix="/api/v1")
+    target.include_router(events_v1_router, prefix="/api/v1")
+    target.include_router(admin_v1_router, prefix="/api/v1")
+    target.include_router(maps_v1_router, prefix="/api/v1")
+    target.include_router(handover_v1_router, prefix="/api/v1")
+    return target
+
+
+app = create_app(ENVIRONMENT)
 
 __all__ = [
     "app",

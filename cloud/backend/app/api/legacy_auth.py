@@ -116,6 +116,9 @@ def operator_logout(
             if user:
                 user.token_version += 1
                 db.commit()
+                from app.services.alert_manager import alert_manager
+
+                alert_manager.schedule_disconnect_user(user.id)
         except Exception:
             pass
     clear_auth_cookies(response, request)

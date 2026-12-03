@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import secrets
 import sys
 import time
@@ -15,10 +16,15 @@ from app.core.config import CORS_ORIGINS, ENVIRONMENT, OPERATOR_TOKENS, REVOKED_
 from app.core.legacy_db import get_db
 from app.core.rbac import Permission, resolve_jwt_actor
 from app.core.security import consume_ws_ticket_with_org
+from app.models.user import UserModel
 from app.services.alert_manager import alert_manager
 
 logger = logging.getLogger("meshlink.backend")
 router = APIRouter(tags=["WebSocket Stream"])
+
+MAX_WS_CONNECTIONS_TOTAL = int(os.getenv("MAX_WS_CONNECTIONS_TOTAL", "500"))
+MAX_WS_CONNECTIONS_PER_ORG = int(os.getenv("MAX_WS_CONNECTIONS_PER_ORG", "25"))
+WS_REVOCATION_CHECK_SEC = float(os.getenv("WS_REVOCATION_CHECK_SEC", "5.0"))
 
 
 def _effective_environment() -> str:
@@ -26,6 +32,18 @@ def _effective_environment() -> str:
     if main_mod is not None and hasattr(main_mod, "ENVIRONMENT"):
         return main_mod.ENVIRONMENT
     return ENVIRONMENT
+
+
+def _is_jwt_session_still_valid(user_id: Optional[int], token_version: Optional[int]) -> bool:
+    if user_id is None:
+        return True
+    with get_db() as db:
+        user = db.query(UserModel).filter(UserModel.id == user_id).first()
+        if not user or not user.is_active or user.status != "active":
+            return False
+        if token_version is not None and user.token_version != token_version:
+            return False
+        return True
 
 
 @router.websocket("/ws/alerts")
@@ -50,13 +68,15 @@ async def websocket_alerts(
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 
-    if len(alert_manager.active_connections) >= 50:
-        logger.warning("Rejected WebSocket connection: active connection limit reached")
+    if len(alert_manager.active_connections) >= MAX_WS_CONNECTIONS_TOTAL:
+        logger.warning("Rejected WebSocket connection: global active connection limit reached")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
     authenticated = False
     ws_org_id = "org-default"
+    auth_user_id: Optional[int] = None
+    auth_token_version: Optional[int] = None
     if ticket:
         ticket_org = consume_ws_ticket_with_org(ticket)
         if ticket_org is None:
@@ -84,6 +104,11 @@ async def websocket_alerts(
                 ws_org_id = ticket_org
                 authenticated = True
 
+    if authenticated and alert_manager.count_for_org(ws_org_id) >= MAX_WS_CONNECTIONS_PER_ORG:
+        logger.warning("Rejected WebSocket connection: per-org limit reached for %s", ws_org_id)
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await websocket.accept()
 
     if not authenticated:
@@ -105,8 +130,12 @@ async def websocket_alerts(
                                 actor = resolve_jwt_actor(provided_token, db)
                             if actor.has_permission(Permission.INCIDENT_READ):
                                 ws_org_id = actor.organization_id
+                                auth_user_id = actor.user_id
+                                auth_token_version = actor.token_version
                                 authenticated = True
-                        elif any(secrets.compare_digest(provided_token, op) for op in OPERATOR_TOKENS):
+                        elif _effective_environment() == "development" and core_config.IS_DEV and any(
+                            secrets.compare_digest(provided_token, op) for op in OPERATOR_TOKENS
+                        ):
                             ws_org_id = getattr(core_config, "OPERATOR_TOKEN_ORG", "org-default") or "org-default"
                             authenticated = True
         except (asyncio.TimeoutError, json.JSONDecodeError, Exception):
@@ -121,7 +150,16 @@ async def websocket_alerts(
                 pass
             return
 
-    await alert_manager.connect(websocket, organization_id=ws_org_id)
+        if alert_manager.count_for_org(ws_org_id) >= MAX_WS_CONNECTIONS_PER_ORG:
+            logger.warning("Rejected WebSocket connection after auth: per-org limit reached for %s", ws_org_id)
+            try:
+                await websocket.send_text(json.dumps({"type": "error", "message": "Organization connection limit reached"}))
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            except Exception:
+                pass
+            return
+
+    await alert_manager.connect(websocket, organization_id=ws_org_id, user_id=auth_user_id)
     try:
         await websocket.send_text(
             json.dumps({"type": "authenticated", "message": "Connected to authenticated live SOS alert stream"})
@@ -161,7 +199,22 @@ async def websocket_alerts(
                 )
 
         while True:
-            data = await websocket.receive_text()
+            if auth_user_id is not None:
+                try:
+                    data = await asyncio.wait_for(websocket.receive_text(), timeout=WS_REVOCATION_CHECK_SEC)
+                except asyncio.TimeoutError:
+                    if not _is_jwt_session_still_valid(auth_user_id, auth_token_version):
+                        await websocket.send_text(json.dumps({"type": "error", "message": "Session revoked"}))
+                        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                        break
+                    continue
+                if not _is_jwt_session_still_valid(auth_user_id, auth_token_version):
+                    await websocket.send_text(json.dumps({"type": "error", "message": "Session revoked"}))
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    break
+            else:
+                data = await websocket.receive_text()
+
             try:
                 parsed = json.loads(data)
                 if parsed.get("type") == "ping":

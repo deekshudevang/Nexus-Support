@@ -78,6 +78,29 @@ AUTH_LOCKOUT_MAX_SEC = int(os.getenv("AUTH_LOCKOUT_MAX_SEC", "900"))
 
 RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10000" if ENVIRONMENT != "production" else "120"))
 RATE_LIMIT_WINDOW_SEC = int(os.getenv("RATE_LIMIT_WINDOW_SEC", "60"))
+_raw_trusted_proxies = os.getenv("TRUSTED_PROXY_IPS", "")
+TRUSTED_PROXY_IPS: Set[str] = {p.strip() for p in _raw_trusted_proxies.split(",") if p.strip()}
+METRICS_BEARER_TOKEN = os.getenv("METRICS_BEARER_TOKEN", "").strip()
+
+
+def build_csp_policy(is_dev: bool = False) -> str:
+    """Single source of truth for Content-Security-Policy aligned with Nginx and Caddy."""
+    connect_src = (
+        "'self' https: wss: http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000"
+        if is_dev
+        else "'self' https: wss:"
+    )
+    return (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com; "
+        f"connect-src {connect_src}; "
+        "font-src 'self' data:; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'"
+    )
 
 # ── Offline Map Extract & Per-Cell Generator Configuration ────────────────────
 MAPS_DATA_DIR = os.getenv("MAPS_DATA_DIR", "/app/maps_data")

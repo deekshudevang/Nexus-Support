@@ -10,6 +10,8 @@ import time
 from typing import Dict, Tuple
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+actor_id_var: ContextVar[str] = ContextVar("actor_id", default="-")
+organization_id_var: ContextVar[str] = ContextVar("organization_id", default="-")
 
 _DYNAMIC_SEGMENT_RE = re.compile(
     r"^(cell_-?\d+_-?\d+_r\d+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|[0-9]+|[A-Za-z0-9_-]{20,})$"
@@ -46,6 +48,8 @@ class JsonLogFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "request_id": getattr(record, "request_id", None) or request_id_var.get("-"),
+            "actor_id": getattr(record, "actor_id", None) or actor_id_var.get("-"),
+            "organization_id": getattr(record, "organization_id", None) or organization_id_var.get("-"),
             "message": record.getMessage(),
         }
         for extra_key in ("method", "path", "status_code", "duration_ms"):

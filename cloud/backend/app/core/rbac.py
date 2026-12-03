@@ -19,6 +19,7 @@ from app.core.config import (
     REVOKED_CREDENTIALS,
 )
 from app.core.database import get_db_session
+from app.core.observability import actor_id_var, organization_id_var
 from app.models.device import DeviceModel
 from app.models.user import UserModel
 
@@ -245,9 +246,19 @@ class AuthenticatedActor:
     user_id: Optional[int] = None
     device_id: Optional[str] = None
     responder_id: Optional[str] = None
+    token_version: Optional[int] = None
 
     def has_permission(self, permission: Permission) -> bool:
         return permission in self.permissions
+
+
+def _bind_actor_context(actor: AuthenticatedActor, request: Optional[Request] = None) -> AuthenticatedActor:
+    actor_id_var.set(actor.actor_id)
+    organization_id_var.set(actor.organization_id)
+    if request is not None:
+        request.state.actor_id = actor.actor_id
+        request.state.organization_id = actor.organization_id
+    return actor
 
 
 def create_access_token(
@@ -321,13 +332,16 @@ def resolve_jwt_actor(token: str, db: Session) -> AuthenticatedActor:
     role_val = (user.role or "").lower().strip()
     perms = ROLE_PERMISSIONS.get(role_val, set())
     org_id = payload.get("org_id") or getattr(user, "organization_id", "org-default") or "org-default"
-    return AuthenticatedActor(
-        actor_id=f"user:{user.id}",
-        username=user.username,
-        role=role_val,
-        permissions=perms,
-        organization_id=org_id,
-        user_id=user.id,
+    return _bind_actor_context(
+        AuthenticatedActor(
+            actor_id=f"user:{user.id}",
+            username=user.username,
+            role=role_val,
+            permissions=perms,
+            organization_id=org_id,
+            user_id=user.id,
+            token_version=user.token_version,
+        )
     )
 
 
@@ -369,19 +383,22 @@ async def get_current_actor(
 
         # Case A: Signed JWT
         if token.count(".") == 2:
-            return resolve_jwt_actor(token, db)
+            return _bind_actor_context(resolve_jwt_actor(token, db), request)
 
         # Case B: Legacy Operator Token (pinned to OPERATOR_TOKEN_ORG; ignores X-Organization-Id)
         for valid_token in OPERATOR_TOKENS:
             if secrets.compare_digest(token, valid_token):
                 role_val = Role.COMMANDER.value
                 org_id = getattr(core_config, "OPERATOR_TOKEN_ORG", "org-default") or "org-default"
-                return AuthenticatedActor(
-                    actor_id=f"operator:{token[:8]}",
-                    username="operator",
-                    role=role_val,
-                    permissions=ROLE_PERMISSIONS[role_val],
-                    organization_id=org_id,
+                return _bind_actor_context(
+                    AuthenticatedActor(
+                        actor_id=f"operator:{token[:8]}",
+                        username="operator",
+                        role=role_val,
+                        permissions=ROLE_PERMISSIONS[role_val],
+                        organization_id=org_id,
+                    ),
+                    request,
                 )
 
     # ── Channel 2: ECDSA Device Signature Authentication ────────────────────────
@@ -401,13 +418,16 @@ async def get_current_actor(
         )
         perms = ROLE_PERMISSIONS[Role.DEVICE.value]
         org_id = getattr(device, "organization_id", "org-default") or "org-default"
-        return AuthenticatedActor(
-            actor_id=f"device:{device.device_id}",
-            username=f"node_{device.device_id[:8]}",
-            role=Role.DEVICE.value,
-            permissions=perms,
-            organization_id=org_id,
-            device_id=device.device_id,
+        return _bind_actor_context(
+            AuthenticatedActor(
+                actor_id=f"device:{device.device_id}",
+                username=f"node_{device.device_id[:8]}",
+                role=Role.DEVICE.value,
+                permissions=perms,
+                organization_id=org_id,
+                device_id=device.device_id,
+            ),
+            request,
         )
 
     # ── Channel 4: Legacy Gateway API Key (Strictly disabled outside development) ──
@@ -438,13 +458,16 @@ async def get_current_actor(
                         org_id = x_organization_id.strip()
                 elif x_organization_id:
                     org_id = x_organization_id.strip()
-                return AuthenticatedActor(
-                    actor_id="gateway:legacy",
-                    username="mesh_gateway",
-                    role=Role.DEVICE.value,
-                    permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
-                    organization_id=org_id,
-                    device_id=x_device_id,
+                return _bind_actor_context(
+                    AuthenticatedActor(
+                        actor_id="gateway:legacy",
+                        username="mesh_gateway",
+                        role=Role.DEVICE.value,
+                        permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
+                        organization_id=org_id,
+                        device_id=x_device_id,
+                    ),
+                    request,
                 )
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication credentials required")
@@ -487,13 +510,16 @@ async def verify_gateway_actor(
             claimed_organization_id=x_organization_id,
         )
         org_id = getattr(device, "organization_id", "org-default") or "org-default"
-        return AuthenticatedActor(
-            actor_id=f"device:{device.device_id}",
-            username=f"node_{device.device_id[:8]}",
-            role=Role.DEVICE.value,
-            permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
-            organization_id=org_id,
-            device_id=device.device_id,
+        return _bind_actor_context(
+            AuthenticatedActor(
+                actor_id=f"device:{device.device_id}",
+                username=f"node_{device.device_id[:8]}",
+                role=Role.DEVICE.value,
+                permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
+                organization_id=org_id,
+                device_id=device.device_id,
+            ),
+            request,
         )
 
     cred: Optional[str] = None
@@ -531,13 +557,16 @@ async def verify_gateway_actor(
                     org_id = x_organization_id.strip()
             elif x_organization_id:
                 org_id = x_organization_id.strip()
-            return AuthenticatedActor(
-                actor_id="gateway:legacy",
-                username="mesh_gateway",
-                role=Role.DEVICE.value,
-                permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
-                organization_id=org_id,
-                device_id=x_device_id,
+            return _bind_actor_context(
+                AuthenticatedActor(
+                    actor_id="gateway:legacy",
+                    username="mesh_gateway",
+                    role=Role.DEVICE.value,
+                    permissions=ROLE_PERMISSIONS[Role.DEVICE.value],
+                    organization_id=org_id,
+                    device_id=x_device_id,
+                ),
+                request,
             )
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid gateway credentials")

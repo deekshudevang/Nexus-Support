@@ -2,11 +2,15 @@
 
 import json
 import logging
+import os
+import secrets
 import time
+from typing import Optional
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Header, HTTPException, Response, status
 from sqlalchemy import text
 
+from app.core import config as core_config
 from app.core.config import ENVIRONMENT, REDIS_URL
 from app.core.legacy_db import get_migration_head
 from app.core.observability import metrics_registry
@@ -113,8 +117,27 @@ def health_ready():
 
 
 @router.get("/metrics")
-def prometheus_metrics():
+def prometheus_metrics(authorization: Optional[str] = Header(None)):
     """Prometheus exposition metrics without PII, coordinates, or secrets."""
+    configured_token = (os.getenv("METRICS_BEARER_TOKEN") or core_config.METRICS_BEARER_TOKEN or "").strip()
+    token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+
+    if configured_token:
+        if not token or not secrets.compare_digest(token, configured_token):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Metrics authentication required")
+    elif core_config.ENVIRONMENT == "production":
+        from app.core.database import SessionLocal
+        from app.core.rbac import Permission, resolve_jwt_actor
+
+        if not token or token.count(".") != 2:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Metrics authentication required in production")
+        with SessionLocal() as auth_db:
+            actor = resolve_jwt_actor(token, auth_db)
+            if not actor.has_permission(Permission.AUDIT_READ):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions for metrics")
+
     from app.core.database import SessionLocal
     from app.models.map_region import MapRegionModel
     from app.models.outbox_event import OutboxEventModel

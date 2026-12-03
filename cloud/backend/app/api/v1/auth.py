@@ -154,12 +154,15 @@ def logout(
     actor: AuthenticatedActor = Depends(get_current_actor),
     db: Session = Depends(get_db_session),
 ):
-    """Invalidate session by bumping user token version and clearing auth cookies."""
+    """Invalidate session by bumping user token version, closing active WebSockets, and clearing auth cookies."""
     if actor.user_id and actor.user_id > 0:
         user = db.query(UserModel).filter(UserModel.id == actor.user_id).first()
         if user:
             user.token_version += 1
             db.commit()
+            from app.services.alert_manager import alert_manager
+
+            alert_manager.schedule_disconnect_user(user.id)
     clear_auth_cookies(response, request)
     return {"status": "SUCCESS", "message": "Logged out and tokens invalidated"}
 
