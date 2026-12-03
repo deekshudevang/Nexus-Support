@@ -18,6 +18,7 @@ from app.models.incident_event import IncidentEventModel  # noqa: F401
 from app.models.location_event import LocationEventModel  # noqa: F401
 from app.models.node import NodeStatusModel  # noqa: F401
 from app.models.outbox_event import OutboxEventModel  # noqa: F401
+from app.models.organization import OrganizationModel  # noqa: F401
 from app.models.push_delivery import (  # noqa: F401
     PushDeadLetterModel,
     PushDeliveryRecordModel,

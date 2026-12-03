@@ -21,8 +21,10 @@ from app.models.push_delivery import (
     PushDeadLetterModel,
 )
 from app.models.shift_handover import ShiftHandoverModel
+from app.models.organization import OrganizationModel
 
 __all__ = [
+    "OrganizationModel",
     "SosPacketModel",
     "NodeStatusModel",
     "UserModel",
