@@ -142,8 +142,16 @@ class EmergencyRagServiceImpl @Inject constructor(
 
         when (inferenceResult) {
             is AiResult.Success -> {
-                val validatedOutput = com.meshlink.app.ai.security.AiSafetyGuard.validateOutput(inferenceResult.data)
-                val formattedAnswer = validatedOutput + RagConstants.MEDICAL_SAFETY_DISCLAIMER
+                val rawOutput = inferenceResult.data
+                val formattedAnswer = if (rawOutput.isBlank() || com.meshlink.app.ai.security.AiSafetyGuard.hasRepetitionLoop(rawOutput)) {
+                    buildFallbackResponse(
+                        guide = topGuides.first().guide,
+                        prefix = RagConstants.DEGRADED_OUTPUT_FALLBACK_PREFIX
+                    )
+                } else {
+                    com.meshlink.app.ai.security.AiSafetyGuard.validateOutput(rawOutput) +
+                        RagConstants.MEDICAL_SAFETY_DISCLAIMER
+                }
                 AiResult.Success(
                     RagResponse(
                         answer = formattedAnswer,
@@ -243,8 +251,11 @@ class EmergencyRagServiceImpl @Inject constructor(
         }.sortedByDescending { it.score }
     }
 
-    private fun buildFallbackResponse(guide: EmergencyGuide): String = buildString {
-        append(RagConstants.GUIDE_EXCERPT_PREFIX).append("\n\n")
+    private fun buildFallbackResponse(
+        guide: EmergencyGuide,
+        prefix: String = RagConstants.GUIDE_EXCERPT_PREFIX
+    ): String = buildString {
+        append(prefix).append("\n\n")
         append("Protocol: ").append(guide.title).append("\n\n")
         if (guide.warnings.isNotEmpty()) {
             append("WARNINGS:\n")

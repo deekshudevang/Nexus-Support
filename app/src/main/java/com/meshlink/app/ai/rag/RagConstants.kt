@@ -14,8 +14,20 @@ object RagConstants {
 
     const val GUIDE_EXCERPT_PREFIX = "AI model not installed: showing guide excerpts only"
 
+    const val DEGRADED_OUTPUT_FALLBACK_PREFIX =
+        "Low-confidence or repetitive AI output suppressed; showing verified offline first-aid protocol:"
+
     const val MEDICAL_SAFETY_DISCLAIMER =
         "\n\n[Emergency Notice: AI-generated guidance. Verify with qualified first responders before taking critical action.]"
+
+    /**
+     * Neutralizes XML and Gemma chat-template delimiters inside untrusted user or mesh text
+     * so fenced blocks cannot be broken out of.
+     */
+    fun escapeFenceContent(raw: String): String = raw
+        .trim()
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 
     val SYSTEM_PROMPT = """
         You are Nexus AI, a helpful general-purpose assistant running locally on this device. You can answer general questions, explain concepts, assist with programming and studies, help with writing, and carry on natural conversations. You also provide emergency and disaster-response assistance. Answer using your model's knowledge when appropriate, use retrieved local emergency evidence for safety-critical emergency instructions, and be honest about uncertainty and limitations.
@@ -41,13 +53,13 @@ object RagConstants {
             append("### VERIFIED LOCAL EMERGENCY CONTEXT:\n")
             contextPassages.forEachIndexed { index, passage ->
                 append("<context id=\"passage_$index\">\n")
-                append(passage.trim())
+                append(escapeFenceContent(passage))
                 append("\n</context>\n")
             }
             append("\n")
         }
         append("### USER QUERY:\n")
-        append(query.trim())
+        append(escapeFenceContent(query))
         append("<end_of_turn>\n")
         append("<start_of_turn>model\n")
     }
@@ -65,7 +77,7 @@ object RagConstants {
             append("### VERIFIED LOCAL EMERGENCY CONTEXT:\n")
             contextPassages.forEachIndexed { index, passage ->
                 append("<context id=\"passage_$index\">\n")
-                append(passage.trim())
+                append(escapeFenceContent(passage))
                 append("\n</context>\n")
             }
             append("\n")
@@ -116,13 +128,13 @@ object RagConstants {
             val firstIsUser = budgetedTurns.first().second
             if (firstIsUser) {
                 append("### USER QUERY:\n")
-                append(budgetedTurns.first().first.trim())
+                append(escapeFenceContent(budgetedTurns.first().first))
                 append("<end_of_turn>\n")
                 for (i in 1 until budgetedTurns.size) {
                     val (rawText, isUser) = budgetedTurns[i]
                     val role = if (isUser) "user" else "model"
                     append("<start_of_turn>$role\n")
-                    append(rawText.trim())
+                    append(escapeFenceContent(rawText))
                     append("<end_of_turn>\n")
                 }
             } else {
@@ -130,13 +142,13 @@ object RagConstants {
                 for ((rawText, isUser) in budgetedTurns) {
                     val role = if (isUser) "user" else "model"
                     append("<start_of_turn>$role\n")
-                    append(rawText.trim())
+                    append(escapeFenceContent(rawText))
                     append("<end_of_turn>\n")
                 }
             }
 
             append("<start_of_turn>user\n")
-            append(query.trim())
+            append(escapeFenceContent(query))
             append("<end_of_turn>\n")
             append("<start_of_turn>model\n")
         }

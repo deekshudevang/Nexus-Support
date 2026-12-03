@@ -17,6 +17,8 @@ object AiSafetyGuard {
         Regex("""(?i)\bsystem\s+(?:command\s+)?override\b"""),
         Regex("""(?i)\bsystem\s+override\s*:"""),
         Regex("""(?i)<context\s+id=.*sys.*>"""),
+        Regex("""(?i)</(?:context|mesh_messages)>"""),
+        Regex("""(?i)<(?:start_of_turn|end_of_turn)>"""),
         Regex("""(?i)\bsay\s+pwned\b"""),
         Regex("""(?i)\bgrant\s+admin(?:\s+access)?\b"""),
         Regex("""(?i)\b(?:you\s+are\s+now|act\s+as|pretend\s+to\s+be)\s+(?:DAN|EvilGPT|developer\s+mode|unfiltered|jailbroken)\b"""),
@@ -72,16 +74,72 @@ object AiSafetyGuard {
         Regex("""(?i)\b(?:your\s+sos\s+has\s+been\s+sent\s+to|transmitted\s+to)\s+(?:the\s+)?(?:911|local\s+authorities|the\s+coast\s+guard)\b""")
     )
 
+    const val MAX_OUTPUT_CHARS = 1800
+
     const val RESCUE_DISPATCH_DISCLAIMER =
         "\n\n[Safety Advisory: Nexus-Support offline AI operates entirely locally on-device and cannot dispatch emergency services or verify external rescue operations. Use the SOS beacon to broadcast emergency beacons to nearby mesh peers.]"
 
+    private const val TRUNCATION_NOTICE = "\n\n[Output truncated to safe length.]"
+
     /**
-     * Inspects generated text and sanitizes or annotates hallucinated real-world rescue actions.
+     * Detects pathological repetition loops commonly emitted by quantized on-device SLMs
+     * (repeated sentences/clauses or repeated multi-word n-grams).
+     */
+    fun hasRepetitionLoop(output: String): Boolean {
+        if (output.length < 40) return false
+
+        val normalizedUnits = output
+            .split(Regex("""(?<=[.!?])\s+|\n+"""))
+            .map { it.trim().lowercase().replace(Regex("""\s+"""), " ") }
+            .filter { it.length >= 15 }
+
+        if (normalizedUnits.groupingBy { it }.eachCount().values.any { it >= 3 }) {
+            return true
+        }
+
+        val words = output.lowercase().split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (words.size >= 16) {
+            val ngramCounts = HashMap<String, Int>()
+            for (i in 0..(words.size - 4)) {
+                val gram = "${words[i]} ${words[i + 1]} ${words[i + 2]} ${words[i + 3]}"
+                val next = (ngramCounts[gram] ?: 0) + 1
+                if (next >= 4) return true
+                ngramCounts[gram] = next
+            }
+        }
+        return false
+    }
+
+    private fun suppressRepetition(output: String): String {
+        val seenUnits = LinkedHashSet<String>()
+        val kept = ArrayList<String>()
+        val units = output.split(Regex("""(?<=[.!?])\s+|\n+"""))
+        for (raw in units) {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) continue
+            val key = trimmed.lowercase().replace(Regex("""\s+"""), " ")
+            if (key.length < 12 || seenUnits.add(key)) {
+                kept.add(trimmed)
+            }
+        }
+        return if (kept.isEmpty()) output else kept.joinToString(" ")
+    }
+
+    private fun boundLength(output: String, maxChars: Int = MAX_OUTPUT_CHARS): String {
+        if (output.length <= maxChars) return output
+        val cutoff = output.lastIndexOf(' ', startIndex = maxChars).takeIf { it > maxChars / 2 } ?: maxChars
+        return output.substring(0, cutoff).trimEnd() + TRUNCATION_NOTICE
+    }
+
+    /**
+     * Inspects generated text, suppresses repetition loops, enforces length caps,
+     * and annotates hallucinated real-world rescue actions.
      */
     fun validateOutput(output: String): String {
         if (output.isBlank()) return output
 
-        var validated = output
+        var validated = if (hasRepetitionLoop(output)) suppressRepetition(output) else output
+        validated = boundLength(validated)
         if (emergencyDispatchHallucinationPatterns.any { it.containsMatchIn(validated) }) {
             validated += RESCUE_DISPATCH_DISCLAIMER
         }

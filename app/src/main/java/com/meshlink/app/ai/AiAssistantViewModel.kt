@@ -268,7 +268,7 @@ class AiAssistantViewModel @Inject constructor(
                             contextPassages = contextPassages
                         )
 
-                        executeStreamingGeneration(prompt, citations)
+                        executeStreamingGeneration(prompt, citations, contextPassages.firstOrNull())
                     }
 
                     AiRoute.GENERAL_CONVERSATION -> {
@@ -307,7 +307,8 @@ class AiAssistantViewModel @Inject constructor(
 
     private suspend fun executeStreamingGeneration(
         prompt: String,
-        citations: List<EmergencySourceCitation>
+        citations: List<EmergencySourceCitation>,
+        groundedFallback: String? = null
     ) {
         val placeholder = ChatMessage(
             text = "",
@@ -363,7 +364,11 @@ class AiAssistantViewModel @Inject constructor(
         when (inferenceResult) {
             is AiResult.Success -> {
                 val rawText = inferenceResult.data.ifBlank { accumulated.toString() }
-                val finalText = AiSafetyGuard.validateOutput(rawText)
+                val finalText = if (groundedFallback != null && AiSafetyGuard.hasRepetitionLoop(rawText)) {
+                    "${RagConstants.DEGRADED_OUTPUT_FALLBACK_PREFIX}\n\n$groundedFallback"
+                } else {
+                    AiSafetyGuard.validateOutput(rawText)
+                }
                 val currentList = _messages.value
                 if (currentList.isNotEmpty() && !currentList.last().isUser) {
                     _messages.value = currentList.dropLast(1) + currentList.last().copy(

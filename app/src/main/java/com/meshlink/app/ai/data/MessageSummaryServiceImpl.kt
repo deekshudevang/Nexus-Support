@@ -5,6 +5,8 @@ import com.meshlink.app.ai.domain.MessageSummaryService
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
 import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
+import com.meshlink.app.ai.rag.RagConstants
+import com.meshlink.app.ai.security.AiSafetyGuard
 import com.meshlink.app.domain.model.Message
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,12 +71,16 @@ Keep the summary concise, objective, and actionable.
         val prompt = buildString {
             append(SUMMARY_SYSTEM_PROMPT.trim())
             append("\n\n<mesh_messages>\n")
-            append(messageTranscript)
+            append(RagConstants.escapeFenceContent(messageTranscript))
             append("\n</mesh_messages>\n\nStructured Summary:")
         }
 
-        return coordinator.executeInference {
+        val result = coordinator.executeInference {
             engine.generate(prompt)
+        }
+        return when (result) {
+            is AiResult.Success -> AiResult.Success(AiSafetyGuard.validateOutput(result.data))
+            is AiResult.Failure -> result
         }
     }
 }
