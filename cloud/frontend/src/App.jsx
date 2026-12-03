@@ -207,30 +207,11 @@ export default function App() {
   if (!token) {
     return <LoginTerminal onAuthenticate={handleLogin} authError={authError} isAuthenticating={isAuthenticating} />;
   }
-};
 
-const handleToggleMuteTimer = () => {
-  if (muteUntilMs > Date.now()) {
-    setMuteUntilMs(0);
-  } else {
-    setMuteUntilMs(Date.now() + MUTE_DURATION_MS);
-  }
-};
+  const activeCount = incidents.filter((i) => !['RESOLVED', 'CLOSED', 'CANCELLED'].includes((i.status || '').toUpperCase())).length;
+  const activeNodeCount = adminHealth?.devices ? adminHealth.devices.filter((d) => d.status?.toUpperCase() === 'ACTIVE').length : nodes.length;
+  const totalNodeCount = adminHealth?.devices ? adminHealth.devices.length : nodes.length;
 
-const openDispatchModal = (inc, mode = 'assign') => {
-  setSelectedIncident(inc);
-  setDispatchModalMode(mode);
-  setDispatchModalOpen(true);
-  if (inc?.uuid && unreadIds.has(inc.uuid)) {
-    setUnreadIds((prev) => {
-      const next = new Set(prev);
-      next.delete(inc.uuid);
-      return next;
-    });
-  }
-};
-
-if (!token) {
   return (
     <div className="h-screen w-screen flex flex-col bg-[var(--bg-void)] text-[var(--text-main)] overflow-hidden font-sans">
       <div role="status" aria-live="assertive" aria-atomic="true" data-testid="aria-live-alerts" className="sr-only">
