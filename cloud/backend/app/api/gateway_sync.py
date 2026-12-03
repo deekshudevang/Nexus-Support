@@ -8,7 +8,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.legacy_auth import verify_operator_read
+from app.api.legacy_auth import get_operator_read_org, verify_operator_read
 from app.core.legacy_db import get_db
 from app.core.rbac import AuthenticatedActor, verify_gateway_actor
 from app.models.assignment import AssignmentModel
@@ -53,9 +53,18 @@ class NodeStatus(BaseModel):
     role: str = Field(..., min_length=1, max_length=64)
     batteryLevel: int = Field(..., ge=0, le=100)
     needsHelp: bool
-    latitude: float = Field(..., ge=-90.0, le=90.0)
-    longitude: float = Field(..., ge=-180.0, le=180.0)
+    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
     timestamp: int
+
+
+def _sanitize_zero_fab_coords(lat: Optional[float], lon: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """Zero-Fabrication invariant: reject missing pair or (0.0, 0.0) Null Island placeholders."""
+    if lat is None or lon is None:
+        return None, None
+    if lat == 0.0 and lon == 0.0:
+        return None, None
+    return lat, lon
 
 
 class LocationEventIn(BaseModel):
@@ -152,6 +161,7 @@ async def sync_sos(
                         gatewayDeviceId=gw_id,
                         relayDeviceId=relay_id,
                         meshAckAt=mesh_ack_ts,
+                        organization_id=caller_org,
                     )
                     db.add(sos_entry)
                 else:
@@ -230,6 +240,7 @@ async def sync_sos(
                             aggregate_id=p.uuid,
                             aggregate_version=1,
                             event_type="sos.received",
+                            organization_id=caller_org,
                             payload={
                                 "uuid": p.uuid,
                                 "senderId": p.senderId,
@@ -240,6 +251,7 @@ async def sync_sos(
                                 "gatewayDeviceId": gw_id,
                                 "relayDeviceId": relay_id,
                                 "hopCount": p.hopCount or 0,
+                                "organization_id": caller_org,
                                 "actor_id": gw_id or p.senderId,
                             },
                             created_at=now_sec,
@@ -274,6 +286,7 @@ async def sync_sos(
                 dumped["gatewayDeviceId"] = gw_id
                 dumped["relayDeviceId"] = relay_id
                 dumped["meshAckAt"] = mesh_ack_ts
+                dumped["organization_id"] = caller_org
                 enriched_packets.append(dumped)
 
                 count += 1
@@ -450,14 +463,18 @@ def ack_downlink_assignment(
 
 
 @router.post("/api/sync/nodes")
-def sync_nodes(nodes: List[NodeStatus], _: AuthenticatedActor = Depends(verify_gateway_actor)):
+def sync_nodes(nodes: List[NodeStatus], actor: AuthenticatedActor = Depends(verify_gateway_actor)):
     if len(nodes) > 1000:
         raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 1000 nodes")
+    caller_org = actor.organization_id
     with get_db() as db:
         count = 0
         try:
             for n in nodes:
+                lat, lon = _sanitize_zero_fab_coords(n.latitude, n.longitude)
                 node_entry = db.query(NodeStatusModel).filter(NodeStatusModel.deviceId == n.deviceId).first()
+                if node_entry and node_entry.organization_id != caller_org:
+                    raise HTTPException(status_code=403, detail="Cross-tenant node update rejected")
                 if not node_entry:
                     db.add(
                         NodeStatusModel(
@@ -466,9 +483,10 @@ def sync_nodes(nodes: List[NodeStatus], _: AuthenticatedActor = Depends(verify_g
                             role=n.role,
                             batteryLevel=n.batteryLevel,
                             needsHelp=n.needsHelp,
-                            latitude=n.latitude,
-                            longitude=n.longitude,
+                            latitude=lat,
+                            longitude=lon,
                             timestamp=n.timestamp,
+                            organization_id=caller_org,
                         )
                     )
                 else:
@@ -476,11 +494,14 @@ def sync_nodes(nodes: List[NodeStatus], _: AuthenticatedActor = Depends(verify_g
                     node_entry.role = n.role
                     node_entry.batteryLevel = n.batteryLevel
                     node_entry.needsHelp = n.needsHelp
-                    node_entry.latitude = n.latitude
-                    node_entry.longitude = n.longitude
+                    node_entry.latitude = lat
+                    node_entry.longitude = lon
                     node_entry.timestamp = n.timestamp
                 count += 1
             db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
         except Exception as e:
             db.rollback()
             logger.error("Failed to sync nodes: %s", str(e))
@@ -578,10 +599,11 @@ def fetch_location_events(
 def get_sos(
     limit: int = Query(100, ge=1, le=1000),
     severity_min: Optional[int] = Query(None, ge=1, le=10),
-    _: str = Depends(verify_operator_read),
+    op_info: tuple[str, str] = Depends(get_operator_read_org),
 ):
+    _, caller_org = op_info
     with get_db() as db:
-        query = db.query(SosPacketModel)
+        query = db.query(SosPacketModel).filter(SosPacketModel.organization_id == caller_org)
         if severity_min is not None:
             query = query.filter(SosPacketModel.severity >= severity_min)
         rows = query.order_by(SosPacketModel.timestamp.desc()).limit(limit).all()
@@ -609,9 +631,19 @@ def get_sos(
 
 
 @router.get("/api/nodes")
-def get_nodes(limit: int = Query(200, ge=1, le=1000), _: str = Depends(verify_operator_read)):
+def get_nodes(
+    limit: int = Query(200, ge=1, le=1000),
+    op_info: tuple[str, str] = Depends(get_operator_read_org),
+):
+    _, caller_org = op_info
     with get_db() as db:
-        rows = db.query(NodeStatusModel).order_by(NodeStatusModel.timestamp.desc()).limit(limit).all()
+        rows = (
+            db.query(NodeStatusModel)
+            .filter(NodeStatusModel.organization_id == caller_org)
+            .order_by(NodeStatusModel.timestamp.desc())
+            .limit(limit)
+            .all()
+        )
         return [
             {
                 "deviceId": r.deviceId,
@@ -627,8 +659,21 @@ def get_nodes(limit: int = Query(200, ge=1, le=1000), _: str = Depends(verify_op
         ]
 
 
+def _assert_sos_tenant_access(sos_id: str, actor_org: str) -> None:
+    with get_db() as db:
+        sos_row = db.query(SosPacketModel).filter(SosPacketModel.uuid == sos_id).first()
+        if sos_row is not None and sos_row.organization_id != actor_org:
+            raise HTTPException(status_code=404, detail="SOS delivery record not found")
+
+
 @router.post("/api/v1/sos/{sos_id}/ack")
-def acknowledge_sos_delivery(sos_id: str, req: SosAckRequest, _: str = Depends(verify_operator_read)):
+def acknowledge_sos_delivery(
+    sos_id: str,
+    req: SosAckRequest,
+    op_info: tuple[str, str] = Depends(get_operator_read_org),
+):
+    _, caller_org = op_info
+    _assert_sos_tenant_access(sos_id, caller_org)
     try:
         record = push_fallback_service.process_authenticated_ack(
             message_id=sos_id,
@@ -666,13 +711,14 @@ def subscribe_push_notifications(
 @router.post("/api/v1/push/web-subscribe")
 def subscribe_web_push_operator(
     req: PushSubscribeRequest,
-    actor_token: str = Depends(verify_operator_read),
+    op_info: tuple[str, str] = Depends(get_operator_read_org),
 ):
+    actor_label, caller_org = op_info
     with get_db() as db:
         sub = push_fallback_service.subscribe_target(
             db=db,
-            actor_id=f"operator:{actor_token[:8]}",
-            organization_id="org-default",
+            actor_id=f"operator:{actor_label[:8]}",
+            organization_id=caller_org,
             channel=req.channel,
             token_or_endpoint=req.token_or_endpoint,
             p256dh=req.p256dh,
@@ -682,7 +728,12 @@ def subscribe_web_push_operator(
 
 
 @router.get("/api/v1/sos/{sos_id}/delivery-status")
-def get_sos_delivery_status(sos_id: str, _: str = Depends(verify_operator_read)):
+def get_sos_delivery_status(
+    sos_id: str,
+    op_info: tuple[str, str] = Depends(get_operator_read_org),
+):
+    _, caller_org = op_info
+    _assert_sos_tenant_access(sos_id, caller_org)
     record = push_fallback_service.delivery_records.get(sos_id)
     if not record:
         raise HTTPException(status_code=404, detail="SOS delivery record not found")

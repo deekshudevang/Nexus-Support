@@ -84,11 +84,11 @@ def verify_sync_write(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
 
-def verify_operator_read(
+def get_operator_read_org(
     request: Request,
     authorization: Optional[str] = Header(None),
     x_operator_token: Optional[str] = Header(None),
-) -> str:
+) -> tuple[str, str]:
     cred, used_cookie = extract_actor_token(request, authorization, x_operator_token)
     if not cred:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Operator authentication required")
@@ -98,14 +98,24 @@ def verify_operator_read(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operator token has been revoked")
     for valid_token in OPERATOR_TOKENS:
         if secrets.compare_digest(cred, valid_token):
-            return cred
+            return cred, "org-default"
     if cred and cred.count(".") == 2:
         try:
             payload = decode_access_token(cred)
-            return payload.get("username", "jwt_operator")
+            org_id = (payload.get("org_id") or "org-default").strip() or "org-default"
+            return payload.get("username", "jwt_operator"), org_id
         except Exception:
             pass
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid operator token")
+
+
+def verify_operator_read(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_operator_token: Optional[str] = Header(None),
+) -> str:
+    actor_label, _ = get_operator_read_org(request, authorization, x_operator_token)
+    return actor_label
 
 
 @router.post("/api/auth/register")
@@ -162,6 +172,7 @@ def operator_logout(request: Request, response: Response):
 
 
 @router.post("/api/auth/ws-ticket")
-def issue_ws_ticket(_: str = Depends(verify_operator_read)):
-    ticket = generate_ws_ticket()
+def issue_ws_ticket(op_info: tuple[str, str] = Depends(get_operator_read_org)):
+    _, org_id = op_info
+    ticket = generate_ws_ticket(organization_id=org_id)
     return {"ticket": ticket, "expires_in": 30}

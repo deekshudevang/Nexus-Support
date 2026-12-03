@@ -41,6 +41,8 @@ def verify_gateway_write(
     authorization: Optional[str] = Header(None),
     x_gateway_key: Optional[str] = Header(None)
 ) -> str:
+    from app.core import config as core_config
+
     cred = extract_credential(authorization, x_gateway_key)
     if not cred:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Gateway credentials required")
@@ -50,6 +52,11 @@ def verify_gateway_write(
 
     for valid_key in GATEWAY_API_KEYS:
         if secrets.compare_digest(cred, valid_key):
+            if not core_config.IS_DEV:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Legacy static gateway key is disabled outside development; per-device ECDSA signature required",
+                )
             return cred
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid gateway API key")
@@ -77,38 +84,42 @@ def verify_operator_read(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid operator token")
 
 # ── WebSocket Single-Use Ticket Store ─────────────────────────────────────────
-_ws_tickets: Dict[str, float] = {}
+_ws_tickets: Dict[str, tuple[float, str]] = {}
 
-def generate_ws_ticket() -> str:
+def generate_ws_ticket(organization_id: str = "org-default") -> str:
     from app.core.redis_state import store_ws_ticket
 
+    org_id = (organization_id or "org-default").strip() or "org-default"
     ticket = secrets.token_urlsafe(32)
-    if not store_ws_ticket(ticket, ttl_sec=30):
-        _ws_tickets[ticket] = time.time() + 30.0
+    if not store_ws_ticket(ticket, ttl_sec=30, organization_id=org_id):
+        _ws_tickets[ticket] = (time.time() + 30.0, org_id)
     return ticket
 
-def consume_ws_ticket(ticket: str) -> bool:
+
+def consume_ws_ticket_with_org(ticket: str) -> Optional[str]:
     if not ticket:
-        return False
-    from app.core.redis_state import consume_ws_ticket_redis, delete_ws_ticket_redis
+        return None
+    from app.core.redis_state import consume_ws_ticket_with_org_redis, delete_ws_ticket_redis
 
     now = time.time()
-    expired = [t for t, exp in _ws_tickets.items() if exp < now]
+    expired = [t for t, entry in _ws_tickets.items() if (entry[0] if isinstance(entry, tuple) else entry) < now]
     for t in expired:
         _ws_tickets.pop(t, None)
-        delete_ws_ticket_redis(t)
 
     if ticket in _ws_tickets:
-        if _ws_tickets[ticket] >= now:
-            _ws_tickets.pop(ticket, None)
-            delete_ws_ticket_redis(ticket)
-            return True
-        _ws_tickets.pop(ticket, None)
+        entry = _ws_tickets.pop(ticket)
         delete_ws_ticket_redis(ticket)
-        return False
+        if isinstance(entry, tuple):
+            exp, org_id = entry
+            return org_id if exp >= now else None
+        return "org-default" if entry >= now else None
 
-    redis_result = consume_ws_ticket_redis(ticket)
-    if redis_result is not None:
-        return redis_result
-    return False
+    redis_ok, redis_org = consume_ws_ticket_with_org_redis(ticket)
+    if redis_ok is True:
+        return redis_org
+    return None
+
+
+def consume_ws_ticket(ticket: str) -> bool:
+    return consume_ws_ticket_with_org(ticket) is not None
 

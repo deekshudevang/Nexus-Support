@@ -20,6 +20,7 @@ class SosPacketModel(Base):
     gatewayDeviceId = Column(String(128), nullable=True)
     relayDeviceId = Column(String(128), nullable=True)
     meshAckAt = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=True)
+    organization_id = Column(String(64), nullable=False, default="org-default", server_default="org-default", index=True)
 
     __table_args__ = (
         Index("idx_sos_packets_timestamp_desc", timestamp.desc()),

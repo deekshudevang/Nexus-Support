@@ -189,6 +189,7 @@ def dispatch_responder(
             aggregate_id=asgn_id,
             aggregate_version=1,
             event_type="assignment.dispatched",
+            organization_id=incident.organization_id,
             payload={
                 "assignment_id": asgn_id,
                 "incident_id": incident_id,
@@ -302,6 +303,7 @@ def transition_assignment(
             aggregate_id=assignment_id,
             aggregate_version=1,
             event_type="assignment.status_changed",
+            organization_id=assignment.organization_id,
             payload={
                 "assignment_id": assignment_id,
                 "incident_id": assignment.incident_id,

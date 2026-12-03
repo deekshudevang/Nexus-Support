@@ -58,7 +58,7 @@ def _authorize_device_key_rotation(
     authorization: Optional[str],
     x_operator_token: Optional[str],
     db: Session,
-) -> None:
+) -> str:
     """Require operator/admin authorization before rotating or reactivating an already-enrolled device."""
     cred = None
     if x_operator_token:
@@ -86,10 +86,10 @@ def _authorize_device_key_rotation(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions to rotate enrolled device key",
             )
-        return
+        return getattr(user, "organization_id", "org-default") or "org-default"
 
     if any(secrets.compare_digest(cred, op) for op in OPERATOR_TOKENS):
-        return
+        return ""
 
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to update enrolled device key")
 
@@ -122,7 +122,31 @@ def enroll_device(
         )
 
     now = int(time.time())
-    org_id = (x_organization_id or "org-default").strip()
+    from app.core import config as core_config
+
+    requested_org = (x_organization_id or "").strip() or None
+    has_auth = bool(authorization or x_operator_token)
+    if has_auth:
+        authed_org = _authorize_device_key_rotation(authorization, x_operator_token, db)
+        if authed_org and requested_org and requested_org != authed_org:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cross-tenant device enrollment rejected",
+            )
+        org_id = authed_org or requested_org or "org-default"
+    else:
+        if not core_config.IS_DEV:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Operator/admin authorization required for device enrollment outside development",
+            )
+        if requested_org and requested_org != "org-default":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Unauthenticated callers cannot enroll devices into a non-default organization",
+            )
+        org_id = "org-default"
+
     device = db.query(DeviceModel).filter(DeviceModel.device_id == req.device_id).first()
 
     if device:

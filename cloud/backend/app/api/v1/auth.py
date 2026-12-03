@@ -148,6 +148,6 @@ def get_current_user_profile(actor: AuthenticatedActor = Depends(get_current_act
 def issue_ws_ticket(
     actor: AuthenticatedActor = Depends(require_permission(Permission.INCIDENT_READ)),
 ):
-    """Generate single-use, 30-second ticket for authenticating WebSocket connections."""
-    ticket = generate_ws_ticket()
+    """Generate single-use, 30-second ticket bound to caller organization for WebSocket connections."""
+    ticket = generate_ws_ticket(organization_id=actor.organization_id)
     return WsTicketResponse(ticket=ticket, expires_in=30)

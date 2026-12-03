@@ -141,6 +141,7 @@ def create_shift_handover(
             aggregate_id=entry.id,
             aggregate_version=1,
             event_type="SHIFT_HANDOVER_LOGGED",
+            organization_id=actor.organization_id,
             payload={
                 "shift_label": entry.shift_label,
                 "author": entry.author_username,
@@ -224,6 +225,7 @@ def acknowledge_incident_endpoint(
             aggregate_id=inc.id,
             aggregate_version=inc.version or 1,
             event_type="INCIDENT_ACKNOWLEDGED",
+            organization_id=inc.organization_id,
             payload={
                 "actor_id": actor.actor_id,
                 "acknowledged_by": actor.username or actor.actor_id,

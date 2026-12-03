@@ -186,7 +186,7 @@ def clear_rate_limit_prefix(prefix: str = "meshlink:rl:") -> None:
         pass
 
 
-def store_ws_ticket(ticket: str, ttl_sec: int = 30) -> bool:
+def store_ws_ticket(ticket: str, ttl_sec: int = 30, organization_id: str = "org-default") -> bool:
     client = get_sync_redis()
     if client is None:
         if is_production():
@@ -196,7 +196,7 @@ def store_ws_ticket(ticket: str, ttl_sec: int = 30) -> bool:
             )
         return False
     try:
-        client.set(f"meshlink:ws_ticket:{ticket}", "1", ex=ttl_sec)
+        client.set(f"meshlink:ws_ticket:{ticket}", organization_id or "org-default", ex=ttl_sec)
         return True
     except Exception as exc:
         if is_production():
@@ -208,22 +208,30 @@ def store_ws_ticket(ticket: str, ttl_sec: int = 30) -> bool:
         return False
 
 
-def consume_ws_ticket_redis(ticket: str) -> Optional[bool]:
+def consume_ws_ticket_with_org_redis(ticket: str) -> tuple[Optional[bool], str]:
     """
-    Atomically redeem a WS ticket via Redis GETDEL.
-    Returns True/False if Redis handled it, or None if Redis is not active in dev mode.
+    Atomically redeem a WS ticket via Redis GETDEL and recover bound organization_id.
+    Returns (True/False, org_id) when Redis handled it, or (None, 'org-default') if Redis inactive in dev.
     """
     client = get_sync_redis()
     if client is None:
-        return False if is_production() else None
+        return (False if is_production() else None), "org-default"
     try:
         val = client.getdel(f"meshlink:ws_ticket:{ticket}")
-        return val is not None
+        if val is None:
+            return False, "org-default"
+        org_id = val if val != "1" else "org-default"
+        return True, org_id
     except Exception as exc:
         if is_production():
             logger.error("Failed consuming WS ticket in production Redis: %s", exc)
-            return False
-        return None
+            return False, "org-default"
+        return None, "org-default"
+
+
+def consume_ws_ticket_redis(ticket: str) -> Optional[bool]:
+    ok, _ = consume_ws_ticket_with_org_redis(ticket)
+    return ok
 
 
 def delete_ws_ticket_redis(ticket: str) -> None:

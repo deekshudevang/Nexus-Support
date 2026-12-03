@@ -12,7 +12,8 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
 from app.core.config import CORS_ORIGINS, ENVIRONMENT, OPERATOR_TOKENS, REVOKED_CREDENTIALS
 from app.core.legacy_db import get_db
-from app.core.security import consume_ws_ticket
+from app.core.rbac import decode_access_token
+from app.core.security import consume_ws_ticket_with_org
 from app.services.alert_manager import alert_manager
 
 logger = logging.getLogger("meshlink.backend")
@@ -54,11 +55,14 @@ async def websocket_alerts(
         return
 
     authenticated = False
+    ws_org_id = "org-default"
     if ticket:
-        if not consume_ws_ticket(ticket):
+        ticket_org = consume_ws_ticket_with_org(ticket)
+        if ticket_org is None:
             logger.warning("WebSocket rejected: invalid or expired ticket in query param")
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
+        ws_org_id = ticket_org
         authenticated = True
 
     if not authenticated:
@@ -71,10 +75,12 @@ async def websocket_alerts(
                     sub_ticket = p[7:]
                     break
             if sub_ticket:
-                if not consume_ws_ticket(sub_ticket):
+                ticket_org = consume_ws_ticket_with_org(sub_ticket)
+                if ticket_org is None:
                     logger.warning("WebSocket rejected: invalid or expired subprotocol ticket")
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                     return
+                ws_org_id = ticket_org
                 authenticated = True
 
     await websocket.accept()
@@ -86,14 +92,19 @@ async def websocket_alerts(
             if auth_msg.get("type") == "auth":
                 provided_ticket = auth_msg.get("ticket")
                 provided_token = auth_msg.get("token")
-                if provided_ticket and consume_ws_ticket(provided_ticket):
-                    authenticated = True
-                elif provided_token:
-                    if (
-                        provided_token not in REVOKED_CREDENTIALS
-                        and any(secrets.compare_digest(provided_token, op) for op in OPERATOR_TOKENS)
-                    ):
+                if provided_ticket:
+                    ticket_org = consume_ws_ticket_with_org(provided_ticket)
+                    if ticket_org is not None:
+                        ws_org_id = ticket_org
                         authenticated = True
+                elif provided_token:
+                    if provided_token not in REVOKED_CREDENTIALS:
+                        if provided_token.count(".") == 2:
+                            jwt_payload = decode_access_token(provided_token)
+                            ws_org_id = jwt_payload.get("org_id") or "org-default"
+                            authenticated = True
+                        elif any(secrets.compare_digest(provided_token, op) for op in OPERATOR_TOKENS):
+                            authenticated = True
         except (asyncio.TimeoutError, json.JSONDecodeError, Exception):
             authenticated = False
 
@@ -106,7 +117,7 @@ async def websocket_alerts(
                 pass
             return
 
-    await alert_manager.connect(websocket)
+    await alert_manager.connect(websocket, organization_id=ws_org_id)
     try:
         await websocket.send_text(
             json.dumps({"type": "authenticated", "message": "Connected to authenticated live SOS alert stream"})
@@ -118,7 +129,10 @@ async def websocket_alerts(
             with get_db() as db:
                 historical = (
                     db.query(StreamEventModel)
-                    .filter(StreamEventModel.stream_seq > since_seq)
+                    .filter(
+                        StreamEventModel.stream_seq > since_seq,
+                        StreamEventModel.organization_id == ws_org_id,
+                    )
                     .order_by(StreamEventModel.stream_seq.asc())
                     .limit(5000)
                     .all()

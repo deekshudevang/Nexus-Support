@@ -15,6 +15,7 @@ class OutboxEventModel(Base):
     published_at = Column(Integer, nullable=True, index=True)
     retry_count = Column(Integer, nullable=False, default=0)
     last_error = Column(Text, nullable=True)
+    organization_id = Column(String(64), nullable=False, default="org-default", server_default="org-default", index=True)
 
     __table_args__ = (
         Index("ix_outbox_unprocessed", published_at, retry_count, created_at),

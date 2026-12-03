@@ -14,6 +14,7 @@ class StreamEventModel(Base):
     occurred_at = Column(Integer, nullable=False, index=True)
     published_at = Column(Integer, nullable=False, index=True)
     actor_id = Column(String(128), nullable=True)
+    organization_id = Column(String(64), nullable=False, default="org-default", server_default="org-default", index=True)
 
     __table_args__ = (
         Index("ix_stream_events_cursor", stream_seq),

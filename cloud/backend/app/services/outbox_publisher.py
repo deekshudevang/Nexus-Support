@@ -39,6 +39,7 @@ def process_outbox_batch(db: Session, limit: int = 50) -> List[dict]:
     published_events = []
 
     for item in unprocessed:
+        org_id = getattr(item, "organization_id", None) or (item.payload or {}).get("organization_id") or "org-default"
         stream_event = StreamEventModel(
             event_id=item.event_id,
             aggregate_type=item.aggregate_type,
@@ -49,6 +50,7 @@ def process_outbox_batch(db: Session, limit: int = 50) -> List[dict]:
             occurred_at=item.created_at,
             published_at=now,
             actor_id=item.payload.get("actor_id"),
+            organization_id=org_id,
         )
         db.add(stream_event)
         db.flush()  # Allocates monotonic stream_seq
@@ -62,6 +64,7 @@ def process_outbox_batch(db: Session, limit: int = 50) -> List[dict]:
             "event_type": stream_event.event_type,
             "aggregate_type": stream_event.aggregate_type,
             "aggregate_id": stream_event.aggregate_id,
+            "organization_id": org_id,
             "payload": stream_event.payload,
             "occurred_at": stream_event.occurred_at,
         }

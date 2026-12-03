@@ -50,7 +50,10 @@ def replay_events_endpoint(
     """
     query = (
         db.query(StreamEventModel)
-        .filter(StreamEventModel.stream_seq > since_seq)
+        .filter(
+            StreamEventModel.stream_seq > since_seq,
+            StreamEventModel.organization_id == actor.organization_id,
+        )
     )
     if aggregate_type:
         query = query.filter(StreamEventModel.aggregate_type == aggregate_type.upper().strip())

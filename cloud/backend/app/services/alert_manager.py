@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from typing import Optional, Set
+from typing import Dict, Optional, Set
 from fastapi import WebSocket
 
 logger = logging.getLogger("rescuemesh.alert_manager")
@@ -10,6 +10,7 @@ logger = logging.getLogger("rescuemesh.alert_manager")
 class AlertConnectionManager:
     def __init__(self):
         self.active_connections: Set[WebSocket] = set()
+        self.connection_orgs: Dict[WebSocket, str] = {}
         self._lock: Optional[asyncio.Lock] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._pubsub_task: Optional[asyncio.Task] = None
@@ -41,29 +42,46 @@ class AlertConnectionManager:
             except Exception:
                 pass
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket, organization_id: str = "org-default"):
         lock = self._ensure_loop_primitives()
         async with lock:
             self.active_connections.add(websocket)
+            self.connection_orgs[websocket] = (organization_id or "org-default").strip() or "org-default"
 
     async def disconnect(self, websocket: WebSocket):
         lock = self._ensure_loop_primitives()
         async with lock:
             self.active_connections.discard(websocket)
+            self.connection_orgs.pop(websocket, None)
 
     async def send_local_payload(self, payload: str) -> None:
         if not self.active_connections:
             return
+        target_org: Optional[str] = None
+        try:
+            decoded = json.loads(payload)
+            if isinstance(decoded, dict):
+                target_org = decoded.get("organization_id") or (
+                    decoded.get("packet", {}).get("organization_id")
+                    if isinstance(decoded.get("packet"), dict)
+                    else None
+                )
+        except Exception:
+            decoded = None
+
         lock = self._ensure_loop_primitives()
         dead_connections = []
         async with lock:
             for connection in list(self.active_connections):
+                if target_org and self.connection_orgs.get(connection, "org-default") != target_org:
+                    continue
                 try:
                     await connection.send_text(payload)
                 except Exception:
                     dead_connections.append(connection)
             for dead in dead_connections:
                 self.active_connections.discard(dead)
+                self.connection_orgs.pop(dead, None)
 
     async def broadcast_sos(self, packet: dict):
         from app.core.redis_state import publish_ws_broadcast

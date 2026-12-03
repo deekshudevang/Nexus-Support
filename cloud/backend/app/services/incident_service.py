@@ -208,6 +208,7 @@ def create_incident(
             aggregate_id=inc_id,
             aggregate_version=1,
             event_type="incident.created",
+            organization_id=organization_id,
             payload={
                 "id": inc_id,
                 "title": title,
@@ -323,6 +324,7 @@ def transition_incident(
             aggregate_id=incident.id,
             aggregate_version=incident.version,
             event_type="incident.status_changed",
+            organization_id=incident.organization_id,
             payload={
                 "id": incident.id,
                 "from_status": current_status,
@@ -398,6 +400,7 @@ def escalate_incident(
             aggregate_id=incident.id,
             aggregate_version=incident.version,
             event_type="incident.escalated",
+            organization_id=incident.organization_id,
             payload={
                 "id": incident.id,
                 "priority": incident.priority,
@@ -470,6 +473,7 @@ def close_incident_with_notes(
             aggregate_id=incident.id,
             aggregate_version=incident.version,
             event_type="incident.status_changed",
+            organization_id=incident.organization_id,
             payload={
                 "id": incident.id,
                 "from_status": prev_status,
@@ -561,6 +565,7 @@ def link_incidents(
             aggregate_id=incident_id,
             aggregate_version=inc1.version,
             event_type="incident.linked",
+            organization_id=inc1.organization_id,
             payload={
                 "incident_id": incident_id,
                 "target_incident_id": target_incident_id,

@@ -50,6 +50,18 @@ def _ensure_additive_columns_sqlite(target_engine) -> None:
         "audit_logs": {
             "organization_id": "VARCHAR(64) DEFAULT 'org-default'",
         },
+        "stream_events": {
+            "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
+        },
+        "outbox_events": {
+            "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
+        },
+        "sos_packets": {
+            "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
+        },
+        "node_status": {
+            "organization_id": "VARCHAR(64) NOT NULL DEFAULT 'org-default'",
+        },
     }
     with target_engine.begin() as conn:
         for table_name, cols in additions.items():
@@ -59,6 +71,43 @@ def _ensure_additive_columns_sqlite(target_engine) -> None:
             for col_name, col_type in cols.items():
                 if col_name not in existing:
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+
+        if inspector.has_table("node_status"):
+            node_cols = {c["name"]: c for c in inspector.get_columns("node_status")}
+            lat_not_null = node_cols.get("latitude", {}).get("nullable") is False
+            lon_not_null = node_cols.get("longitude", {}).get("nullable") is False
+            if lat_not_null or lon_not_null:
+                conn.execute(text(
+                    """
+                    CREATE TABLE node_status_new (
+                        "deviceId" VARCHAR(128) PRIMARY KEY,
+                        "displayName" VARCHAR(128) NOT NULL,
+                        role VARCHAR(64) NOT NULL,
+                        "batteryLevel" INTEGER NOT NULL,
+                        "needsHelp" BOOLEAN NOT NULL DEFAULT 0,
+                        latitude FLOAT NULL,
+                        longitude FLOAT NULL,
+                        timestamp INTEGER NOT NULL,
+                        organization_id VARCHAR(64) NOT NULL DEFAULT 'org-default'
+                    )
+                    """
+                ))
+                conn.execute(text(
+                    """
+                    INSERT INTO node_status_new (
+                        "deviceId", "displayName", role, "batteryLevel", "needsHelp",
+                        latitude, longitude, timestamp, organization_id
+                    )
+                    SELECT "deviceId", "displayName", role, "batteryLevel", "needsHelp",
+                           latitude, longitude, timestamp, COALESCE(organization_id, 'org-default')
+                    FROM node_status
+                    """
+                ))
+                conn.execute(text("DROP TABLE node_status"))
+                conn.execute(text("ALTER TABLE node_status_new RENAME TO node_status"))
+                conn.execute(text('CREATE INDEX IF NOT EXISTS ix_node_status_deviceId ON node_status ("deviceId")'))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_node_status_timestamp_desc ON node_status (timestamp DESC)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_node_status_organization_id ON node_status (organization_id)"))
 
 
 def _effective_database_path(target: Optional[str] = None) -> str:
