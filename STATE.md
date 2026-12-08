@@ -1,10 +1,10 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 1 (Ready for Task 1.5a — Before Task 1 Cleanup Complete)  
+**Phase:** PHASE 1 — Task 1.5a Complete (Next: Task 1.5b)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (495 Android Debug/Domain unit tests + 264 Staging + 264 Release unit tests + lintDebug + R8 assembleStaging pass; 205 backend pytest pass with 3 Docker-gated skips; 45 frontend Vitest + Vite prod build pass; launch blockers queued in Phase 1: 1.5a -> 1.5b -> 1.1 -> 1.3 -> 1.4 -> 1.2)`
+**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Task 1.5a SOS durability blockers F1/F2/F3/F5/F6a/F8a fixed and verified; F4/F6b/F7/F8b-c explicitly deferred per triage; next task: 1.5b ACK-stage UI & Room v18 migration)`
 
 ---
 
@@ -24,3 +24,20 @@
 - **Physical Android Nearby Connections Two-Phone Offline SOS & TalkBack (`3.23`, `3.29`):** `adb` not present and `0` physical devices connected; execute `docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md` and `docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md` on two physical phones.
 - **Multi-Hop (3+ phones), Physical LoRa RF (`3.28`), Live On-Device AI `.task` NPU (`3.21`):** Multi-hop verified only in JVM simulation (`LargeScaleMeshSimTest`); LoRa hardware and `.task` NPU model not attached on host.
 - **Production Release Keystore & HTTPS Domain (`5.2`):** Requires `MESHLINK_KEYSTORE_*` (`assembleRelease` now fails closed without keystore unless `-PallowUnsignedRelease`) and Caddy TLS setup per `docs/RELEASE_CHECKLIST.md`.
+
+---
+
+## 3. Task 1.5a Findings (F1–F8)
+
+| ID | Summary | Status | Commit / Target | Rationale |
+|---|---|---|---|---|
+| **F1** | Terminal `DELIVERED`/`ACKNOWLEDGED` overwrites & `FAILED` outbox drop | `FIXED` | `0495075` | Guarded DAO `updateStatusIfNotTerminal`; recover & promote unsynced `FAILED` SOS rows |
+| **F2** | Premature handshake flush causing `UNAUTHENTICATED_PEER` SOS drops | `FIXED` | `fe7869a` | Wait for reciprocal `ENC1:` confirmation + bounded (`32`) `HANDSHAKING`-only buffer (20x verified) |
+| **F3** | Relayed SOS dropped when 0 downstream peers connected | `FIXED` | `599a1be` | Persist relayed SOS to `pending_messages` cleanly for store-and-forward carry to later peers |
+| **F4** | Transient transfer failure `disconnect()` clearing `autoReconnectPeerNames` | `DEFERRED` | Phase 1 follow-up / Phase 8 | Keep existing reconnect teardown untouched during 1.5a |
+| **F5** | Outbox capacity pruning evicting unsynced/active SOS & P10 queue crowding | `FIXED` | `0d46fcb` | Protect `cloudSynced=0`, active `PENDING`/`SENT`, and P10+ SOS queue entries with overflow warning |
+| **F6a** | Premature `pending_messages` removal before `sendPayload` `onSuccess` | `FIXED` | `33990e9` | Remove targeted pending entries only in `onSuccess` via `confirmPendingDispatched` |
+| **F6b** | Peer receipt ACK dropped when `SosViewModel` inactive | `DEFERRED` | **Task 1.5b** | Deferred to Task `1.5b` Room v18 ACK-stage persistence |
+| **F7** | 3s GPS window, boot recovery (`EXTRA_BOOT_RECOVERY`), BT OFF->ON beacon restart | `DEFERRED` | Phase 4 | Deferred to Phase 4 field lifecycle & reboot hardening |
+| **F8a** | `GatewaySyncWorker` attributing gateway ID to `packetsToSync.first().senderId` | `FIXED` | `027534a` | Use `keyProvider.deviceId` for `gatewayDeviceId` and `X-Device-Id` on relayed uploads |
+| **F8b/c** | Backend `RELAYED` (`409`), LoRa `uuid`/`ROUTED_CHAT`, responder-ACK downlink, v18 | `DEFERRED` | **Task 1.5b** | Coupled to Task `1.5b` ACK-stage schema & backend reconciliation |

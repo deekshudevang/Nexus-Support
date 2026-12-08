@@ -27,9 +27,24 @@
 ## Detailed Phase Plans
 
 ### PHASE 1 — Security & Reliability Blockers (Approved Order: `1.5a` -> `1.5b` -> `1.1` -> `1.3` -> `1.4` -> `1.2`)
-1. **1.5a SOS Delivery Durability Proof (Process Death, Reboot, Radio Flap):**
-   - *Files:* `app/src/test/java/com/meshlink/app/sync/SosDeliveryDurabilityTest.kt`, `core/mesh/...` / `core/data/...` durability test fixtures, `GatewaySyncWorkerTest.kt`, `BootCompletedReceiverTest.kt`.
-   - *Plan:* Trace SOS trigger -> Room outbox -> mesh relay (`MeshRouter` / `NearbySosCoordinator`) -> gateway upload (`GatewaySyncWorker`) -> backend ACK. Add empirical JVM/Robolectric tests proving zero silent loss across process death (fresh repository/worker reading persisted Room state), device reboot (`BootCompletedReceiver` reschedule), and radio flap (Nearby disconnect/reconnect).
+1. **1.5a SOS Delivery Durability Proof (Process Death, Reboot, Radio Flap) — `DONE` (`0495075`..`599a1be`):**
+   - *Files:* `app/src/test/java/com/meshlink/app/sync/SosDeliveryDurabilityTest.kt`, `core/data/src/test/java/com/meshlink/app/data/repository/SosOutboxDurabilityTest.kt`, `core/mesh/src/test/java/com/meshlink/app/mesh/repository/SosRadioFlapDurabilityTest.kt`, `GatewaySyncWorkerTest.kt`, `MeshRouterTest.kt`.
+   - *Outcome:* Guarded terminal SOS statuses, stabilized reciprocal handshake + bounded `HANDSHAKING` replay buffer, protected unsynced/active SOS rows & P10 queue from eviction, deferred targeted pending removal until `sendPayload` `onSuccess`, fixed `GatewaySyncWorker` device attribution, and added zero-peer relay store-and-forward persistence.
+
+#### 1.5a Findings (F1–F8)
+
+| ID | Summary | Status | Target / Commit | Rationale |
+|---|---|---|---|---|
+| **F1** | `SosViewModel` overwrote `DELIVERED`/`ACKNOWLEDGED` -> `SENT`/`FAILED`; `getActiveLocal` & `GatewaySyncWorker` omitted `FAILED` | `FIXED` | `0495075` | Added DAO `updateStatusIfNotTerminal` guard, included `FAILED` (`cloudSynced=0`) in recovery & cloud promotion |
+| **F2** | Premature handshake flush triggered `UNAUTHENTICATED_PEER` drop on SOS and asymmetric `ENC1:` race | `FIXED` | `fe7869a` | Deferred flush until reciprocal `ENC1:` decrypt confirmation (`onPeerSessionConfirmed`) + bounded (`32`) `HANDSHAKING`-only replay buffer (20x stress-verified) |
+| **F3** | Relayed SOS not persisted to `pending_messages` when 0 downstream peers were connected | `FIXED` | `599a1be` | `MeshRouter.buildForwardTargets` now calls `enqueuePending` for valid relayed SOS with 0 downstream peers + 3-node mule carry test |
+| **F4** | Transient transfer failure calls `disconnect()` and clears in-memory `autoReconnectPeerNames` | `DEFERRED` | Phase 1 follow-up / Phase 8 | Avoid changing reconnect semantics outside 1.5a durability scope; retry recovery verified across explicit reconnect |
+| **F5** | `deleteOldest` evicted `cloudSynced=0` / active `PENDING`/`SENT` rows; P10 SOS could evict P10 SOS at queue cap | `FIXED` | `0d46fcb` | Protected `cloudSynced=0` and active `PENDING`/`SENT` rows in `SosPacketDao.deleteOldest` and P10+ SOS entries in `MeshRouter.enqueuePending` with overflow warnings |
+| **F6a** | `flushPendingQueue` deleted `pending_messages` before `dispatchToNearby` (`sendPayload`) succeeded | `FIXED` | `33990e9` | Deferred targeted pending removal to `confirmPendingDispatched` on `sendPayload` `onSuccess` with in-flight dedup |
+| **F6b** | Peer receipt `ACK` does not update `sos_packets` when `SosViewModel` is inactive | `DEFERRED` | **Task 1.5b** | Requires Room v18 ACK-stage persistence independent of UI lifecycle |
+| **F7** | 3s GPS window, boot recovery (`EXTRA_BOOT_RECOVERY`), BLE beacon restart on BT OFF->ON | `DEFERRED` | Phase 4 / Reboot hardening | Scoped to field UX & hardware lifecycle hardening outside 1.5a |
+| **F8a** | `GatewaySyncWorker` used `packetsToSync.first().senderId` instead of `keyProvider.deviceId` | `FIXED` | `027534a` | Attributed `gatewayDeviceId` and `X-Device-Id` to `keyProvider.deviceId` (`!= senderId` verified on relayed SOS) |
+| **F8b/c** | Backend `RELAYED` status transition (`409`), LoRa `uuid`/`ROUTED_CHAT`, responder-ACK downlink, schema v18 | `DEFERRED` | **Task 1.5b** | Coupled to Task `1.5b` backend/Room v18 ACK-stage schema contract |
 2. **1.5b ACK Stage UI Distinction & Additive Room v18 Migration:**
    - *Files:* `core/domain/...`, `core/data/src/main/java/com/meshlink/app/data/local/...` (`SosPacketEntity`, `SosPacketDao`, `DatabaseModule` `MIGRATION_17_18`, `Room` v18 JSON schema export under `core/data/schemas/...`), `core/data/src/test/.../Migration17To18Test.kt`, `app/src/main/java/com/meshlink/app/ui/sos/SosViewModel.kt`, `SosScreen.kt`.
    - *Plan:* Distinguish **Queued (Local Outbox)** -> **Hop-ACK (Mesh Peer Relayed)** -> **Gateway-ACK (Cloud Server Ingested)** -> **Responder-ACK (Responder Accepted/Acknowledged)** in data & UI cleanly (never conflate hop/gateway ACK with responder acknowledgement). Additive Room `17 -> 18` migration with schema JSON and migration test.
