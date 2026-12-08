@@ -169,4 +169,27 @@ class HandshakeManagerTest {
         val result = handshakeManagerA.processHandshake("EP_CORRUPT", "DEVICE_CORRUPT", corruptBase64)
         assertFalse("Handshake must return false on invalid public key bytes", result)
     }
+
+    @Test
+    fun `computeKeyFingerprint and matchesVerificationInput enforce SAS and QR integrity`() {
+        val fpA = HandshakeManager.computeKeyFingerprint(keyPairA.public.encoded)
+        val fpB = HandshakeManager.computeKeyFingerprint(keyPairB.public.encoded)
+        assertEquals("XXXX XXXX XXXX XXXX format expected", 19, fpA.length)
+        assertFalse("Distinct keys must yield distinct fingerprints", fpA == fpB)
+
+        val sas = handshakeManagerA.computeSAS(keyPairB.public.encoded)
+        val qrPayload = HandshakeManager.buildVerificationQrPayload("DEVICE_B", sas, fpB)
+        assertTrue(qrPayload.startsWith("meshlink://v1?id=DEVICE_B&sas=$sas&fp="))
+
+        // Exact SAS (with or without spacing) and full QR payload validate cleanly
+        assertTrue(HandshakeManager.matchesVerificationInput(sas, sas, "DEVICE_B", fpB))
+        assertTrue(HandshakeManager.matchesVerificationInput("${sas.take(3)} ${sas.drop(3)}", sas, "DEVICE_B", fpB))
+        assertTrue(HandshakeManager.matchesVerificationInput(qrPayload, sas, "DEVICE_B", fpB))
+
+        // Mismatched SAS, device ID, or key fingerprint (MITM) fail closed
+        assertFalse(HandshakeManager.matchesVerificationInput("", sas, "DEVICE_B", fpB))
+        assertFalse(HandshakeManager.matchesVerificationInput("000000".takeIf { sas != "000000" } ?: "111111", sas, "DEVICE_B", fpB))
+        assertFalse(HandshakeManager.matchesVerificationInput("meshlink://v1?id=EVIL&sas=$sas&fp=${fpB.replace(" ", "")}", sas, "DEVICE_B", fpB))
+        assertFalse(HandshakeManager.matchesVerificationInput("meshlink://v1?id=DEVICE_B&sas=$sas&fp=DEADBEEFDEADBEEF", sas, "DEVICE_B", fpB))
+    }
 }

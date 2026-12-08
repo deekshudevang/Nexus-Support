@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MedicalServices
@@ -45,6 +47,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -75,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.meshlink.app.domain.model.SosPacketData
+import com.meshlink.app.ui.components.VerifyPeerDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,7 +104,9 @@ fun SosScreen(
     val connectedPeerCount by viewModel.connectedPeerCount.collectAsState()
     val lastMeshError by viewModel.lastMeshError.collectAsState()
     val receivedSosAlerts by viewModel.receivedSosAlerts.collectAsState()
+    val peerVerificationMap by viewModel.peerVerificationMap.collectAsState()
     val quarantinedBeacons by viewModel.quarantinedBeacons.collectAsState()
+    var verifyDialogTarget by remember { mutableStateOf<Pair<String, SosViewModel.PeerVerificationMeta>?>(null) }
 
     val bg = MaterialTheme.colorScheme.background
     val primary = MaterialTheme.colorScheme.primary
@@ -431,6 +437,23 @@ fun SosScreen(
             }
         }
 
+        if (verifyDialogTarget != null) {
+            val (peerName, meta) = verifyDialogTarget!!
+            if (!meta.sasCode.isNullOrBlank()) {
+                VerifyPeerDialog(
+                    peerName = peerName,
+                    peerId = meta.peerId,
+                    sasCode = meta.sasCode,
+                    keyFingerprint = meta.keyFingerprint ?: "",
+                    onDismiss = { verifyDialogTarget = null },
+                    onConfirmVerified = {
+                        viewModel.verifyPeer(meta.peerId)
+                        verifyDialogTarget = null
+                    }
+                )
+            }
+        }
+
         if (receivedSosAlerts.isNotEmpty()) {
             Spacer(modifier = Modifier.height(24.dp))
             Text(
@@ -441,8 +464,18 @@ fun SosScreen(
                 modifier = Modifier.align(Alignment.Start)
             )
             Spacer(modifier = Modifier.height(8.dp))
+            val safeVerificationMap = peerVerificationMap ?: emptyMap()
             receivedSosAlerts.forEach { alert ->
-                ReceivedSosCard(alert = alert)
+                val peerMeta = safeVerificationMap[alert.senderId]
+                val isVerified = peerMeta?.isVerified == true
+                ReceivedSosCard(
+                    alert = alert,
+                    isSenderVerified = isVerified,
+                    canVerifyPeer = peerMeta?.sasCode != null && !isVerified,
+                    onVerifyPeerClick = if (peerMeta?.sasCode != null && !isVerified) {
+                        { verifyDialogTarget = alert.senderName.ifBlank { alert.senderId } to peerMeta }
+                    } else null
+                )
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -523,7 +556,12 @@ fun SosScreen(
 }
 
 @Composable
-private fun ReceivedSosCard(alert: SosPacketData) {
+private fun ReceivedSosCard(
+    alert: SosPacketData,
+    isSenderVerified: Boolean = false,
+    canVerifyPeer: Boolean = false,
+    onVerifyPeerClick: (() -> Unit)? = null
+) {
     val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
     val timeText = formatter.format(Date(alert.timestamp))
     val locationText = if (alert.hasValidLocation) {
@@ -594,6 +632,65 @@ private fun ReceivedSosCard(alert: SosPacketData) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (isSenderVerified) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "VERIFIED PEER",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "UNVERIFIED PEER — Identity unconfirmed (QR/SAS pending)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (canVerifyPeer && onVerifyPeerClick != null) {
+                            OutlinedButton(
+                                onClick = onVerifyPeerClick,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Verify Peer (QR / SAS)")
+                            }
+                        }
+                    }
+                }
+            }
             if (safeMessage.isNotBlank()) {
                 Text(
                     text = safeMessage,

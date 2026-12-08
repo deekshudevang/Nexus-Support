@@ -39,6 +39,75 @@ class HandshakeManager @Inject constructor(
     companion object {
         private const val HKDF_INFO = "MeshLink_v1_AES256GCM_Session"
         private const val SESSION_KEY_BYTES = 32   // AES-256
+
+        /**
+         * Returns a short 64-bit hex fingerprint (`XXXX XXXX XXXX XXXX`) of a peer's X.509 public key.
+         */
+        fun computeKeyFingerprint(publicKeyBytes: ByteArray): String {
+            if (publicKeyBytes.isEmpty()) return ""
+            val hash = MessageDigest.getInstance("SHA-256").digest(publicKeyBytes)
+            val hex = (0 until 8).joinToString("") { "%02X".format(hash[it]) }
+            return hex.chunked(4).joinToString(" ")
+        }
+
+        /**
+         * Builds the canonical QR payload for out-of-band peer identity verification.
+         */
+        fun buildVerificationQrPayload(
+            deviceId: String,
+            sasCode: String,
+            keyFingerprint: String
+        ): String {
+            val cleanId = deviceId.trim().take(32)
+            val cleanSas = sasCode.filter { it.isDigit() }
+            val cleanFp = keyFingerprint.replace(" ", "").uppercase(java.util.Locale.ROOT)
+            return "meshlink://v1?id=$cleanId&sas=$cleanSas&fp=$cleanFp"
+        }
+
+        /**
+         * Verifies user-entered 6-digit SAS or scanned/pasted QR payload (`meshlink://v1?...`)
+         * against expected peer credentials. Blank input returns false (callers treat blank as unconfirmed/manual only).
+         */
+        fun matchesVerificationInput(
+            input: String,
+            expectedSas: String,
+            expectedDeviceId: String? = null,
+            expectedFingerprint: String? = null
+        ): Boolean {
+            val trimmed = input.trim()
+            if (trimmed.isEmpty()) return false
+            val expectedDigits = expectedSas.filter { it.isDigit() }
+            if (expectedDigits.length != 6) return false
+
+            if (trimmed.startsWith("meshlink://", ignoreCase = true)) {
+                val query = trimmed.substringAfter('?', "")
+                if (query.isEmpty()) return false
+                val params = query.split('&').mapNotNull { pair ->
+                    val idx = pair.indexOf('=')
+                    if (idx <= 0) null
+                    else pair.substring(0, idx).lowercase(java.util.Locale.ROOT) to pair.substring(idx + 1)
+                }.toMap()
+
+                val qrSas = params["sas"]?.filter { it.isDigit() } ?: return false
+                if (qrSas != expectedDigits) return false
+
+                val qrId = params["id"]?.trim().orEmpty()
+                if (!expectedDeviceId.isNullOrBlank() && qrId.isNotEmpty()) {
+                    val expectedShortId = expectedDeviceId.trim().take(32)
+                    if (qrId != expectedDeviceId.trim() && qrId != expectedShortId) return false
+                }
+
+                val qrFp = params["fp"]?.replace(" ", "")?.uppercase(java.util.Locale.ROOT).orEmpty()
+                if (!expectedFingerprint.isNullOrBlank() && qrFp.isNotEmpty()) {
+                    val expectedCleanFp = expectedFingerprint.replace(" ", "").uppercase(java.util.Locale.ROOT)
+                    if (qrFp != expectedCleanFp) return false
+                }
+                return true
+            }
+
+            val digitsOnly = trimmed.filter { it.isDigit() }
+            return digitsOnly == expectedDigits && trimmed.none { it.isLetter() }
+        }
     }
 
 

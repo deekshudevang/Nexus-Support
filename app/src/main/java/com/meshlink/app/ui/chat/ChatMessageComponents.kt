@@ -105,6 +105,7 @@ fun rememberAnimationsEnabled(): Boolean {
 fun ChatTimelineItemRow(
     item: ChatListItem,
     isUnreadHighlight: Boolean = false,
+    isSenderVerified: Boolean? = null,
     onRetryClick: (String) -> Unit = {},
     onOpenMapClick: (Double, Double, String) -> Unit = { _, _, _ -> },
     onAcknowledgeClick: ((String) -> Unit)? = null
@@ -128,6 +129,7 @@ fun ChatTimelineItemRow(
                     TypedMessageRenderer(
                         model = model,
                         isUnreadHighlight = isUnreadHighlight,
+                        isSenderVerified = isSenderVerified,
                         animationsEnabled = true,
                         onRetryClick = onRetryClick,
                         onOpenMapClick = onOpenMapClick,
@@ -138,6 +140,7 @@ fun ChatTimelineItemRow(
                 TypedMessageRenderer(
                     model = model,
                     isUnreadHighlight = isUnreadHighlight,
+                    isSenderVerified = isSenderVerified,
                     animationsEnabled = false,
                     onRetryClick = onRetryClick,
                     onOpenMapClick = onOpenMapClick,
@@ -205,6 +208,7 @@ fun UnreadDividerBar(count: Int) {
 fun TypedMessageRenderer(
     model: MessageUiModel,
     isUnreadHighlight: Boolean = false,
+    isSenderVerified: Boolean? = null,
     animationsEnabled: Boolean = true,
     onRetryClick: (String) -> Unit = {},
     onOpenMapClick: (Double, Double, String) -> Unit = { _, _, _ -> },
@@ -224,6 +228,7 @@ fun TypedMessageRenderer(
             model = model,
             timeText = timeText,
             isUnreadHighlight = isUnreadHighlight,
+            isSenderVerified = isSenderVerified,
             animationsEnabled = animationsEnabled,
             onOpenMapClick = onOpenMapClick,
             onAcknowledgeClick = onAcknowledgeClick
@@ -432,6 +437,7 @@ private fun SosMessageCard(
     model: MessageUiModel.Sos,
     timeText: String,
     isUnreadHighlight: Boolean,
+    isSenderVerified: Boolean?,
     animationsEnabled: Boolean,
     onOpenMapClick: (Double, Double, String) -> Unit,
     onAcknowledgeClick: ((String) -> Unit)?
@@ -513,6 +519,21 @@ private fun SosMessageCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
+                if (!model.isOutgoing && isSenderVerified == false) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "UNVERIFIED PEER",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             if (model.message.isNotBlank()) {

@@ -13,6 +13,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
 import com.meshlink.app.crypto.identity.KeyProvider
+import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.local.entity.SosPacketEntity
@@ -20,6 +21,7 @@ import com.meshlink.app.data.remote.NetworkModule
 import com.meshlink.app.data.repository.SosRepositoryImpl
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
+import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
@@ -283,6 +285,8 @@ class SosDeliveryDurabilityTest {
                     meshRouter = mockk<MeshRouter>(relaxed = true),
                     nearbyRepository = nearbyRepo,
                     sosRepository = sosRepoBefore,
+                    deviceRepository = mockk<DeviceRepository>(relaxed = true),
+                    handshakeManager = mockk<HandshakeManager>(relaxed = true),
                     sosBeaconAdvertiser = mockk<SosBeaconAdvertiser>(relaxed = true),
                     sosNonceGenerator = SosNonceGenerator(),
                     aiCoordinator = mockk<OfflineAiCoordinator>(relaxed = true)
@@ -314,6 +318,8 @@ class SosDeliveryDurabilityTest {
                     meshRouter = mockk<MeshRouter>(relaxed = true),
                     nearbyRepository = nearbyRepo,
                     sosRepository = sosRepoAfter,
+                    deviceRepository = mockk<DeviceRepository>(relaxed = true),
+                    handshakeManager = mockk<HandshakeManager>(relaxed = true),
                     sosBeaconAdvertiser = mockk<SosBeaconAdvertiser>(relaxed = true),
                     sosNonceGenerator = SosNonceGenerator(),
                     aiCoordinator = mockk<OfflineAiCoordinator>(relaxed = true)
@@ -463,6 +469,8 @@ class SosDeliveryDurabilityTest {
                     meshRouter = mockk<MeshRouter>(relaxed = true),
                     nearbyRepository = nearbyRepo,
                     sosRepository = sosRepo,
+                    deviceRepository = mockk<DeviceRepository>(relaxed = true),
+                    handshakeManager = mockk<HandshakeManager>(relaxed = true),
                     sosBeaconAdvertiser = mockk<SosBeaconAdvertiser>(relaxed = true),
                     sosNonceGenerator = SosNonceGenerator(),
                     aiCoordinator = mockk<OfflineAiCoordinator>(relaxed = true)
@@ -522,6 +530,8 @@ class SosDeliveryDurabilityTest {
                     meshRouter = mockk<MeshRouter>(relaxed = true),
                     nearbyRepository = nearbyRepo,
                     sosRepository = sosRepo,
+                    deviceRepository = mockk<DeviceRepository>(relaxed = true),
+                    handshakeManager = mockk<HandshakeManager>(relaxed = true),
                     sosBeaconAdvertiser = mockk<SosBeaconAdvertiser>(relaxed = true),
                     sosNonceGenerator = SosNonceGenerator(),
                     aiCoordinator = mockk<OfflineAiCoordinator>(relaxed = true)

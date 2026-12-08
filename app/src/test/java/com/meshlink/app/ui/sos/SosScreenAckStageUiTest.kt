@@ -57,6 +57,7 @@ class SosScreenAckStageUiTest {
             every { connectedPeerCount } returns MutableStateFlow(1)
             every { lastMeshError } returns MutableStateFlow(null)
             every { receivedSosAlerts } returns MutableStateFlow(emptyList())
+            every { peerVerificationMap } returns MutableStateFlow(emptyMap())
             every { quarantinedBeacons } returns MutableStateFlow(emptyList())
         }
 

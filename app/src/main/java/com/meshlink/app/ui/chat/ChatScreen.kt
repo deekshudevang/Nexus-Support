@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,8 +20,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.Message
+import com.meshlink.app.ui.components.VerifyPeerDialog
 import com.meshlink.app.ui.components.bounceClick
 
 @Composable
@@ -44,6 +48,8 @@ fun ChatScreen(
     val connState by viewModel.connectionState.collectAsState()
     val inputText by viewModel.inputText.collectAsState()
     val sasCode by viewModel.sasCode.collectAsState()
+    val peerKeyFingerprint by viewModel.peerKeyFingerprint.collectAsState()
+    val activePeerId by viewModel.activePeerId.collectAsState()
     val isPeerVerified by viewModel.isPeerVerified.collectAsState()
     val listState = rememberLazyListState()
 
@@ -120,63 +126,88 @@ fun ChatScreen(
                 Spacer(modifier = Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(text = "Battery: ${battery}%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                    Text(text = "Encrypted", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                    if (isPeerVerified) {
+                        Text(text = "Verified & Encrypted", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Text(text = "Unverified Peer", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
                     if (sasCode != null && !isPeerVerified) {
                         TextButton(
                             onClick = { showVerifyDialog = true },
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.height(24.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(text = "Verify Contact", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                            Text(text = "Verify Peer", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
-        
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        if (showVerifyDialog && sasCode != null) {
-            AlertDialog(
-                onDismissRequest = { showVerifyDialog = false },
-                title = { Text("Verify Contact", color = MaterialTheme.colorScheme.onSurface) },
-                text = {
-                    Column {
-                        Text("Compare this security code with the one on ${viewModel.deviceName}'s screen:", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
+        if (!isPeerVerified) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "UNVERIFIED PEER",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = if (sasCode != null) {
+                                "Identity unconfirmed (SAS/QR pending). Messages & SOS are delivered, but confirm QR/SAS before trusting."
+                            } else {
+                                "Identity not yet verified via QR or SAS. Messages & SOS are delivered without peer authentication."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (sasCode != null) {
+                        OutlinedButton(
+                            onClick = { showVerifyDialog = true },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(
-                                text = sasCode ?: "",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.displaySmall
-                            )
+                            Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Verify")
                         }
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("If the codes match exactly, it is safe to verify. This protects against Man-in-the-Middle attacks.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        viewModel.onVerifyContactConfirmed()
-                        showVerifyDialog = false
-                    }) {
-                        Text("Verify", color = MaterialTheme.colorScheme.onPrimary)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showVerifyDialog = false }) {
-                        Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurface
+                }
+            }
+        }
+
+        if (showVerifyDialog && sasCode != null) {
+            VerifyPeerDialog(
+                peerName = viewModel.deviceName,
+                peerId = activePeerId,
+                sasCode = sasCode ?: "",
+                keyFingerprint = peerKeyFingerprint ?: "",
+                onDismiss = { showVerifyDialog = false },
+                onConfirmVerified = {
+                    viewModel.onVerifyContactConfirmed()
+                    showVerifyDialog = false
+                }
             )
         }
 
@@ -211,7 +242,11 @@ fun ChatScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Send a secure message to start the conversation. All communication is end-to-end encrypted.",
+                        text = if (isPeerVerified) {
+                            "Send a message to start the conversation. This peer is verified and end-to-end encrypted."
+                        } else {
+                            "Send a message to start the conversation. Verify this peer via QR or SAS before trusting identity."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -231,6 +266,7 @@ fun ChatScreen(
                 items(timelineItems, key = { it.stableKey }) { item ->
                     ChatTimelineItemRow(
                         item = item,
+                        isSenderVerified = isPeerVerified,
                         onRetryClick = viewModel::retryMessage,
                         onOpenMapClick = onOpenMapClick
                     )

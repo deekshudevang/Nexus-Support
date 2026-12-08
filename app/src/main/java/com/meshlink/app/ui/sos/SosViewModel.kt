@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
+import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
+import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.location.LocationTracker
@@ -39,6 +41,8 @@ class SosViewModel @Inject constructor(
     private val meshRouter: MeshRouter,
     private val nearbyRepository: NearbyRepository,
     private val sosRepository: SosRepository,
+    private val deviceRepository: DeviceRepository,
+    private val handshakeManager: HandshakeManager,
     private val sosBeaconAdvertiser: SosBeaconAdvertiser,
     private val sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator,
     private val aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator
@@ -80,6 +84,34 @@ class SosViewModel @Inject constructor(
 
     val lastMeshError: StateFlow<MeshErrorEvent?> = nearbyRepository.lastError
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    data class PeerVerificationMeta(
+        val peerId: String,
+        val isVerified: Boolean,
+        val sasCode: String?,
+        val keyFingerprint: String?
+    )
+
+    val peerVerificationMap: StateFlow<Map<String, PeerVerificationMeta>> = deviceRepository.getAllDevices()
+        .map { devices ->
+            devices.associate { dev ->
+                val sas = if (dev.publicKey.isNotEmpty()) handshakeManager.computeSAS(dev.publicKey) else null
+                val fp = if (dev.publicKey.isNotEmpty()) HandshakeManager.computeKeyFingerprint(dev.publicKey) else null
+                dev.deviceId to PeerVerificationMeta(
+                    peerId = dev.deviceId,
+                    isVerified = dev.isVerified,
+                    sasCode = sas,
+                    keyFingerprint = fp
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun verifyPeer(peerId: String) {
+        viewModelScope.launch {
+            deviceRepository.markDeviceAsVerified(peerId)
+        }
+    }
 
     val receivedSosAlerts: StateFlow<List<SosPacketData>> = sosRepository.getAllSosPackets()
         .map { list -> list.filter { it.senderId != myDeviceId } }

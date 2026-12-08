@@ -171,6 +171,16 @@ class ChatViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val peerKeyFingerprint: StateFlow<String?> = peerDeviceId
+        .flatMapLatest { peerId ->
+            deviceRepository.getAllDevices().map { devices ->
+                devices.find { it.deviceId == peerId }?.let { HandshakeManager.computeKeyFingerprint(it.publicKey) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val activePeerId: StateFlow<String> = peerDeviceId
+
     val isPeerVerified: StateFlow<Boolean> = peerDeviceId
         .flatMapLatest { peerId ->
             // Use distinctUntilChanged inside flatMapLatest for reactivity if device updates

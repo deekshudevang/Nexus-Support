@@ -1,7 +1,7 @@
 # ROADMAP.md — Nexus Support v1.0 Beta Execution Plan
 
 **Protocol:** `SPEC → PLAN → EXECUTE → VERIFY → COMMIT`  
-**Status:** Phase 0 COMPLETE — **Awaiting user `"go"` to execute Phase 1.**  
+**Status:** Phase 1 COMPLETE — **Awaiting user `"go"` to execute Phase 2.**  
 **Spec Reference:** `.gsd/SPEC.md` | **Evidence Baseline:** `docs/evidence/v1_0_beta_baseline_2026-12-08.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`
 
 ---
@@ -11,8 +11,8 @@
 | Phase | Title | Status | Gate / Approval |
 |---|---|---|---|
 | **0** | Baseline & Audit (no feature code) | `DONE` (`c367b65`) | Completed on clean head |
-| **1** | Security & Reliability Blockers | `PLANNED (NEXT)` | **Awaiting user `"go"`** |
-| **2** | Compact Wire Protocol (Protobuf/CBOR <= 180 B) | `PENDING` | After Phase 1 sign-off |
+| **1** | Security & Reliability Blockers | `DONE` | All 6 Phase 1 tasks (`1.5a -> 1.5b -> 1.1 -> 1.3 -> 1.4 -> 1.2`) committed & verified |
+| **2** | Compact Wire Protocol (Protobuf/CBOR <= 180 B) | `NEXT` | **Awaiting user `"go"`** |
 | **3** | Localization (7+ locales, RTL, web i18n) & A11y | `PENDING` | After Phase 2 sign-off |
 | **4** | Field UX, Quick Access & Benchmarks | `PENDING` | After Phase 3 sign-off |
 | **5** | Backend Ops, OTel, Live CI Postgres/Redis & Soak | `PENDING` | After Phase 4 sign-off |
@@ -57,9 +57,9 @@
 5. **1.4 Parser Fuzz & Property Tests (Fixed PR Seed + Nightly Job) — `DONE`:**
    - *Files:* [MeshPacketSerializer.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/util/MeshPacketSerializer.kt), [SosBeaconCodec.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/transport/SosBeaconCodec.kt), [gateway_sync.py](file:///c:/Users/deeks/NEXUS%20SUPPORT/cloud/backend/app/api/gateway_sync.py), [main.py](file:///c:/Users/deeks/NEXUS%20SUPPORT/cloud/backend/main.py), [MeshPacketFuzzTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/test/java/com/meshlink/app/mesh/util/MeshPacketFuzzTest.kt), [SosBeaconCodecFuzzTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/test/java/com/meshlink/app/mesh/transport/SosBeaconCodecFuzzTest.kt), [test_fuzz_sync_payloads.py](file:///c:/Users/deeks/NEXUS%20SUPPORT/cloud/backend/test_fuzz_sync_payloads.py), [ci.yml](file:///c:/Users/deeks/NEXUS%20SUPPORT/.github/workflows/ci.yml), [nightly-fuzz.yml](file:///c:/Users/deeks/NEXUS%20SUPPORT/.github/workflows/nightly-fuzz.yml).
    - *Outcome:* Guarded `MeshPacketSerializer` against deep JSON nesting bombs (`MAX_JSON_NESTING_DEPTH=64`) and `JSONObject.NULL` leakage, clamped `SosBeaconCodec` decoded severity to `1..5`, enforced `allow_inf_nan=False` + `LocationEventIn` crypto field length bounds, fixed a FastAPI `RequestValidationError` HTTP `500` crash on JSON `NaN`/`Infinity` inputs (`_sanitize_validation_detail`), added HTTP `413` body size cap (`MAX_REQUEST_BODY_BYTES=4MiB`), added property/malformed/bit-flip/oversized fuzz suites on Android (`core:mesh`) and backend (`pytest`), and configured deterministic fixed seeds in PR CI (`500`/`300`) plus a nightly `10k`/`3k` scheduled workflow.
-6. **1.2 Visible Peer Verification (QR / SAS) & `"UNVERIFIED PEER"` SOS Warning:**
-   - *Files:* `app/.../ui/chat/ChatScreen.kt`, `ChatViewModel.kt`, `ChatMessageComponents.kt`, `app/.../ui/sos/SosScreen.kt`, `SosViewModel.kt`, `ui/discovery/DiscoveryScreen.kt`, `VerifyPeerDialog.kt` (QR + SAS), `core/...` peer verification lookup tests.
-   - *Plan:* Keep receiving, displaying, and relaying unverified peers' SOS (never drop or hide!), while marking every unverified peer's SOS and chat session with a clear `"UNVERIFIED PEER"` warning banner/badge, `>= 48.dp` QR/SAS verify CTA, and removing the ambiguous `"Encrypted"` badge until SAS/QR verification is confirmed.
+6. **1.2 Visible Peer Verification (QR / SAS) & `"UNVERIFIED PEER"` SOS Warning — `DONE`:**
+   - *Files:* [HandshakeManager.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/crypto/src/main/java/com/meshlink/app/crypto/session/HandshakeManager.kt), [VerifyPeerDialog.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/components/VerifyPeerDialog.kt), [ChatViewModel.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/chat/ChatViewModel.kt), [ChatScreen.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/chat/ChatScreen.kt), [ChatMessageComponents.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/chat/ChatMessageComponents.kt), [SosViewModel.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/sos/SosViewModel.kt), [SosScreen.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/sos/SosScreen.kt), [DiscoveryViewModel.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/discovery/DiscoveryViewModel.kt), [DiscoveryScreen.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/main/java/com/meshlink/app/ui/discovery/DiscoveryScreen.kt), [HandshakeManagerTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/crypto/src/test/java/com/meshlink/app/crypto/session/HandshakeManagerTest.kt), [PeerVerificationUiTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/app/src/test/java/com/meshlink/app/ui/verification/PeerVerificationUiTest.kt).
+   - *Outcome:* Added SHA-256 key fingerprint + QR/SAS verification matcher helpers in `HandshakeManager`, built shared `VerifyPeerDialog` with a pure-Kotlin ISO-18004 Version 4-L QR matrix canvas + SAS/fingerprint verification mismatch guard, removed the ambiguous `"Encrypted"` badge for unverified peers in `ChatScreen` and `DiscoveryScreen`, added unmissable `"UNVERIFIED PEER"` warning banners/chips + `>= 48.dp` `"Verify Peer (QR / SAS)"` actions across `ChatScreen`, `SosScreen`, and `DiscoveryScreen` while continuing to receive, display, and relay unverified peers' SOS alerts cleanly.
 - *Risks:* Changing `SosViewModel` / `SosScreen` ACK enums must preserve existing UI/unit test contracts and additive Room v17->v18 migration without data loss.
 
 ---

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,7 +28,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.outlined.Settings
@@ -69,6 +72,7 @@ import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.PendingConnectionRequest
+import com.meshlink.app.ui.components.VerifyPeerDialog
 import com.meshlink.app.util.MeshEnvironmentChecker
 import com.meshlink.app.util.MeshEnvironmentStatus
 
@@ -96,8 +100,10 @@ fun DiscoveryScreen(
     val endpointFailures by viewModel.endpointFailures.collectAsStateWithLifecycle()
     val lastError by viewModel.lastError.collectAsStateWithLifecycle()
     val sasTokens by viewModel.sasTokens.collectAsStateWithLifecycle()
+    val endpointVerifications by viewModel.endpointVerifications.collectAsStateWithLifecycle()
 
     var envStatus by remember { mutableStateOf(MeshEnvironmentChecker.inspect(context)) }
+    var verifyDialogPeer by remember { mutableStateOf<Pair<String, Pair<String, DiscoveryViewModel.EndpointVerificationInfo>>?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -122,6 +128,22 @@ fun DiscoveryScreen(
             request = activePending,
             onAccept = { viewModel.acceptConnection(activePending.endpointId) },
             onReject = { viewModel.rejectConnection(activePending.endpointId) }
+        )
+    }
+
+    if (verifyDialogPeer != null) {
+        val (peerName, pairInfo) = verifyDialogPeer!!
+        val (sas, verificationInfo) = pairInfo
+        VerifyPeerDialog(
+            peerName = peerName,
+            peerId = verificationInfo.peerId,
+            sasCode = sas,
+            keyFingerprint = verificationInfo.keyFingerprint,
+            onDismiss = { verifyDialogPeer = null },
+            onConfirmVerified = {
+                viewModel.verifyPeer(verificationInfo.peerId)
+                verifyDialogPeer = null
+            }
         )
     }
 
@@ -247,15 +269,20 @@ fun DiscoveryScreen(
                         isRequesting
                     val isConnected = rawState == ConnectionState.CONNECTED ||
                         rawState == ConnectionState.AUTHENTICATED
+                    val verificationInfo = endpointVerifications[device.endpointId]
 
                     DeviceCard(
                         device = device,
                         icon = deviceIcon(idx),
                         statusLabel = displayStatus,
                         sasToken = sasToken,
+                        isVerified = verificationInfo?.isVerified == true,
                         failureMessage = if (displayStatus == "FAILED") failure?.userMessage else null,
                         isBusy = isBusy,
                         isConnected = isConnected,
+                        onVerifyClick = if (sasToken != null && isConnected && verificationInfo != null && !verificationInfo.isVerified) {
+                            { verifyDialogPeer = device.name to (sasToken to verificationInfo) }
+                        } else null,
                         onClick = { if (!isBusy) viewModel.onDeviceClick(device) },
                         onDisconnect = { viewModel.onDisconnectClick(device.endpointId) }
                     )
@@ -528,9 +555,11 @@ private fun DeviceCard(
     icon: ImageVector,
     statusLabel: String,
     sasToken: String?,
+    isVerified: Boolean = false,
     failureMessage: String?,
     isBusy: Boolean,
     isConnected: Boolean,
+    onVerifyClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -616,13 +645,39 @@ private fun DeviceCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "ECDH Encrypted • SAS: $sasToken",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
+                    if (isVerified) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Verified & Encrypted • SAS: $sasToken",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "UNVERIFIED PEER • SAS: $sasToken",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (!isVerified && onVerifyClick != null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onVerifyClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Verify Peer (QR / SAS)")
+                    }
                 }
             }
 
@@ -644,7 +699,7 @@ private fun DeviceCard(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             when {
@@ -683,7 +738,7 @@ private fun DeviceCard(
                 if (isConnected) {
                     OutlinedButton(
                         onClick = onDisconnect,
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("Disconnect")

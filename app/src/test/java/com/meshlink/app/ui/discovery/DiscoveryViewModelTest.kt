@@ -3,6 +3,7 @@ package com.meshlink.app.ui.discovery
 import app.cash.turbine.test
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
+import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.every
@@ -27,6 +28,7 @@ class DiscoveryViewModelTest {
     private val testDispatcher get() = mainDispatcherRule.testDispatcher
     private val testScope get() = mainDispatcherRule.testScope
     private lateinit var nearbyRepo: NearbyRepository
+    private lateinit var deviceRepo: DeviceRepository
     private lateinit var viewModel: DiscoveryViewModel
 
     private val devicesFlow = MutableStateFlow<List<DiscoveredDevice>>(emptyList())
@@ -35,11 +37,12 @@ class DiscoveryViewModelTest {
     @Before
     fun setUp() {
         nearbyRepo = mockk(relaxed = true)
+        deviceRepo = mockk(relaxed = true)
 
         every { nearbyRepo.discoveredDevices } returns devicesFlow
         every { nearbyRepo.connectionStates } returns connectionStatesFlow
 
-        viewModel = mainDispatcherRule.track { DiscoveryViewModel(nearbyRepo) }
+        viewModel = mainDispatcherRule.track { DiscoveryViewModel(nearbyRepo, deviceRepo) }
     }
 
     @After

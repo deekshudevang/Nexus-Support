@@ -2,10 +2,12 @@ package com.meshlink.app.ui.discovery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.PendingConnectionRequest
+import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -23,8 +26,15 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DiscoveryViewModel @Inject constructor(
-    private val nearbyRepository: NearbyRepository
+    private val nearbyRepository: NearbyRepository,
+    private val deviceRepository: DeviceRepository
 ) : ViewModel() {
+
+    data class EndpointVerificationInfo(
+        val peerId: String,
+        val isVerified: Boolean,
+        val keyFingerprint: String
+    )
 
     val devices: StateFlow<List<DiscoveredDevice>> = nearbyRepository.discoveredDevices
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -52,6 +62,28 @@ class DiscoveryViewModel @Inject constructor(
 
     val sasTokens: StateFlow<Map<String, String>> = nearbyRepository.sasTokens
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val endpointVerifications: StateFlow<Map<String, EndpointVerificationInfo>> = combine(
+        nearbyRepository.connectionStates,
+        deviceRepository.getAllDevices()
+    ) { states, knownDevices ->
+        val deviceById = knownDevices.associateBy { it.deviceId }
+        states.keys.mapNotNull { endpointId ->
+            val peerId = nearbyRepository.peerDeviceIdForEndpoint(endpointId) ?: return@mapNotNull null
+            val known = deviceById[peerId] ?: return@mapNotNull null
+            endpointId to EndpointVerificationInfo(
+                peerId = peerId,
+                isVerified = known.isVerified,
+                keyFingerprint = HandshakeManager.computeKeyFingerprint(known.publicKey)
+            )
+        }.toMap()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun verifyPeer(peerDeviceId: String) {
+        viewModelScope.launch {
+            deviceRepository.markDeviceAsVerified(peerDeviceId)
+        }
+    }
 
     /** Emits Pair(endpointId, deviceName) when the UI should navigate to the Chat screen. */
     private val _navigateToChat = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 1)

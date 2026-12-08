@@ -2,8 +2,10 @@ package com.meshlink.app.ui.sos
 
 import android.content.Context
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
+import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
+import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.location.LocationTracker
@@ -43,6 +45,8 @@ class SosViewModelTest {
     private val meshRouter: MeshRouter = mockk(relaxed = true)
     private val nearbyRepository: NearbyRepository = mockk(relaxed = true)
     private val sosRepository: SosRepository = mockk(relaxed = true)
+    private val deviceRepository: DeviceRepository = mockk(relaxed = true)
+    private val handshakeManager: HandshakeManager = mockk(relaxed = true)
     private val sosBeaconAdvertiser: SosBeaconAdvertiser = mockk(relaxed = true)
     private val sosNonceGenerator: SosNonceGenerator = mockk(relaxed = true)
     private val aiCoordinator: OfflineAiCoordinator = mockk(relaxed = true)
@@ -73,6 +77,8 @@ class SosViewModelTest {
                 meshRouter = meshRouter,
                 nearbyRepository = nearbyRepository,
                 sosRepository = sosRepository,
+                deviceRepository = deviceRepository,
+                handshakeManager = handshakeManager,
                 sosBeaconAdvertiser = sosBeaconAdvertiser,
                 sosNonceGenerator = sosNonceGenerator,
                 aiCoordinator = aiCoordinator
