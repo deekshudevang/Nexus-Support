@@ -509,4 +509,46 @@ class MeshRouterTest {
         val expiredPacket = relayToD.copy(messageId = "SIM-3HOP-EXPIRED", hopCount = 3, maxHops = 3)
         assertEquals(RoutingResult.Drop, routerB.route("ep_c", expiredPacket, mapOf("ep_d" to "NODE_D")))
     }
+
+    @Test
+    fun `relayed SOS with 0 downstream peers persists to pending_messages and flushes when new peer connects`() = runTest {
+        val stored = mutableListOf<com.meshlink.app.domain.model.PendingMessage>()
+        coEvery { pendingMessageRepository.getAllPending() } answers { stored.toList() }
+        coEvery { pendingMessageRepository.enqueue(any()) } answers {
+            stored.add(firstArg())
+            Unit
+        }
+
+        val incomingSos = MeshPacket(
+            senderId = "NODE_ORIGIN",
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = """{"uuid":"SOS-MULE-001","senderId":"NODE_ORIGIN","emergencyType":"TRAPPED","severity":5,"message":"Hold and relay"}""",
+            timestamp = 1000L,
+            type = MeshPacket.PacketType.SOS,
+            messageId = "SOS-MULE-001",
+            originId = "NODE_ORIGIN",
+            finalDestId = MeshPacket.BROADCAST_DEST,
+            hopCount = 0,
+            maxHops = 7,
+            routeHistory = listOf("NODE_ORIGIN"),
+            priority = 10
+        )
+
+        // Only upstream peer ep_origin is connected -> 0 downstream forward targets right now
+        val result = meshRouter.route("ep_origin", incomingSos, mapOf("ep_origin" to "NODE_ORIGIN"))
+        assertTrue(result is RoutingResult.Processed)
+        val processed = result as RoutingResult.Processed
+        assertTrue(processed.forwardTargets.none { it.packet.type == MeshPacket.PacketType.SOS })
+
+        val persisted = stored.firstOrNull { it.packetJson.contains("SOS-MULE-001") }
+        assertTrue("Relayed SOS with 0 downstream peers must be queued in pending_messages", persisted != null)
+        assertEquals(10, persisted?.priority)
+
+        // Later a downstream peer NODE_GATEWAY connects -> flushPendingQueue yields the carried SOS
+        val flushed = meshRouter.flushPendingQueue(mapOf("ep_gw" to "NODE_GATEWAY"))
+        val forwardedTarget = flushed.firstOrNull { it.endpointId == "ep_gw" && it.packet.messageId == "SOS-MULE-001" }
+        assertTrue("Carried SOS must flush to newly connected downstream peer", forwardedTarget != null)
+        assertTrue(forwardedTarget!!.packet.routeHistory.contains(myDeviceId))
+        assertEquals("NODE_ORIGIN", forwardedTarget.packet.originId)
+    }
 }

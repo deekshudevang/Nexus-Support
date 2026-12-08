@@ -963,7 +963,7 @@ class MeshRouter(
         return msg
     }
 
-    private fun buildForwardTargets(
+    private suspend fun buildForwardTargets(
         packet: MeshPacket,
         fromEndpointId: String?,
         connectedPeers: Map<String, String>,
@@ -976,7 +976,7 @@ class MeshRouter(
             senderId     = myDeviceId   // we are the current hop sender
         )
 
-        return if (packet.isBroadcast) {
+        val targets = if (packet.isBroadcast) {
             // Flood to all connected peers except the one we received from
             connectedPeers.keys
                 .filter { it != fromEndpointId }
@@ -989,14 +989,25 @@ class MeshRouter(
                 // No known route — flood (excluding sender)
                 connectedPeers.keys
                     .filter { it != fromEndpointId }
-                    .also { eps ->
-                        if (eps.isEmpty() && !isForMe) {
-                            Timber.d("MeshRouter: no peers to forward to — packet will be lost")
-                        }
-                    }
                     .map { ep -> ForwardTarget(ep, forwardedPacket) }
             }
         }
+
+        if (targets.isEmpty() && !isForMe && packet.type != PacketType.SOS) {
+            Timber.d("MeshRouter: no peers to forward to — packet will be lost")
+        }
+
+        // Persist relayed SOS when 0 downstream peers are connected so the mule carries it
+        // in pending_messages until another peer connects and confirms a session.
+        if (targets.isEmpty() &&
+            packet.type == PacketType.SOS &&
+            packet.originId != myDeviceId &&
+            forwardedPacket.hopCount < forwardedPacket.maxHops
+        ) {
+            enqueuePending(forwardedPacket, packet.finalDestId, clock())
+        }
+
+        return targets
     }
 
     private fun findNextHop(
