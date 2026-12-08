@@ -1,0 +1,413 @@
+\documentclass[conference,a4paper]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,calc}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\def\UrlBreaks{\do\/\do\-\do\.\do\_}
+\Urlmuskip=0mu plus 2mu
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage{tabularx}
+\usepackage{balance}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{black!30},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  captionpos=b,
+  keywordstyle=\bfseries\color{blue!70!black},
+  commentstyle=\itshape\color{green!50!black},
+  stringstyle=\color{red!60!black},
+  xleftmargin=1.5em,
+  aboveskip=4pt,
+  belowskip=4pt
+}
+
+\newcommand{\safeimg}[2]{%
+  \IfFileExists{#1}{\includegraphics[#2]{#1}}{%
+    \fbox{\parbox[c][3cm][c]{0.9\linewidth}{\centering\scriptsize\ttfamily Missing image:\\\detokenize{#1}}}}}
+
+\hyphenation{Work-Man-ager Maps-forge Mesh-tastic}
+
+\IEEEoverridecommandlockouts
+\IEEEpubid{\makebox[\columnwidth]{XXX-X-XXXX-XXXX-X/XX/\$XX.00~\copyright~2026 IEEE \hfill}\hspace{\columnsep}\makebox[\columnwidth]{}}
+
+\begin{document}
+
+\title{Nexus Support: Decentralized Emergency Mesh Communication and Tactical Incident Coordination Platform}
+
+\author{
+\IEEEauthorblockN{
+Anu V. K.$^1$,
+Chandana C. D.$^1$,
+Deekshith G.$^1$,
+Kiran M. S.$^1$,
+Dr. Vani V. G.$^2$
+}
+\IEEEauthorblockA{
+Department of Computer Science and Engineering\\
+Government Engineering College, Hassan, Karnataka, India\\
+Email: \{anuvk13125, chandana16926, deekshudevang, kiranms880\}@gmail.com$^1$, [TODO: Guide Email]$^2$
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Large-scale earthquakes, floods, and power blackouts frequently disable cellular towers and centralized messaging systems during critical rescue hours, isolating disaster victims and impairing response coordination. This paper presents \textbf{Nexus Support}, an offline-first decentralized emergency mesh communication and tactical coordination platform. In Tier~1 (austere edge mesh), Android smartphones form multi-hop peer overlays via Google Nearby Connections (\texttt{P2P\_CLUSTER}) paired with software BLE GATT bindings for Meshtastic LoRa relays. Life-safety distress beacons receive Priority-10 (P10) scheduling ahead of routine chatter through descending-priority storage ordering and bounded congestion eviction. Local Room persistence is encrypted via 256-bit AES SQLCipher (schema v17), while multi-hop payloads apply ephemeral ECIES/AES-256-GCM envelopes alongside Keystore-backed Google Tink AEAD. An on-device MediaPipe AI assistant provides first-aid triage guidance guarded by regex rules and XML-fenced prompts (\texttt{AiSafetyGuard}). In Tier~2 (tactical command center), WorkManager outboxes authenticate HTTPS uploads via hardware-backed ECDSA P-256 signatures and anti-replay nonces to a FastAPI backend targeting PostgreSQL/PostGIS spatial indexing. A React~19.3 and Leaflet web console enforces Zero GPS Fabrication by quarantining unlocated alerts and pairs with offline Mapsforge vector tiles. Automated suites (199 passed backend pytest cases with 3 container-gated skips, 42 passed Vitest checks, and 485 passed Android tests; 726 total) verify correctness, while desktop JVM and SQLite benchmarks measured 116.38~$\mu$s mean P10 preemption and 0.011-to-203.21~ms backend latencies.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Delay-Tolerant Networking, Emergency Mesh Networking, Google Nearby Connections, Mapsforge, PostGIS, Priority Preemption, SQLCipher, Zero GPS Fabrication.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Natural catastrophes including flash floods, seismic events, cyclones, and structural collapses frequently sever commercial telecommunication backhaul and power grids. During these outages, conventional cellular voice, SMS, and internet messaging fail simultaneously~\cite{lu2017}. Trapped civilians cannot broadcast distress calls, while search-and-rescue (SAR) field units operate without shared situational awareness.
+
+Mobile ad-hoc and delay-tolerant mesh networking enable consumer devices to relay packets without fixed towers~\cite{perkins2003,vahdat2000}. However, deploying disaster overlays on stock smartphones introduces four core engineering constraints:
+\begin{enumerate}
+    \setlength{\itemsep}{1.5pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{High Network Churn:} Nodes move unpredictably and disconnect abruptly; topology-dependent routing imposes unsupportable control overhead.
+    \item \textbf{Buffer Saturation:} Concurrent broadcasts exhaust radio queues; without priority eviction, critical SOS frames are crowded out by routine chatter.
+    \item \textbf{Cryptographic Fragility \& Null Fabrication:} Plaintext beacons risk tampering, while substituting missing GPS locks with $(0.0, 0.0)$ corrupts dispatch maps.
+    \item \textbf{Edge AI Safety Risks:} Offline generative assistants must mitigate adversarial prompt injections that attempt to corrupt medical guidance.
+\end{enumerate}
+
+To address these gaps, this paper contributes \textbf{Nexus Support}, integrating:
+\begin{itemize}
+    \setlength{\itemsep}{1.5pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{Priority-Preemptive Edge Mesh:} An Android router over Google Nearby Connections~\cite{nearby} pairing a 200-entry LRU plus Bloom filter with Priority-10 (P10) eviction in a 100-entry queue.
+    \IEEEpubidadjcol
+    \item \textbf{Defense-in-Depth Security:} Ephemeral ECIES/AES-256-GCM envelopes, Keystore-backed Google Tink AEAD~\cite{tink}, SQLCipher 4.9.0 database encryption~\cite{sqlcipher}, and ECDSA P-256 request signing.
+    \item \textbf{Zero-Fabrication Spatial Dispatch:} A FastAPI~\cite{fastapi} and PostgreSQL/PostGIS~\cite{postgis} command backend (\texttt{geom Geometry(Point, 4326)} cast to \texttt{::geography}) quarantining missing fixes alongside Mapsforge offline tiles.
+    \item \textbf{Guarded Edge AI \& Verification:} Regex and XML-fenced first-aid triage mitigation (\texttt{AiSafetyGuard}) validated across 726 passing multi-tier automated checks.
+\end{itemize}
+
+\section{Related Works and Comparative Analysis}
+\subsection{Cellular Outage Limits and Early MANET Baselines}
+Wide-area disaster studies confirm that centralized cellular networks lose coverage rapidly when power and fiber trunks fail~\cite{lu2017}. Classical MANET routing protocols such as AODV~\cite{perkins2003} assume stable multi-hop paths and periodic control flooding, causing high route-break overhead under disaster mobility. TeamPhone~\cite{lu2017} demonstrated cellular failover and ad-hoc wake-up scheduling for trapped survivors yet omitted encrypted medical storage and multi-tenant spatial dispatch.
+
+\subsection{Mobile BLE Mesh and Delay-Tolerant Prioritization}
+Delay-Tolerant Networking (DTN) bridges partitioned topologies via store-carry-forward bundles~\cite{vahdat2000}. Recently, Hosseinkhani et al.~\cite{hosseinkhani2025} evaluated Mobile Bluetooth Mesh Networks under pedestrian mobility, showing flooding tolerates churn but incurs density-dependent overhead unless bounded. Rosas et al.~\cite{rosas2023} showed that urgency prioritization cuts disaster DTN delivery latency, while Krishnendu et al.~\cite{krishnendu2025} proposed optimized post-disaster DTN routing without integrated mobile encryption or cloud triage. Khalid et al.~\cite{khalid2023} surveyed flooding and injection attacks in intermittently connected DTNs, underscoring the need for replay protection. While Information-Centric Naming~\cite{jacobson2009} bounds replication, Nexus Support combines per-packet hop bounds (\texttt{maxHops}) with a 200-entry LRU plus 10,000-capacity Bloom filter and bounded P10 eviction queues.
+
+\subsection{Tactical Systems: ATAK and Meshtastic LoRa}
+The Android Team Awareness Kit (ATAK) provides tactical situational awareness using Cursor-on-Target messages across authorized public-safety deployments~\cite{tak}. Meshtastic offers open-source LoRa mesh networking~\cite{maizan2026,meshtastic}; indoor multi-floor evaluations show LoRa relays sharply improve non-line-of-sight packet delivery~\cite{maizan2026}, though users require dedicated sub-GHz hardware~\cite{meshtastic}. Nexus Support runs on unmodified Android smartphones over BLE/Wi-Fi Direct while providing software BLE GATT bindings for optional Meshtastic radios, as summarized in Table~\ref{tab:comparison}.
+
+\begin{table}[htbp]
+\caption{Comparative Analysis of Disaster Communication Approaches}
+\label{tab:comparison}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\columnwidth}{lYYYY}
+\toprule
+\textbf{Feature} & \textbf{Cellular~\cite{lu2017}} & \textbf{AODV/DTN~\cite{perkins2003,vahdat2000}} & \textbf{Meshtastic~\cite{maizan2026,meshtastic}} & \textbf{Nexus Support} \\
+\midrule
+Infrastructure & Cell towers & None (ad-hoc) & External LoRa RF & None (BLE/Wi-Fi P2P) \\
+Hardware & Smartphone & Smartphone & Dedicated radio & Unmodified phone (+ opt. LoRa) \\
+Priority & Carrier-gated & FIFO~\cite{vahdat2000} & Role/hop limits & P10 Preemption + Eviction \\
+Storage sec. & App-dependent & Unspecified~\cite{perkins2003} & Device flash & SQLCipher 4.9 + Keystore \\
+Transit sec. & Operator link & Unspecified~\cite{vahdat2000} & Pre-shared key & ECIES + AES-GCM / Tink \\
+Zero-GPS fix & Not enforced & Not enforced & Raw GPS/empty & Strict null quarantine \\
+Cloud dispatch & Carrier-bound & Local only & Opt. MQTT~\cite{meshtastic} & PostGIS~\cite{postgis} + ECDSA Sync \\
+Offline maps & Cached tiles & None & App cache~\cite{meshtastic} & Mapsforge \texttt{.map} + Grid \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{System Architecture and Mathematical Model}
+\subsection{Dual-Tier Topology}
+Nexus Support connects disconnected edge smartphones (Tier~1) to spatial incident operations (Tier~2) via an opportunistic WorkManager synchronization boundary (Fig.~\ref{fig:sys_arch}).
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize]
+  \draw[thick, fill=blue!3, rounded corners] (-0.4, 2.5) rectangle (8.4, 5.8);
+  \node[anchor=north west, font=\scriptsize\bfseries\color{blue!80!black}] at (-0.2, 5.75) {Tier 1: Edge Mesh (Nearby P2P + LoRa GATT)};
+
+  \node[rectangle, draw=black, fill=red!10, thick, rounded corners, align=center, text width=1.45cm, font=\tiny] (n1) at (0.75, 4.0) {\textbf{Victim}\\SOS P10\\Zero-Fab GPS};
+  \node[rectangle, draw=black, fill=blue!10, thick, rounded corners, align=center, text width=1.45cm, font=\tiny] (n2) at (2.95, 4.0) {\textbf{Relay}\\200-LRU+Bloom\\P10 Eviction};
+  \node[rectangle, draw=black, fill=yellow!15, thick, rounded corners, align=center, text width=1.45cm, font=\tiny] (n3) at (5.15, 4.0) {\textbf{Gateway}\\SQLCipher v17\\SyncWorker};
+  \node[rectangle, draw=black, fill=green!10, thick, rounded corners, align=center, text width=1.45cm, font=\tiny] (n4) at (7.35, 4.0) {\textbf{Responder}\\Downlink\\Assignment};
+
+  \draw[-{Latex[length=2mm]}, thick] (n1) -- (n2);
+  \draw[-{Latex[length=2mm]}, thick] (n2) -- (n3);
+  \draw[-{Latex[length=2mm]}, dashed, thick] (n3) -- (n4);
+
+  \draw[thick, fill=green!3, rounded corners] (-0.4, -0.6) rectangle (8.4, 2.1);
+  \node[anchor=north west, font=\bfseries\color{green!50!black}] at (-0.2, 2.05) {Tier 2: Tactical Command Center};
+
+  \node[rectangle, draw=black, fill=yellow!10, thick, rounded corners, align=center, text width=1.95cm, font=\tiny] (c1) at (1.25, 0.6) {\textbf{PostgreSQL/PostGIS 3.4}\\GiST \texttt{geom::geography}\\Alembic \texttt{h3d5e7f9a1b3}};
+  \node[rectangle, draw=black, fill=blue!10, thick, rounded corners, align=center, text width=1.85cm, font=\tiny] (c2) at (4.05, 0.6) {\textbf{FastAPI Backend}\\Python 3.14 + Redis\\ECDSA Auth \& RBAC};
+  \node[rectangle, draw=black, fill=purple!10, thick, rounded corners, align=center, text width=1.9cm, font=\tiny] (c3) at (6.85, 0.6) {\textbf{Tactical COP}\\React 19.3.1 / Vite 8.4\\Leaflet + Quarantine};
+
+  \draw[{Latex[length=2mm]}-{Latex[length=2mm]}, thick] (c1) -- (c2);
+  \draw[{Latex[length=2mm]}-{Latex[length=2mm]}, thick] (c2) -- (c3);
+
+  \draw[-{Latex[length=2mm]}, thick, dashed] (n3.south) -- node[right, font=\tiny] {HTTPS + ECDSA P-256} (n3.south |- c2.north);
+\end{tikzpicture}%
+}
+\caption{System Architecture of the Nexus Support Platform.}
+\label{fig:sys_arch}
+\end{figure}
+
+In Tier~1, civilian devices run an autonomous mesh overlay over Google Nearby Connections \texttt{P2P\_CLUSTER}~\cite{nearby}. When any gateway acquires backhaul connectivity, Tier~2 reconciles queued beacons over HTTPS following end-to-end distributed verification principles~\cite{saltzer1984}.
+
+\subsection{End-to-End Delivery Latency Model}
+Let $H$ denote the hop count from source $S$ to gateway $G$. Cumulative path delay $T_{\text{e2e}}$ is:
+\begin{equation}
+T_{\text{e2e}} = \sum_{i=1}^{H} \Bigl( T_{\text{proc}, i} + T_{\text{queue}, i} + T_{\text{tx}, i} + T_{\text{prop}, i} \Bigr)
+\label{eq:latency}
+\end{equation}
+Here, $T_{\text{proc}, i}$ is cryptographic and deduplication time, $T_{\text{queue}, i}$ is queuing delay, $T_{\text{tx}, i} = L / R_i$ is serialization time, and $T_{\text{prop}, i}$ is radio propagation time. For P10 SOS traffic:
+\begin{equation}
+T_{\text{queue}, i}^{\text{P10}} \approx 0 \quad \text{when non-P10 entries exist to evict}
+\label{eq:p10_latency}
+\end{equation}
+because P10 packets evict older lower-priority items and drain before routine traffic. When the 100-entry queue is already saturated exclusively with P10 frames, wait delay is bounded by queue depth and radio drain rate.
+
+\subsection{Geospatial Proximity Filtering}
+Incident and responder coordinates project onto WGS~84 (EPSG:4326) stored as \texttt{geom Geometry(Point, 4326)} with GiST indexing on \texttt{geom::geography}:
+\begin{equation}
+\text{geom} = \text{ST\_SetSRID}\bigl(\text{ST\_MakePoint}(\text{lon}, \text{lat}),\, 4326\bigr)
+\label{eq:spatial_point}
+\end{equation}
+Same-tenant duplicate and proximity candidates within radius $R_m$ meters satisfy:
+\begin{equation}
+\mathcal{C}(R_m) = \bigl\{\, e \in \text{Incidents}_{\text{org}} \mid d_{\text{geo}}(\text{geom}_e::\text{geog},\, \text{pt}) \le R_m \,\bigr\}
+\label{eq:spatial_filter}
+\end{equation}
+evaluated via PostGIS \texttt{ST\_DWithin} with bind parameters and tenant isolation, as shown in Listing~\ref{lst:postgis}.
+
+\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}[language=SQL,caption={Tenant-Scoped PostGIS Proximity Query (\texttt{incident\_service.py})},label={lst:postgis}]
+SELECT id,
+       ST_Distance(geom::geography,
+         ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography) AS dist_m
+FROM incidents
+WHERE organization_id = :org_id AND geom IS NOT NULL
+  AND ST_DWithin(geom::geography,
+        ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, :radius_m)
+ORDER BY dist_m ASC;
+\end{lstlisting}
+\end{minipage}
+
+\subsection{Cryptographic Envelope and Gateway Authentication}
+Confidentiality, offline storage protection, and uplink authenticity combine three primitives:
+\begin{enumerate}
+    \setlength{\itemsep}{1.5pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{Symmetric Payload Encryption:} Payloads apply AES-256-GCM~\cite{nistgcm} (12-byte random nonce and 128-bit tag) via JCE in multi-hop ECIES envelopes and Google Tink AEAD~\cite{tink} in Keystore-backed storage:
+    \begin{equation}
+    (N, C, T) = \text{AES-GCM-Enc}(K_{\text{sym}},\, M,\, [\text{AAD}])
+    \label{eq:aead}
+    \end{equation}
+    \item \textbf{Asymmetric Key Encapsulation:} Ephemeral ECDH P-256 (\texttt{secp256r1}) derives $K_{\text{sym}}$ via HKDF-SHA256 under $PK_{\text{recipient}}$:
+    \begin{equation}
+    C_{\text{key}} = \text{ECIES-HKDF-SHA256}(PK_{\text{recipient}},\, K_{\text{sym}})
+    \label{eq:ecies}
+    \end{equation}
+    \item \textbf{Gateway Request Signature:} \texttt{ProductionKeyManager} signs the canonical UTF-8 request tuple using Keystore ECDSA P-256 (\texttt{SHA256withECDSA}, hashing $m_{\text{canon}}$ directly once inside ECDSA rather than outer double-hashing):
+    \begin{equation}
+    \sigma = \text{ECDSA-P256-Sign}\bigl(SK_{\text{device}},\, m_{\text{canon}}\bigr)
+    \label{eq:sign}
+    \end{equation}
+    where $m_{\text{canon}} = \text{method} \mathbin{\Vert} \text{path} \mathbin{\Vert} ts \mathbin{\Vert} \text{nonce} \mathbin{\Vert} \text{SHA256}(\text{body})$.
+\end{enumerate}
+
+\section{Core Protocols and Routing Algorithms}
+\subsection{Priority-Preemptive Mesh Forwarding (MeshRouter)}
+Under congestion, \texttt{MeshRouter.kt} executes duplicate/loop suppression, hop-limit enforcement, local delivery, and bounded P10 eviction with descending-priority scheduling (\texttt{ORDER BY priority DESC, enqueuedAt ASC}), as formalized in Algorithm~\ref{alg:meshrouter}.
+
+\begin{algorithm}[htbp]
+\caption{Priority-Preemptive Mesh Forwarding (\texttt{MeshRouter})}
+\label{alg:meshrouter}
+\begin{algorithmic}[1]
+\REQUIRE Packet $p$, capacity $C_{\max} = 100$, cache $D$ (200-LRU + Bloom)
+\ENSURE Decision (\texttt{DROP}, \texttt{DELIVER}, or \texttt{ENQUEUED})
+\IF{$D.\text{isAlreadySeen}(p.\text{messageId},\, p.\text{priority} \ge 10)$}
+    \RETURN \texttt{DROP\_DUPLICATE}
+\ENDIF
+\STATE $D.\text{markSeen}(p.\text{messageId})$
+\IF{$p.\text{hopCount} \ge p.\text{maxHops}$ \textbf{or} $\text{myId} \in p.\text{routeHistory}$}
+    \RETURN \texttt{DROP\_TTL\_OR\_LOOP}
+\ENDIF
+\IF{$p.\text{isForMe}$ \textbf{or} $p.\text{isBroadcast}$}
+    \STATE $\text{DecryptAndPersist}(p)$
+\ENDIF
+\IF{$\text{NeedStoreAndForward}(p)$}
+    \IF{$\text{Queue}.\text{size}() \ge C_{\max}$}
+        \STATE $v \leftarrow \arg\min_{x \in \text{Queue}} (x.\text{priority},\, x.\text{enqueuedAt})$
+        \IF{$v.\text{priority} \le p.\text{priority}$}
+            \STATE $\text{Queue}.\text{remove}(v)$
+            \STATE $\text{PriorityEnqueue}(\text{Queue},\, p)$ \COMMENT{priority DESC, enqueuedAt ASC}
+            \RETURN \texttt{PREEMPTED\_AND\_ENQUEUED}
+        \ELSE
+            \RETURN \texttt{DROP\_CONGESTION}
+        \ENDIF
+    \ENDIF
+    \STATE $\text{PriorityEnqueue}(\text{Queue},\, p)$
+    \RETURN \texttt{ENQUEUED}
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Authenticated Outbox Synchronization}
+When cellular or Wi-Fi backhaul returns, Android WorkManager~\cite{workmanager} invokes \texttt{GatewaySyncWorker} to gather all unsynced SQLCipher SOS records (\texttt{cloudSynced = false}) alongside pending assignment updates and transmit them over HTTPS using ECDSA P-256 signed headers (\texttt{X-Device-Id}, timestamp, single-use nonce, signature; $\pm 300\text{ s}$ anti-replay window). Replayed nonces or invalid signatures return HTTP~401, while revoked credentials or cross-tenant \texttt{X-Organization-Id} spoofing return HTTP~403; on either HTTP~401 or HTTP~403, the worker immediately terminates (\texttt{Result.failure()}) without retry, reserving exponential backoff (\texttt{Result.retry()}) for HTTP~429 and transient socket errors.
+
+\subsection{Incident and Assignment Finite State Machine}
+Responder dispatch follows a strict six-state monotonic finite state machine enforced in \texttt{dispatch\_service.py}:
+\begin{equation*}
+\begin{split}
+\text{PROPOSED} &\to \text{DISPATCHED} \to \text{ACCEPTED} \to \text{EN\_ROUTE}\\
+&\to \text{ON\_SCENE} \to \text{COMPLETED}
+\end{split}
+\end{equation*}
+Out-of-order jumps (e.g., \texttt{DISPATCHED} directly to \texttt{COMPLETED}) are rejected with HTTP~409 Conflict; reaching \texttt{COMPLETED} automatically returns the responder to \texttt{AVAILABLE}.
+
+\subsection{Zero-Fabrication Charter and Offline Vector Maps}
+SOS beacons missing a GNSS fix persist strictly \texttt{null} coordinates instead of defaulting to $(0.0, 0.0)$. The React~19.3.1 / Leaflet tactical console quarantines unlocated packets into an \texttt{AWAITING GPS FIX} drawer. On mobile devices, offline basemaps use compressed Mapsforge \texttt{.map} binary vector tiles~\cite{mapsforge}; \texttt{MapGridSnapper} snaps user location requests to $0.08^\circ$ grid cells ($\approx 8.9\text{ km}$) so exact survivor coordinates never leak during map region prefetching.
+
+\section{Simulation Results and Empirical Verification}
+\subsection{Multi-Tier Verification Suites}
+Quality assurance spans four complementary tiers: automated Android module tests, large-scale JVM mesh simulation (\texttt{LargeScaleMeshSimTest}, up to 20 nodes), FastAPI pytest integration suites, and localized physical-pair (2 Android handsets) UI/encryption/AI captures. As detailed in Table~\ref{tab:test_results}, 726 automated tests passed across Android (485), Python backend (199 passed, 3 container-gated PostgreSQL/Redis skips), and React frontend (42 Vitest checks across 9 files).
+
+\begin{table}[htbp]
+\caption{Automated Verification Test Suite Results (726 Total Passed)}
+\label{tab:test_results}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{lYYY}
+\toprule
+\textbf{Suite Tier} & \textbf{Runner / Tools} & \textbf{Result} & \textbf{Verified Scope} \\
+\midrule
+Cloud Backend & Pytest & 199 passed, 3 skipped (274.69\,s) & ECDSA anti-replay, RBAC, SOS sync, dispatch FSM (3 Docker skips) \\
+Web Frontend & Vitest 5.1.2 & 42 passed (9 files, 6.29\,s) & TacticalMap, WS backfill, Zero-Fab badges, Vite 8.4 \\
+Android Modules & Gradle JUnit / Robolectric & 485 passed (0 failed, 1\,m 59\,s) & \texttt{app}: 258, \texttt{mesh}: 144, \texttt{data}: 29, \texttt{crypto}: 28, \texttt{domain}: 26 (Room v17, SQLCipher 4.9, Tink 1.24) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Measured Runtime and Latency Benchmarks}
+Table~\ref{tab:latency} reports real warmup-trimmed runtime benchmarks executed on an Intel Core Ultra~7~155H (16~cores / 22~threads), 16~GB RAM, Windows~11 workstation using Desktop JVM~21.0.12.1 (\texttt{MeshRouterPreemptionBenchmarkTest}, 500 JIT warmup + 1,000 saturated 100-entry runs) and Python~3.14.6 FastAPI \texttt{TestClient} against an isolated SQLite test database. Importantly, P10 preemption latency (116.38~$\mu$s mean) was measured on a desktop JVM rather than on mobile ARM hardware, while PostGIS \texttt{ST\_DWithin} sub-10~ms execution remains an unmeasured \textit{design target} because Docker/PostgreSQL are absent locally. Even after discarding warm-up calls, occasional $\approx$3.05--3.44~s Windows synchronous SQLite commit spikes (\texttt{Max} column) raise arithmetic means above p95 for \texttt{/ack} and incident creation.
+
+\begin{table}[htbp]
+\caption{Desktop-Host Latency Benchmarks (JVM 21 / SQLite DB, in ms)}
+\label{tab:latency}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Operation} & \textbf{$N$} & \textbf{Mean} & \textbf{p50} & \textbf{p95} & \textbf{Max} \\
+\midrule
+P10 Preempt (JVM) & 1,000 & 0.116 & 0.088 & 0.198 & 9.010 \\
+WS Fan-out (25 sub) & 30 & 0.011 & 0.010 & 0.015 & 0.045 \\
+ACK Sync (\texttt{/ack}) & 100 & 47.52 & 16.21 & 24.82 & 3,048.90 \\
+Incident Create & 50 & 87.86 & 25.27 & 35.65 & 3,078.73 \\
+Dispatch Assign & 50 & 29.38 & 27.97 & 43.49 & 53.53 \\
+SOS Sync (\texttt{/sos/sync}) & 200 & 203.21 & 58.79 & 690.32 & 3,442.78 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Application Screens and Offline AI Mitigation}
+The Android UI in Jetpack Compose~\cite{compose} adopts a dark tactical palette (Fig.~\ref{fig:app_screens}). Fig.~\ref{fig:app_screens}(a) shows the Mesh Debug Dashboard tracking deduplicated events and VectorClock state; Fig.~\ref{fig:app_screens}(b) illustrates local inference on the Nexus Offline AI Assistant; Fig.~\ref{fig:app_screens}(c) presents App Settings exposing Nearby Wi-Fi/BLE mesh, Meshtastic LoRa GATT, and Offline AI readiness controls; and Fig.~\ref{fig:app_screens}(d) shows severe bleeding triage guidance guarded by \texttt{AiSafetyGuard}. Regex filtering paired with XML context fencing serves as an explicit prompt-injection \emph{mitigation}, not formal proof against unseen adversarial prompts. Web COP live captures remain a pending visual artifact (\texttt{[TODO]}).
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{0.48\columnwidth}
+  \centering
+  \safeimg{figures/screen_ai_ready.png}{width=0.78\linewidth}
+  \centerline{\scriptsize (a) Mesh Debug Dashboard}
+\end{minipage}
+\hfill
+\begin{minipage}[b]{0.48\columnwidth}
+  \centering
+  \safeimg{figures/screen_ai_general.png}{width=0.78\linewidth}
+  \centerline{\scriptsize (b) Offline AI Assistant Query}
+\end{minipage}
+\vskip 2pt
+\begin{minipage}[b]{0.48\columnwidth}
+  \centering
+  \safeimg{figures/screen_mesh_debug.png}{width=0.78\linewidth}
+  \centerline{\scriptsize (c) App Settings \& AI Status}
+\end{minipage}
+\hfill
+\begin{minipage}[b]{0.48\columnwidth}
+  \centering
+  \safeimg{figures/device_emergency_bleeding.png}{width=0.78\linewidth}
+  \centerline{\scriptsize (d) Severe Bleeding Guidance}
+\end{minipage}
+\caption{Physical Android Application Screens Matching Live Captures.}
+\label{fig:app_screens}
+\end{figure}
+
+\subsection{Health Diagnostic Verification}
+The live FastAPI \texttt{GET /health} endpoint verifies database reachability and Alembic migration state at head \texttt{h3d5e7f9a1b3} (Listing~\ref{lst:health}).
+
+\begin{lstlisting}[language={},caption={Measured Output -- \texttt{GET /health} Endpoint (Stamping \texttt{h3d5e7f9a1b3})},label={lst:health}]
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "environment": "development",
+  "database_connected": true,
+  "migration_head": "h3d5e7f9a1b3",
+  "timestamp": 1796561492,
+  "service": "MeshLink Gateway Backend"
+}
+\end{lstlisting}
+
+\section{Conclusion and Future Scope}
+\balance
+This paper presented \textbf{Nexus Support}, a dual-tier offline-first emergency mesh communication and tactical coordination system unifying Google Nearby Connections P10 preemption queues, ephemeral ECIES/AES-256-GCM plus Google Tink encryption, ECDSA P-256 WorkManager gateway synchronization, Mapsforge privacy-grid offline maps, and Zero GPS Fabrication in a React~19.3/Leaflet console. Multi-tier regression suites (726 passed, 3 container-gated skips) confirm state-machine invariants, replay rejection, and deterministic 20-node simulation delivery, while desktop benchmarks measured sub-millisecond queue preemption and SQLite API timings.
+
+Key practical limitations scope future work: physical on-device checks covered only a localized pair (2 Android handsets) without multi-node outdoor RF fading trials, P10 preemption latency awaits ARM mobile profiling alongside live PostGIS container \texttt{EXPLAIN ANALYZE} measurements, and hardware SX1262 LoRa bench testing plus Cursor-on-Target interoperability remain next-phase targets.
+
+\section*{Acknowledgment}
+This work was carried out under the VTU BCS586 B.E. Mini Project curriculum of Visvesvaraya Technological University, Belagavi. The authors thank Principal Dr.~Girish D.~P., Guide and Head of Department Dr.~Vani V.~G., and Mini Project Coordinator Dr.~Ranganatha S., Department of CSE, Government Engineering College, Hassan, for their guidance and support.
+
+\begin{thebibliography}{00}
+\bibitem{lu2017} Z. Lu, G. Cao, and T. La Porta, ``TeamPhone: Networking Smartphones for Disaster Recovery,'' \textit{IEEE Trans. Mobile Comput.}, vol. 16, no. 12, pp. 3554--3567, Dec. 2017, doi: 10.1109/TMC.2017.2695452.
+\bibitem{perkins2003} C. E. Perkins, E. Belding-Royer, and S. Das, ``Ad hoc On-Demand Distance Vector (AODV) Routing,'' IETF RFC 3561, Jul. 2003, doi: 10.17487/RFC3561.
+\bibitem{vahdat2000} A. Vahdat and D. Becker, ``Epidemic Routing for Partially-Connected Ad Hoc Networks,'' Dept. Comput. Sci., Duke Univ., Durham, NC, USA, Tech. Rep. CS-200006, 2000.
+\bibitem{nearby} Google Developers, ``Nearby Connections API Overview,'' Google LLC. Available: \url{https://developers.google.com/nearby/connections/overview}. Accessed: Dec. 06, 2026.
+\bibitem{tink} Google Security Team, ``Google Tink Cryptographic Library,'' Google LLC. Available: \url{https://developers.google.com/tink}. Accessed: Dec. 06, 2026.
+\bibitem{sqlcipher} Zetetic LLC, ``SQLCipher Documentation -- Full Database Encryption for SQLite,'' Zetetic LLC. Available: \url{https://www.zetetic.net/sqlcipher/documentation/}. Accessed: Dec. 06, 2026.
+\bibitem{fastapi} S. Ramirez, ``FastAPI Framework Documentation,'' FastAPI. Available: \url{https://fastapi.tiangolo.com}. Accessed: Dec. 06, 2026.
+\bibitem{postgis} PostGIS Project Steering Committee, ``PostGIS Spatial Objects for PostgreSQL -- \texttt{ST\_DWithin} Reference,'' OSGeo. Available: \url{https://postgis.net/docs/ST_DWithin.html}. Accessed: Dec. 06, 2026.
+\bibitem{hosseinkhani2025} Z. Hosseinkhani, C. Gomez, and M. Nabi, ``Mobile Bluetooth Mesh Networks: Performance Evaluation of a Novel Concept,'' \textit{IEEE Sensors J.}, vol. 25, no. 8, pp. 14124--14136, Apr. 2025, doi: 10.1109/JSEN.2025.3545249.
+\bibitem{rosas2023} E. Rosas, O. Andrade, and N. Hidalgo, ``Effective communication for message prioritization in DTN for disaster scenarios,'' \textit{Peer-to-Peer Netw. Appl.}, vol. 16, no. 1, pp. 368--382, Jan. 2023, doi: 10.1007/s12083-022-01416-2.
+\bibitem{krishnendu2025} C. J. Krishnendu, R. Sreenidhi, and V. N. J. Robert, ``Disaster Delay Tolerant Network: An Optimized Framework for Reliable Post-Disaster Communication,'' in \textit{Proc. Int. Conf. Emerg. Res. Comput. Sci. (ICERCS)}, 2025, pp. 1--7, doi: 10.1109/ICERCS65898.2025.11581118.
+\bibitem{khalid2023} W. Khalid, N. Ahmed, S. Khan, Z. Ullah, and Y. Javed, ``Simulative Survey of Flooding Attacks in Intermittently Connected Vehicular Delay Tolerant Networks,'' \textit{IEEE Access}, vol. 11, pp. 75628--75656, 2023, doi: 10.1109/ACCESS.2023.3297439.
+\bibitem{jacobson2009} V. Jacobson, D. K. Smetters, J. D. Thornton, M. F. Plass, N. H. Briggs, and R. L. Braynard, ``Networking Named Content,'' in \textit{Proc. 5th Int. Conf. Emerg. Netw. Exp. Technol. (CoNEXT)}, Rome, Italy, 2009, pp. 1--12, doi: 10.1145/1658939.1658941.
+\bibitem{tak} TAK Product Center, ``Team Awareness Kit (TAK) \& Android Team Awareness Kit (ATAK) Overview,'' U.S. Dept. of Homeland Security. Available: \url{https://tak.gov/}. Accessed: Dec. 06, 2026.
+\bibitem{maizan2026} N. H. N. Maizan, N. F. Abdullah, M. Zennaro, H. A. H. Alobaidy, A. Abu-Samah, and R. Nordin, ``Communication and Energy Consumption Performance of a Multi-Floor Indoor Meshtastic-Based LoRa Mesh Network,'' \textit{IET Commun.}, vol. 20, no. 1, Art. no. e70221, 2026, doi: 10.1049/cmu2.70221.
+\bibitem{meshtastic} Meshtastic Project, ``Meshtastic: Open Source Off-Grid Decentralized Mesh Communication,'' Available: \url{https://meshtastic.org/}. Accessed: Dec. 06, 2026.
+\bibitem{saltzer1984} J. H. Saltzer, D. P. Reed, and D. D. Clark, ``End-to-End Arguments in System Design,'' \textit{ACM Trans. Comput. Syst.}, vol. 2, no. 4, pp. 277--288, Nov. 1984, doi: 10.1145/357401.357402.
+\bibitem{nistgcm} M. Dworkin, ``Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC,'' Nat. Inst. Stand. Technol. (NIST), Gaithersburg, MD, USA, NIST SP 800-38D, Nov. 2007, doi: 10.6028/NIST.SP.800-38D.
+\bibitem{workmanager} Android Developers, ``WorkManager: Persistent Work on Android,'' Google LLC. Available: \url{https://developer.android.com/topic/libraries/architecture/workmanager}. Accessed: Dec. 06, 2026.
+\bibitem{mapsforge} Mapsforge Project, ``Mapsforge Open-Source Offline Vector Map Library,'' Available: \url{https://mapsforge.org/}. Accessed: Dec. 06, 2026.
+\bibitem{compose} Android Developers, ``Jetpack Compose Modern Android UI Toolkit,'' Google LLC. Available: \url{https://developer.android.com/jetpack/compose}. Accessed: Dec. 06, 2026.
+\end{thebibliography}
+
+\end{document}
