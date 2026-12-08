@@ -1,10 +1,10 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 1 — Task 1.1 Complete (Next: Task 1.3)  
+**Phase:** PHASE 1 — Task 1.3 Complete (Next: Task 1.4)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Tasks 1.5a, 1.5b, and 1.1 complete: ENVIRONMENT allowlist, fail-closed staging/production parity, Redis-only WS tickets outside dev/test, and CI zero-skip gate verified; next task: 1.3 Backend lockfile split & SBOM)`
+**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Tasks 1.5a, 1.5b, 1.1, and 1.3 complete: runtime/dev split lockfiles with SHA-256 --require-hashes, pytest removed from prod Dockerfile, CycloneDX SBOMs + pip/npm audit in CI, and SLSA release provenance attestations verified; next task: 1.4 Parser fuzz & property tests)`
 
 ---
 

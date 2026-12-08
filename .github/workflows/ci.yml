@@ -143,12 +143,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
-          cache-dependency-path: cloud/backend/requirements.lock
+          cache-dependency-path: cloud/backend/requirements-dev.lock
 
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r cloud/backend/requirements.lock
+          pip install --require-hashes -r cloud/backend/requirements-dev.lock
 
       - name: Run Pytest Test Suite
         run: |
@@ -335,15 +335,30 @@ jobs:
 
       - name: Check Backend Dependencies & Ruff Static Gate
         run: |
-          python -m pip install -r cloud/backend/requirements.lock pip-audit ruff
-          pip-audit -r cloud/backend/requirements.lock
+          python -m pip install --require-hashes -r cloud/backend/requirements-dev.lock
+          python -m pip install pip-audit ruff
+          pip-audit --require-hashes --disable-pip -r cloud/backend/requirements.lock
+          pip-audit --require-hashes --disable-pip -r cloud/backend/requirements-dev.lock
           ruff check cloud/backend --select E9,F63,F7,F82
 
-      - name: Generate Dependency SBOM Artifacts
+      - name: Generate CycloneDX SBOM Artifacts
         run: |
           mkdir -p sbom-artifacts
-          python -m pip list --format=json > sbom-artifacts/backend-pip-sbom.json
-          (cd cloud/frontend && npm ls --json --omit=dev > ../../sbom-artifacts/frontend-npm-sbom.json || true)
+          pip-audit --require-hashes --disable-pip -r cloud/backend/requirements.lock -f cyclonedx-json -o sbom-artifacts/backend-runtime-cyclonedx.json
+          pip-audit --require-hashes --disable-pip -r cloud/backend/requirements-dev.lock -f cyclonedx-json -o sbom-artifacts/backend-dev-cyclonedx.json
+          (cd cloud/frontend && npm sbom --omit=dev --sbom-format=cyclonedx --sbom-type=application > ../../sbom-artifacts/frontend-cyclonedx.json)
+          python - <<'PY'
+          import json, pathlib
+          for name in (
+              "sbom-artifacts/backend-runtime-cyclonedx.json",
+              "sbom-artifacts/backend-dev-cyclonedx.json",
+              "sbom-artifacts/frontend-cyclonedx.json",
+          ):
+              doc = json.loads(pathlib.Path(name).read_text(encoding="utf-8"))
+              assert doc.get("bomFormat") == "CycloneDX", f"{name} missing CycloneDX bomFormat"
+              assert len(doc.get("components", [])) > 0, f"{name} has empty components"
+              print(f"Verified CycloneDX SBOM {name}: {len(doc['components'])} components (spec {doc.get('specVersion')})")
+          PY
 
       - name: Upload SBOM Artifacts
         uses: actions/upload-artifact@v4
@@ -424,7 +439,8 @@ jobs:
       - name: Install Backend, Frontend & Playwright Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r cloud/backend/requirements.lock pytest playwright
+          pip install --require-hashes -r cloud/backend/requirements-dev.lock
+          pip install playwright
           python -m playwright install --with-deps chromium
           cd cloud/frontend && npm ci
 

@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   android-release:
@@ -53,6 +55,17 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
+      - name: Generate Release Checksums
+        run: |
+          sha256sum app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab > SHA256SUMS.txt
+
+      - name: Attest Android Release Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -61,6 +74,7 @@ jobs:
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
             app/build/outputs/mapping/release/mapping.txt
+            SHA256SUMS.txt
 
   container-release:
     name: Build & Push Production Containers
@@ -81,25 +95,55 @@ jobs:
         run: echo "prefix=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Build and Push Backend Image
+        id: backend-img
         uses: docker/build-push-action@v6
         with:
           context: ./cloud/backend
           push: true
+          provenance: mode=max
+          sbom: true
           tags: ghcr.io/${{ steps.repo.outputs.prefix }}/backend:${{ github.ref_name }}
 
       - name: Build and Push Map Generator Image
+        id: mapgen-img
         uses: docker/build-push-action@v6
         with:
           context: ./cloud/map-generator
           push: true
+          provenance: mode=max
+          sbom: true
           tags: ghcr.io/${{ steps.repo.outputs.prefix }}/map-generator:${{ github.ref_name }}
 
       - name: Build and Push Frontend Image
+        id: frontend-img
         uses: docker/build-push-action@v6
         with:
           context: ./cloud/frontend
           push: true
+          provenance: mode=max
+          sbom: true
           build-args: |
             VITE_API_URL=${{ vars.PROD_VITE_API_URL }}
             VITE_WS_URL=${{ vars.PROD_VITE_WS_URL }}
           tags: ghcr.io/${{ steps.repo.outputs.prefix }}/frontend:${{ github.ref_name }}
+
+      - name: Attest Backend Image Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ steps.repo.outputs.prefix }}/backend
+          subject-digest: ${{ steps.backend-img.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest Map Generator Image Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ steps.repo.outputs.prefix }}/map-generator
+          subject-digest: ${{ steps.mapgen-img.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest Frontend Image Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ steps.repo.outputs.prefix }}/frontend
+          subject-digest: ${{ steps.frontend-img.outputs.digest }}
+          push-to-registry: true
