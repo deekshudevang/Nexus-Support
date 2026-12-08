@@ -142,11 +142,20 @@ class SosViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val active = sosRepository.getActiveLocalSos()
-                if (active != null && (active.status == SosPacketData.SosStatus.PENDING || active.status == SosPacketData.SosStatus.SENT)) {
+                if (active != null && (
+                        active.status == SosPacketData.SosStatus.PENDING ||
+                            active.status == SosPacketData.SosStatus.SENT ||
+                            active.status == SosPacketData.SosStatus.FAILED
+                        )
+                ) {
                     Timber.i("SosViewModel: Recovered active unacknowledged SOS from durable storage: uuid=${active.uuid}")
                     activeSosMessageId = active.uuid
                     _isBroadcasting.value = true
-                    _deliveryStatus.value = if (active.status == SosPacketData.SosStatus.SENT) SosDeliveryState.TRANSMITTING else SosDeliveryState.PENDING
+                    _deliveryStatus.value = if (active.status == SosPacketData.SosStatus.PENDING) {
+                        SosDeliveryState.PENDING
+                    } else {
+                        SosDeliveryState.TRANSMITTING
+                    }
                     startRetryLoop(active)
                 }
             } catch (t: Throwable) {

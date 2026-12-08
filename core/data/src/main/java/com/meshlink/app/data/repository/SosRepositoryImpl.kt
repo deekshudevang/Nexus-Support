@@ -54,7 +54,7 @@ class SosRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateSosStatus(uuid: String, status: SosPacketData.SosStatus) {
-        sosPacketDao.updateStatus(uuid, status.name)
+        sosPacketDao.updateStatusIfNotTerminal(uuid, status.name)
     }
 
     override suspend fun acknowledgeSos(uuid: String): Boolean {

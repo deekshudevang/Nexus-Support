@@ -29,16 +29,19 @@ interface SosPacketDao {
     @Query("UPDATE sos_packets SET status = :status WHERE uuid = :uuid")
     suspend fun updateStatus(uuid: String, status: String)
 
+    @Query("UPDATE sos_packets SET status = :status WHERE uuid = :uuid AND status NOT IN ('DELIVERED', 'ACKNOWLEDGED')")
+    suspend fun updateStatusIfNotTerminal(uuid: String, status: String)
+
     @Query("DELETE FROM sos_packets WHERE timestamp < :cutoffTimestamp")
     suspend fun deleteOlderThan(cutoffTimestamp: Long)
 
     @Query("SELECT * FROM sos_packets WHERE uuid = :uuid LIMIT 1")
     suspend fun getByUuid(uuid: String): SosPacketEntity?
 
-    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT') ORDER BY timestamp DESC LIMIT 1")
+    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT' OR (status = 'FAILED' AND cloudSynced = 0)) ORDER BY timestamp DESC LIMIT 1")
     suspend fun getActiveLocal(senderId: String): SosPacketEntity?
 
-    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT') ORDER BY timestamp DESC LIMIT 1")
+    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT' OR (status = 'FAILED' AND cloudSynced = 0)) ORDER BY timestamp DESC LIMIT 1")
     fun getActiveLocalFlow(senderId: String): Flow<SosPacketEntity?>
 
     @Query("DELETE FROM sos_packets WHERE uuid = :uuid")

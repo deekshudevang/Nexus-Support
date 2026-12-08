@@ -356,7 +356,7 @@ class GatewaySyncWorker private constructor(
                 if (receipt.uuid.isNotBlank() && receipt.synced) {
                     sosDao.markCloudSynced(receipt.uuid)
                     val matching = packetsToSync.find { it.uuid == receipt.uuid }
-                    if (matching != null && matching.status in setOf("PENDING", "SENT", "RELAYED")) {
+                    if (matching != null && matching.status in setOf("PENDING", "SENT", "RELAYED", "FAILED")) {
                         sosDao.updateStatus(receipt.uuid, "DELIVERED")
                     }
                     reconciledCount++
