@@ -16,7 +16,7 @@
 ---
 
 > **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an engineering system under production hardening. Automated JVM unit/Robolectric tests (`:core:domain:test`, `:core:crypto:test`, `:core:data:test`, `:core:mesh:test`, `:app:testDebugUnitTest` — **479 passed**), Android `lintDebug`, `assembleDebug`, non-debuggable R8 `assembleStaging`, backend `pytest` (**198 passed, 3 skipped** — SQLite suites passing cleanly, Postgres/Redis integration tests gated on Docker), and frontend Vitest (**41 passed**) + production Vite build (with runtime `/config.json` support) are verified locally against Alembic head `h3d5e7f9a1b3`. Android push alerts rely on foreground `NearbyService` notifications + `BootCompletedReceiver` tap-to-resume + WorkManager downlink polling (no Firebase SDK / `google-services.json` compiled in the APK; server-side FCM/WebPush fallback lives in `cloud/backend`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, live Docker PostGIS/Redis runs, live FCM delivery, live Playwright E2E against running containers, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
+> Nexus Support is an engineering system under active v1.0 beta hardening. Automated JVM unit/Robolectric tests (`:core:domain:test`, `:core:crypto:testDebugUnitTest`, `:core:data:testDebugUnitTest`, `:core:mesh:testDebugUnitTest`, `:app:testDebugUnitTest` — **493 passed**), Android `lintDebug`, `assembleDebug`, non-debuggable R8 `assembleStaging`, backend `pytest` (**205 passed, 3 skipped** — SQLite suites passing cleanly, Postgres/Redis integration tests gated on Docker), and frontend Vitest (**45 passed**) + production Vite build (with runtime `/config.json` support) are verified locally against Alembic head `h3d5e7f9a1b3`. Android push alerts rely on foreground `NearbyService` notifications + `BootCompletedReceiver` tap-to-resume + WorkManager downlink polling (no Firebase SDK / `google-services.json` compiled in the APK; server-side FCM/WebPush fallback lives in `cloud/backend`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, live Docker PostGIS/Redis runs, live FCM delivery, live Playwright E2E against running containers, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
 
 ---
 
@@ -202,14 +202,14 @@ To execute a complete end-to-end incident coordination walkthrough:
 ## Verification & Quality Gates
 
 ```bash
-# 1. Backend tests (198 passed, 3 Docker-gated skipped)
+# 1. Backend tests (205 passed, 3 Docker-gated skipped)
 python -m pytest cloud/backend -q
 
-# 2. Frontend tests & production build (41 passed; runtime /config.json or VITE_API_URL/VITE_WS_URL)
+# 2. Frontend tests & production build (45 passed; runtime /config.json or VITE_API_URL/VITE_WS_URL)
 npm --prefix cloud/frontend test
 npm --prefix cloud/frontend run build
 
-# 3. Android unit tests, lint, debug APK, and R8 staging APK (479 tests)
+# 3. Android unit tests, lint, debug APK, and R8 staging APK (493 tests)
 .\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleDebug assembleStaging
 ```
 

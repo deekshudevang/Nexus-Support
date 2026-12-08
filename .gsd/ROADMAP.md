@@ -1,0 +1,103 @@
+# ROADMAP.md — Nexus Support v1.0 Beta Execution Plan
+
+**Protocol:** `SPEC → PLAN → EXECUTE → VERIFY → COMMIT`  
+**Status:** Phase 0 COMPLETE — **Awaiting user `"go"` to execute Phase 1.**  
+**Spec Reference:** `.gsd/SPEC.md` | **Evidence Baseline:** `docs/evidence/v1_0_beta_baseline_2026-12-08.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`
+
+---
+
+## Phase Overview
+
+| Phase | Title | Status | Gate / Approval |
+|---|---|---|---|
+| **0** | Baseline & Audit (no feature code) | `DONE` (`c367b65`) | Completed on clean head |
+| **1** | Security & Reliability Blockers | `PLANNED (NEXT)` | **Awaiting user `"go"`** |
+| **2** | Compact Wire Protocol (Protobuf/CBOR <= 180 B) | `PENDING` | After Phase 1 sign-off |
+| **3** | Localization (7+ locales, RTL, web i18n) & A11y | `PENDING` | After Phase 2 sign-off |
+| **4** | Field UX, Quick Access & Benchmarks | `PENDING` | After Phase 3 sign-off |
+| **5** | Backend Ops, OTel, Live CI Postgres/Redis & Soak | `PENDING` | After Phase 4 sign-off |
+| **6** | Web Console TS Migration, PWA, ESLint & Compose E2E | `PENDING` | After Phase 5 sign-off |
+| **7** | Interop (CAP 1.2 & CoT Bridge Container) | `PENDING` | After Phase 6 sign-off |
+| **8** | Code Health & Modular Splits | `PENDING` | After Phase 7 sign-off |
+| **9** | Release Engineering, Play Compliance & HW Kit | `PENDING` | After Phase 8 sign-off |
+| **10** | Brand Alignment & Academic Archive Hygiene | `PENDING` | User confirms product name |
+
+---
+
+## Detailed Phase Plans
+
+### PHASE 1 — Security & Reliability Blockers (Approved Order: `1.5a` -> `1.5b` -> `1.1` -> `1.3` -> `1.4` -> `1.2`)
+1. **1.5a SOS Delivery Durability Proof (Process Death, Reboot, Radio Flap):**
+   - *Files:* `app/src/test/java/com/meshlink/app/sync/SosDeliveryDurabilityTest.kt`, `core/mesh/...` / `core/data/...` durability test fixtures, `GatewaySyncWorkerTest.kt`, `BootCompletedReceiverTest.kt`.
+   - *Plan:* Trace SOS trigger -> Room outbox -> mesh relay (`MeshRouter` / `NearbySosCoordinator`) -> gateway upload (`GatewaySyncWorker`) -> backend ACK. Add empirical JVM/Robolectric tests proving zero silent loss across process death (fresh repository/worker reading persisted Room state), device reboot (`BootCompletedReceiver` reschedule), and radio flap (Nearby disconnect/reconnect).
+2. **1.5b ACK Stage UI Distinction & Additive Room v18 Migration:**
+   - *Files:* `core/domain/...`, `core/data/src/main/java/com/meshlink/app/data/local/...` (`SosPacketEntity`, `SosPacketDao`, `DatabaseModule` `MIGRATION_17_18`, `Room` v18 JSON schema export under `core/data/schemas/...`), `core/data/src/test/.../Migration17To18Test.kt`, `app/src/main/java/com/meshlink/app/ui/sos/SosViewModel.kt`, `SosScreen.kt`.
+   - *Plan:* Distinguish **Queued (Local Outbox)** -> **Hop-ACK (Mesh Peer Relayed)** -> **Gateway-ACK (Cloud Server Ingested)** -> **Responder-ACK (Responder Accepted/Acknowledged)** in data & UI cleanly (never conflate hop/gateway ACK with responder acknowledgement). Additive Room `17 -> 18` migration with schema JSON and migration test.
+3. **1.1 Environment Allowlist, Fail-Closed Staging/Prod & Redis WS Tickets:**
+   - *Files:* `cloud/backend/app/core/config.py`, `security.py`, `redis_state.py`, `main.py`, `.github/workflows/ci.yml`, `cloud/backend/test_b1_redis_multiworker.py`, `test_audit_phase1_security.py`.
+   - *Plan:* Enforce explicit `ENVIRONMENT` allowlist `{development, test, staging, production}` (unknown values refuse startup). Give `staging` the same strict fail-closed validation as `production` (no dev defaults, strong `JWT_SECRET`, HTTPS CORS, Postgres, Redis). Remove in-memory `_ws_tickets` fallback outside `development`/`test` (both `staging` & `production` require Redis). Configure CI `backend-tests` job so Postgres+PostGIS & Redis service containers run `test_b1`, `test_b3`, `test_b5` with zero skips (`--strict` / fail CI if skipped!).
+4. **1.3 Backend Lockfile Split, `--require-hashes`, CycloneDX SBOM & Signed Release Provenance:**
+   - *Files:* `cloud/backend/requirements.txt` (runtime), `cloud/backend/requirements-dev.txt`, `cloud/backend/requirements.lock` (runtime-only, no `pytest`), `cloud/backend/requirements-dev.lock`, `cloud/backend/Dockerfile`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`.
+   - *Plan:* Remove `pytest`/`pytest-asyncio` from production `requirements.lock` & Docker image; pin transitive hashes cleanly (`--require-hashes` where compatible with platform markers or documented wheel hashes), keep `pip-audit` + `npm audit --audit-level=high`, generate genuine CycloneDX SBOMs (`cyclonedx-py` + `@cyclonedx/cyclonedx-npm`), and add `actions/attest-build-provenance` in `release.yml`.
+5. **1.4 Parser Fuzz & Property Tests (Fixed PR Seed + Nightly Job):**
+   - *Files:* `core/mesh/src/test/.../MeshPacketFuzzTest.kt`, `core/mesh/src/test/.../SosBeaconCodecFuzzTest.kt`, `cloud/backend/test_fuzz_sync_payloads.py`, `.github/workflows/ci.yml`, `.github/workflows/nightly-fuzz.yml`.
+   - *Plan:* Property-test + malformed-corpus fuzz `MeshPacketSerializer`, `SosBeaconCodec`, and `/api/v1/sync/sos` payloads with fixed PR seeds, longer scheduled nightly fuzz job, and strict memory/latency bounds on oversized (>64 KB) inputs.
+6. **1.2 Visible Peer Verification (QR / SAS) & `"UNVERIFIED PEER"` SOS Warning:**
+   - *Files:* `app/.../ui/chat/ChatScreen.kt`, `ChatViewModel.kt`, `ChatMessageComponents.kt`, `app/.../ui/sos/SosScreen.kt`, `SosViewModel.kt`, `ui/discovery/DiscoveryScreen.kt`, `VerifyPeerDialog.kt` (QR + SAS), `core/...` peer verification lookup tests.
+   - *Plan:* Keep receiving, displaying, and relaying unverified peers' SOS (never drop or hide!), while marking every unverified peer's SOS and chat session with a clear `"UNVERIFIED PEER"` warning banner/badge, `>= 48.dp` QR/SAS verify CTA, and removing the ambiguous `"Encrypted"` badge until SAS/QR verification is confirmed.
+- *Risks:* Changing `SosViewModel` / `SosScreen` ACK enums must preserve existing UI/unit test contracts and additive Room v17->v18 migration without data loss.
+
+---
+
+### PHASE 2 — Compact Wire Protocol
+- *Files:* `core/mesh/src/main/proto/meshlink_wire.proto` (or CBOR encoder), `core/mesh/src/main/java/com/meshlink/app/mesh/util/MeshPacketSerializer.kt`, fragmenter/reassembler helper, `MeshRouter.kt`, `docs/adr/ADR-002-compact-wire-protocol.md`, golden-vector + fragmentation/reassembly tests.
+- *Scope:* Binary protobuf (via existing `protobuf-javalite`) with magic/version byte negotiation (`0x01` protobuf vs legacy JSON `{` read-compat for one release), targeting serialized SOS <= 180 bytes (pre-envelope), bounded fragmentation/reassembly with out-of-order/loss tests, keeping Tink/ECIES envelope semantics untouched.
+- *Risks:* Mixed-version peers on field devices must cleanly read both JSON and protobuf v1 during transition without silent drops.
+
+---
+
+### PHASE 3 — Localization & Accessibility
+- *Files:* `app/src/main/res/values/strings.xml`, `values-{hi,kn,ta,te,bn,mr}/strings.xml`, `values-en-rXA` / RTL config, `docs/TRANSLATION_STATUS.md` (marking unreviewed emergency strings `DRAFT`), Compose lint check, `ThemeAndContrastUiTest` + `AccessibilityAndFontScaleTest`, `cloud/frontend/package.json` (`i18next` / `react-i18next` or full catalog library + locale JSON files), `app/src/main/java/**` string extraction + `contentDescription` audit fixes.
+- *Scope:* Extract all Compose strings, fix every non-decorative `contentDescription` across all 18 files, enforce `>= 48.dp` targets (e.g. `ChatScreen.kt:128`), add TalkBack semantics + `fontScale = 2.0f` + pseudo-locale/RTL + all-theme WCAG AA contrast tests, and wire full web i18n catalogs.
+- *Risks:* High diff breadth across Compose screens; requires keeping existing Compose test text matchers green or migrated cleanly to resource assertions.
+
+---
+
+### PHASE 4 — Field UX, Quick Access & Performance Budgets
+- *Files:* `AndroidManifest.xml`, `SosQuickTileService.kt`, Lock-screen SOS launcher activity, hardware-button gesture handler with accidental-trigger confirm/cancel countdown, `SosScreen.kt` ("What happens next" stages + low-battery SOS-only mode), `baselineprofile` / `benchmark` Gradle module, `.github/workflows/ci.yml` budget check.
+- *Risks:* Android 14+ foreground service launch constraints from lock-screen / Tile / background require strict compliance (`SPECIAL_USE`/`CONNECTED_DEVICE` rules and tests).
+
+---
+
+### PHASE 5 — Backend & Ops
+- *Files:* `cloud/backend/app/core/observability.py`, OTel instrumentation, `ops/grafana/*.json`, `ops/alerts/*.yml`, `docs/runbook.md` links, `.github/workflows/ci.yml` live Postgres+PostGIS+Redis job running backup/restore drill (`scripts/backup_postgres.sh` / `restore_postgres.sh`) + unskipping `test_b1`, `test_b3`, `test_b5`, `cloud/backend/benchmark_load_capacity.py` + soak runner, `docs/CAPACITY_AND_SLOS.md`.
+- *Risks:* CI runtime and container startup flakes require deterministic health checks.
+
+---
+
+### PHASE 6 — Web Console
+- *Files:* `cloud/frontend/tsconfig.json`, incremental `.ts`/`.tsx` migration + `eslint.config.js` + `.prettierrc`, Vite `manualChunks` splitting (`< 500 kB`), React `ErrorBoundary`, PWA service worker + stale-data offline banner, `.github/workflows/ci.yml` typecheck/lint + Playwright E2E against live `docker-compose` uploading screenshots.
+- *Risks:* Gradual TS migration (`allowJs` + `checkJs`/`.tsx`) avoids breaking existing JS modules while adding strict CI type-checking.
+
+---
+
+### PHASE 7 — Interop (CAP 1.2 & CoT Bridge)
+- *Files:* `cloud/backend/app/services/cap_service.py`, `/api/v1/interop/cap` export/import endpoints + XML XSD/schema validation, `cloud/cot-bridge/` (isolated container, disabled by default in compose), contract tests for CAP 1.2 + CoT.
+- *Risks:* Strict XML parsing (`defusedxml`) mandatory to avoid XXE vulnerabilities.
+
+---
+
+### PHASE 8 — Code Health
+- *Files:* `build.gradle.kts` (`ktlint`, `detekt`, `kover` floor), `.github/workflows/ci.yml` (`ruff`, `mypy`, `ktlintCheck`, `detekt`, `koverVerify`), characterization tests first, then modular split of `NearbyRepositoryImpl.kt` (`1261` LOC), `MeshRouter.kt` (`1153` LOC), and `MeshMapScreen.kt` (`926` LOC).
+- *Risks:* Refactoring core mesh routing/repository requires rock-solid characterization tests beforehand so zero behavior changes occur.
+
+---
+
+### PHASE 9 — Release Engineering & Hardware Validation Kit
+- *Files:* `.github/workflows/release.yml` (signing secrets + AAB + staged rollout metadata), `app` in-app update/version check notice, `docs/PLAY_STORE_READINESS.md`, `docs/ROLLBACK_PROCEDURE.md`, `SosScreen.kt` `"Supplements and does not replace 112 / local emergency services"` visible notice, `scripts/hw_validation/*.sh|.ps1` + updated checklists (explicitly marked `NOT RUN` for owner execution).
+
+---
+
+### PHASE 10 — Brand & Repo Hygiene
+- *Prerequisite:* Confirm single official product name with owner before renaming labels/packages/services/DB identifiers (additive/safe migrations only).
+- *Scope:* Align app name, web console titles, service names, move `paper/`, `report/`, `qa/`, dataset scripts, legacy task trackers into `docs/archive/` (preserving git history with `git mv`), and rewrite root `README.md` for end-users and emergency operators with honest limitations.

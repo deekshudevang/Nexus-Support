@@ -16,6 +16,7 @@ import com.meshlink.app.domain.message.ChatListItem
 import com.meshlink.app.domain.message.ChatTimelineBuilder
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.SosPacketData
+import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,8 +31,10 @@ import java.util.TimeZone
 @Config(sdk = [34])
 class ChatTimelineScreenTest {
 
-    @get:Rule
     val composeRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain = composeRuleChain(composeRule)
 
     @Test
     fun `renders all known payload types cleanly with zero raw JSON braces`() {

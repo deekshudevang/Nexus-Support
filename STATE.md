@@ -1,18 +1,19 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 0 — Baseline & v1.0 Beta Launch Audit COMPLETE (Awaiting `"go"` for Phase 1)  
+**Phase:** PHASE 1 (Ready for Task 1.5a — Before Task 1 Cleanup Complete)  
 **Branch:** `m3-15-to-m3-24-production`  
-**Baseline Commit (pre-Phase 0 docs):** `c367b65`  
-**Roadmap:** `.gsd/ROADMAP.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (493 Android Debug/Domain unit tests + lintDebug + R8 assembleStaging pass; 205 backend pytest pass with 3 Docker-gated skips; 45 frontend Vitest + Vite prod build pass; launch blockers confirmed in optional SAS peer verification UX, unpinned requirements.txt / pytest in prod requirements.lock, missing CycloneDX SBOM & release provenance, staging/non-dev startup secret validation, ACK stage UI conflation, missing parser fuzz tests, and localization/a11y coverage)`
+**Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
+**Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
+**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (493 Android Debug/Domain unit tests + 262 Staging + 262 Release unit tests + lintDebug + R8 assembleStaging pass; 205 backend pytest pass with 3 Docker-gated skips; 45 frontend Vitest + Vite prod build pass; launch blockers queued in Phase 1: 1.5a -> 1.5b -> 1.1 -> 1.3 -> 1.4 -> 1.2)`
 
 ---
 
-## 1. Verified Phase 0 Test Baselines (2026-12-08 @ `c367b65`)
+## 1. Verified Pre-Phase 1 / Phase 0 Test Baselines (2026-12-08)
 
 | Suite / Gate | Exact Executed Result | Command | Evidence & Level |
 |---|---|---|---|
-| Android JVM Unit, Lint & Staging R8 APK | **493 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 262, `:core:mesh`: 144, `:core:data`: 31, `:core:crypto`: 30, `:core:domain`: 26) + `lintDebug` + non-debuggable R8 `assembleStaging` (`BUILD SUCCESSFUL` in `3m 46s`) | `.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
+| Android Debug + Domain JVM Unit, Lint & Staging R8 APK | **493 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 262, `:core:mesh`: 144, `:core:data`: 31, `:core:crypto`: 30, `:core:domain`: 26) + `lintDebug` + non-debuggable R8 `assembleStaging` | `.\gradlew.bat :core:domain:test testDebugUnitTest --max-workers=2 --no-daemon --console=plain` & `.\gradlew.bat lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
+| Android Staging & Release JVM Unit Tests | **262 / 262 PASSED** in `:app:testStagingUnitTest` (`0 failed, 0 skipped`) & **262 / 262 PASSED** in `:app:testReleaseUnitTest` (`0 failed, 0 skipped`) | `.\gradlew.bat :app:cleanTestStagingUnitTest :app:testStagingUnitTest :app:cleanTestReleaseUnitTest :app:testReleaseUnitTest -PallowUnsignedRelease --max-workers=2 --no-daemon --console=plain` | **L1** — XML test reports under `app/build/test-results/` |
 | Cloud Backend (`pytest`) | **205 PASSED, 3 SKIPPED, 3 warnings** in `281.03s` (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped while local services offline) | `python -c "import os, sys, pytest; os.chdir('cloud/backend'); sys.exit(pytest.main(['-q', '--tb=short', '-rs']))"` | **L1 / L2 (SQLite)** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
 | Web Console (`Vitest` + `Vite`) | **10 files, 45 / 45 PASSED** (`5.38s`) + production `vite build` (`1.24s`; `index.js` chunk `509.18 kB > 500 kB` warning; fail-closed without env confirmed) | `npm --prefix cloud/frontend test -- --run` & `npm --prefix cloud/frontend run build` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
 

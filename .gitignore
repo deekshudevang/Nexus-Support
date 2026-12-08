@@ -115,7 +115,9 @@ hf_token*
 temp_head.kt
 .qodo/
 .agents/
-.gsd/
+.gsd/*
+!.gsd/SPEC.md
+!.gsd/ROADMAP.md
 .idea/
 benchmark_results.json
 synopsis_left_aligned_headings.pdf

@@ -71,7 +71,8 @@ object NetworkModule {
         keyProvider: KeyProvider
     ): OkHttpClient = createOkHttpClient(settingsRepository, keyProvider = keyProvider)
 
-    internal fun createOkHttpClient(
+    @androidx.annotation.VisibleForTesting
+    fun createOkHttpClient(
         settingsRepository: SettingsRepository,
         keyProvider: KeyProvider? = null,
         certificatePinner: CertificatePinner? = defaultCertificatePinner()

@@ -43,7 +43,7 @@ class NetworkModuleTest {
         every { settingsRepository.getEffectiveBackendBaseUrl() } returns baseWithPrefix
         every { settingsRepository.getEffectiveGatewayKey() } returns "runtime-gw-key-42"
 
-        val client = NetworkModule.provideOkHttpClient(settingsRepository)
+        val client = NetworkModule.createOkHttpClient(settingsRepository, certificatePinner = null)
         assertEquals(15_000, client.connectTimeoutMillis)
         assertEquals(20_000, client.readTimeoutMillis)
 
@@ -73,7 +73,7 @@ class NetworkModuleTest {
         every { keyProvider.deviceId } returns "dev-ecdsa-99"
         every { keyProvider.sign(any()) } returns "c2lnbmF0dXJl"
 
-        val client = NetworkModule.provideOkHttpClient(settingsRepository, keyProvider)
+        val client = NetworkModule.createOkHttpClient(settingsRepository, keyProvider, certificatePinner = null)
         val service = NetworkModule.provideMeshBackendService(client)
         mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
 

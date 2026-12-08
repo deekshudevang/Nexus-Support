@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.meshlink.app.domain.model.ThemeMode
+import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.components.ConnectionStatusChip
 import com.meshlink.app.ui.components.ConnectivityBannerState
 import org.junit.Assert.assertEquals
@@ -21,8 +22,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class ThemeAndContrastUiTest {
 
-    @get:Rule
     val composeRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain = composeRuleChain(composeRule)
 
     @Test
     fun `light and sunlight themes use distinct high-contrast palettes instead of aliasing dark`() {

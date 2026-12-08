@@ -13,6 +13,7 @@ import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.map.DownloadState
 import com.meshlink.app.map.MapRegion
+import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,8 +26,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class OfflineMapsUiTest {
 
-    @get:Rule
     val composeRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain = composeRuleChain(composeRule)
 
     @Test
     fun `map download screen shows privacy note, radius estimate, download CTA, and OSM attribution`() {

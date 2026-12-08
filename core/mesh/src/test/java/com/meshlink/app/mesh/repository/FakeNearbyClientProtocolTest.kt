@@ -611,6 +611,7 @@ class FakeNearbyClientProtocolTest {
         )
         repoA.sendSos(sos.toJson())
         waitUntil { sosRepoB.getSosByUuid("sos-log-check-001") != null }
+        waitUntil { repoB.diagnosticsSnapshot.value.recentLogs.any { it.contains("SOS_RECEIVED") } }
         repoA.disconnect("ep-B")
         waitUntil { repoA.diagnosticsSnapshot.value.recentLogs.any { it.contains("DISCONNECTED") } }
 

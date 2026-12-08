@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (Pre-Phase 1 Cleanup)
+- Fixed all 7 real failures in `:app:testStagingUnitTest` and `:app:testReleaseUnitTest`:
+  - Exposed `@VisibleForTesting NetworkModule.createOkHttpClient(..., certificatePinner)` while keeping `provideOkHttpClient()` fail-closed on staging/release placeholder TLS pins, fixing 2 `NetworkModuleTest` failures.
+  - Added test-only `composeRuleChain(composeRule)` helper (`Shadows.shadowOf(app.packageManager).addActivityIfNotPresent(...)`) for Robolectric Compose UI tests (`ChatTimelineScreenTest`, `OfflineMapsUiTest`, `ThemeAndContrastUiTest`), fixing 5 `ComponentActivity` resolution failures without polluting staging/release APKs.
+  - Fixed `FakeNearbyClientProtocolTest` milestone log ordering race (`waitUntil` on `repoB` `SOS_RECEIVED` diagnostic log before disconnect).
+  - Un-ignored and tracked `.gsd/SPEC.md` and `.gsd/ROADMAP.md` (`1.5a -> 1.5b -> 1.1 -> 1.3 -> 1.4 -> 1.2` execution order) and synced `README.md` / `STATE.md` verified test counts (`493 / 205 / 45`).
+
 ### Audit (v1.0 Beta Phase 0)
 - Verified fresh Phase 0 test/build baseline (`493` Android debug/domain unit tests + `lintDebug` + R8 `assembleStaging`, `205 passed / 3 Docker-skipped` backend pytest, `45/45` Vitest + production Vite build) in `docs/evidence/v1_0_beta_baseline_2026-12-08.md`.
 - Produced ranked launch-readiness gap report in `docs/evidence/v1_0_beta_gap_report.md` and 10-phase roadmap in `.gsd/ROADMAP.md` verifying suspected issues `(a)`–`(e)`.
