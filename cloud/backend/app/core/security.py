@@ -228,6 +228,10 @@ _ws_tickets: Dict[str, tuple[float, str, Optional[int], Optional[int]]] = {}
 _ws_ticket_lock = threading.Lock()
 
 
+def _allow_in_memory_ws_ticket_fallback() -> bool:
+    return core_config.effective_environment() in core_config.DEV_TEST_ENVIRONMENTS
+
+
 def generate_ws_ticket(
     organization_id: str = "org-default",
     user_id: Optional[int] = None,
@@ -237,13 +241,19 @@ def generate_ws_ticket(
 
     org_id = (organization_id or "org-default").strip() or "org-default"
     ticket = secrets.token_urlsafe(32)
-    if not store_ws_ticket(
+    stored = store_ws_ticket(
         ticket,
         ttl_sec=30,
         organization_id=org_id,
         user_id=user_id,
         token_version=token_version,
-    ):
+    )
+    if not stored:
+        if not _allow_in_memory_ws_ticket_fallback():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="WebSocket ticket store unavailable",
+            )
         with _ws_ticket_lock:
             _ws_tickets[ticket] = (time.time() + 30.0, org_id, user_id, token_version)
     return ticket
@@ -254,22 +264,23 @@ def consume_ws_ticket_context(ticket: str) -> Optional[dict]:
         return None
     from app.core.redis_state import consume_ws_ticket_context_redis, delete_ws_ticket_redis
 
-    now = time.time()
-    with _ws_ticket_lock:
-        expired = [t for t, entry in _ws_tickets.items() if (entry[0] if isinstance(entry, tuple) else entry) < now]
-        for t in expired:
-            _ws_tickets.pop(t, None)
+    if _allow_in_memory_ws_ticket_fallback():
+        now = time.time()
+        with _ws_ticket_lock:
+            expired = [t for t, entry in _ws_tickets.items() if (entry[0] if isinstance(entry, tuple) else entry) < now]
+            for t in expired:
+                _ws_tickets.pop(t, None)
 
-        if ticket in _ws_tickets:
-            entry = _ws_tickets.pop(ticket)
-            delete_ws_ticket_redis(ticket)
-            if isinstance(entry, tuple):
-                if len(entry) == 4:
-                    exp, org_id, uid, tver = entry
-                    return {"organization_id": org_id, "user_id": uid, "token_version": tver} if exp >= now else None
-                exp, org_id = entry
-                return {"organization_id": org_id, "user_id": None, "token_version": None} if exp >= now else None
-            return {"organization_id": "org-default", "user_id": None, "token_version": None} if entry >= now else None
+            if ticket in _ws_tickets:
+                entry = _ws_tickets.pop(ticket)
+                delete_ws_ticket_redis(ticket)
+                if isinstance(entry, tuple):
+                    if len(entry) == 4:
+                        exp, org_id, uid, tver = entry
+                        return {"organization_id": org_id, "user_id": uid, "token_version": tver} if exp >= now else None
+                    exp, org_id = entry
+                    return {"organization_id": org_id, "user_id": None, "token_version": None} if exp >= now else None
+                return {"organization_id": "org-default", "user_id": None, "token_version": None} if entry >= now else None
 
     redis_ok, ctx = consume_ws_ticket_context_redis(ticket)
     if redis_ok is True:

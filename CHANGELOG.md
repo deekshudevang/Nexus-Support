@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added / Fixed (Phase 1 — Task 1.1 Environment Allowlist, Fail-Closed Staging/Prod & Redis WS Tickets)
+- **Strict `ENVIRONMENT` Allowlist & Staging Parity:** Restricted `ENVIRONMENT` to `{development, test, staging, production}` (unknown values like `prod`/`qa` fail closed on startup), applied full production-strict checks (`GATEWAY_API_KEYS`, `OPERATOR_TOKENS`, `JWT_SECRET >= 32`, non-empty HTTPS `CORS_ORIGINS`, PostgreSQL `DATABASE_URL`, reachable `REDIS_URL`, TLS WebSockets, `/docs` & `/openapi.json` disabled, authenticated `/metrics`, JSON logging) to both `staging` and `production`.
+- **Redis-Only WS Tickets Outside Dev/Test:** Removed in-memory `_ws_tickets` read and write fallbacks when `ENVIRONMENT` is `staging` or `production` (returning HTTP `503` if Redis is unavailable), and fixed a latent missing `import json` in `cloud/backend/app/core/redis_state.py` for JWT user ticket payloads (`test_b1_redis_multiworker.py`).
+- **CI Zero-Skip Container Gate:** Set `TEST_REDIS_URL` alongside `REDIS_URL` and `TEST_POSTGRES_URL` in `.github/workflows/ci.yml` (`backend-tests`) and added a JUnit XML check failing CI if any backend test (including `test_b1`/`test_b3`/`test_b5`) is skipped or fails.
+
 ### Added / Fixed (Phase 1 — Task 1.5b ACK Stages & Room v18)
 - **Additive Room v17 → v18 Migration:** Added nullable `hopAckAt`, `gatewayAckAt`, and `responderAckAt` columns to `SosPacketEntity` (`AppDatabase.MIGRATION_17_18`, `DatabaseModule`, exported schema `core/data/schemas/.../18.json`) with `MigrationTest.migrate17To18` validation.
 - **4-Stage ACK Lifecycle & UI Distinction:** Exposed monotonic `SosPacketData.AckStage` (`QUEUED`, `HOP_ACKED`, `GATEWAY_ACKED`, `RESPONDER_ACKED`) and `SosDeliveryState.GATEWAY_ACKNOWLEDGED` / `RESPONDER_ACKNOWLEDGED` in `SosViewModel`, replacing ambiguous peer/cloud copy in `SosScreen` with a 4-stage `SosAckStageStepper` and stage-specific `ReceivedSosCard` badges (`SosViewModelTest`, `SosScreenAckStageUiTest`).

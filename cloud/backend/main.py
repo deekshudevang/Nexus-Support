@@ -25,7 +25,9 @@ from app.core.config import (
     RATE_LIMIT_WINDOW_SEC,
     REDIS_URL,
     REVOKED_CREDENTIALS,
+    STRICT_ENVIRONMENTS,
     TRUSTED_PROXY_IPS,
+    _resolve_environment,
     build_csp_policy,
     validate_production_configuration,
     validate_push_configuration,
@@ -248,12 +250,12 @@ def _mount_root_router(target_app: FastAPI, router) -> None:
 
 
 def create_app(environment: Optional[str] = None) -> FastAPI:
-    env = (environment or ENVIRONMENT or "development").strip().lower()
+    env = _resolve_environment(environment) if environment is not None else _resolve_environment(ENVIRONMENT)
     target = FastAPI(
         title="MeshLink Gateway Backend",
         version="1.0.0",
-        docs_url="/docs" if env != "production" else None,
-        openapi_url="/openapi.json" if env != "production" else None,
+        docs_url="/docs" if env not in STRICT_ENVIRONMENTS else None,
+        openapi_url="/openapi.json" if env not in STRICT_ENVIRONMENTS else None,
         redoc_url=None,
         lifespan=lifespan,
     )

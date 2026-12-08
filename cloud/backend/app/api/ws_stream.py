@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
 from app.core import config as core_config
-from app.core.config import CORS_ORIGINS, ENVIRONMENT, OPERATOR_TOKENS, REVOKED_CREDENTIALS
+from app.core.config import CORS_ORIGINS, ENVIRONMENT, OPERATOR_TOKENS, REVOKED_CREDENTIALS, STRICT_ENVIRONMENTS
 from app.core.legacy_db import get_db
 from app.core.rbac import Permission, resolve_jwt_actor
 from app.core.security import consume_ws_ticket_with_org
@@ -28,10 +28,7 @@ WS_REVOCATION_CHECK_SEC = float(os.getenv("WS_REVOCATION_CHECK_SEC", "5.0"))
 
 
 def _effective_environment() -> str:
-    main_mod = sys.modules.get("main")
-    if main_mod is not None and hasattr(main_mod, "ENVIRONMENT"):
-        return main_mod.ENVIRONMENT
-    return ENVIRONMENT
+    return core_config.effective_environment()
 
 
 def _is_jwt_session_still_valid(user_id: Optional[int], token_version: Optional[int]) -> bool:
@@ -61,10 +58,10 @@ async def websocket_alerts(
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 
-    if _effective_environment() == "production":
+    if _effective_environment() in STRICT_ENVIRONMENTS:
         forwarded_proto = websocket.headers.get("x-forwarded-proto", "")
         if websocket.url.scheme != "wss" and forwarded_proto != "https":
-            logger.warning("Rejected non-TLS WebSocket connection in production environment")
+            logger.warning("Rejected non-TLS WebSocket connection in %s environment", _effective_environment())
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 

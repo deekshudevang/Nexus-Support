@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import threading
@@ -47,7 +48,8 @@ def get_redis_url() -> str:
 
 
 def is_production() -> bool:
-    return (os.getenv("ENVIRONMENT") or core_config.ENVIRONMENT or "development").strip().lower() == "production"
+    env = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or core_config.ENVIRONMENT or "development").strip().lower()
+    return core_config.is_strict_environment(env)
 
 
 def reset_client_cache() -> None:
@@ -99,7 +101,8 @@ def get_sync_redis(force_probe: bool = False):
             return client
         except Exception as exc:
             if is_production():
-                raise RuntimeError(f"Production Redis connection failed ({url}): {exc}") from exc
+                env = core_config.effective_environment()
+                raise RuntimeError(f"Production/strict Redis connection failed ({url}, env={env}): unreachable ({exc})") from exc
             _sync_client = None
             _sync_client_url = None
             _sync_client_disabled_until = now + 5.0
@@ -108,12 +111,12 @@ def get_sync_redis(force_probe: bool = False):
 
 
 def verify_redis_startup_or_fail_closed() -> bool:
-    """Validate Redis connectivity on application startup; fail closed in production."""
+    """Validate Redis connectivity on application startup; fail closed in staging and production."""
     if is_production():
         client = get_sync_redis(force_probe=True)
         if client is None:
-            raise RuntimeError("Production startup aborted: Redis is unreachable")
-        logger.info("Redis startup health check OK (production fail-closed active)")
+            raise RuntimeError(f"{core_config.effective_environment()} startup aborted: Redis is unreachable")
+        logger.info("Redis startup health check OK (%s fail-closed active)", core_config.effective_environment())
         return True
     return get_sync_redis(force_probe=True) is not None
 

@@ -1,10 +1,10 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 1 — Task 1.5b Complete (Next: Task 1.1)  
+**Phase:** PHASE 1 — Task 1.1 Complete (Next: Task 1.3)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Task 1.5a + Task 1.5b complete: Room v18 ACK-stage schema/UI, background Hop-ACK persistence F6b, backend RELAYED normalization + Responder-ACK downlink F8b, and LoRa SOS UUID preservation F8c fixed and verified; next task: 1.1 Env allowlist, fail-closed staging/prod & Redis WS tickets)`
+**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Tasks 1.5a, 1.5b, and 1.1 complete: ENVIRONMENT allowlist, fail-closed staging/production parity, Redis-only WS tickets outside dev/test, and CI zero-skip gate verified; next task: 1.3 Backend lockfile split & SBOM)`
 
 ---
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | Android Debug + Domain JVM Unit, Lint & Staging R8 APK | **495 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 264, `:core:mesh`: 144, `:core:data`: 31, `:core:crypto`: 30, `:core:domain`: 26) + `lintDebug` + non-debuggable R8 `assembleStaging`; `:app:testDebugUnitTest` **5/5 consecutive runs PASSED** at default workers | `.\gradlew.bat :app:cleanTestDebugUnitTest :app:testDebugUnitTest --no-daemon --console=plain` (5x) & `lintDebug assembleStaging` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
 | Android Staging & Release JVM Unit Tests | **264 / 264 PASSED** in `:app:testStagingUnitTest` (`0 failed, 0 skipped`) & **264 / 264 PASSED** in `:app:testReleaseUnitTest` (`0 failed, 0 skipped`) | `.\gradlew.bat :app:cleanTestStagingUnitTest :app:testStagingUnitTest :app:cleanTestReleaseUnitTest :app:testReleaseUnitTest -PallowUnsignedRelease --no-daemon --console=plain` | **L1** — XML test reports under `app/build/test-results/` |
-| Cloud Backend (`pytest`) | **205 PASSED, 3 SKIPPED, 3 warnings** in `281.03s` (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped while local services offline) | `python -c "import os, sys, pytest; os.chdir('cloud/backend'); sys.exit(pytest.main(['-q', '--tb=short', '-rs']))"` | **L1 / L2 (SQLite)** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
+| Cloud Backend (`pytest`) | **227 PASSED, 3 SKIPPED, 3 warnings** in `269.52s` (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped on Windows host without local Redis/Postgres; CI `backend-tests` service containers enforce `skipped == 0`) | `python -m pytest cloud/backend -q --tb=short -rs` | **L1 / L2 (SQLite)** — `test_b1_redis_multiworker.py` (22 passed) + full backend suite |
 | Web Console (`Vitest` + `Vite`) | **10 files, 45 / 45 PASSED** (`5.38s`) + production `vite build` (`1.24s`; `index.js` chunk `509.18 kB > 500 kB` warning; fail-closed without env confirmed) | `npm --prefix cloud/frontend test -- --run` & `npm --prefix cloud/frontend run build` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
 
 ---

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, HTTPException, Response, status
 from sqlalchemy import text
 
 from app.core import config as core_config
-from app.core.config import ENVIRONMENT, REDIS_URL
+from app.core.config import ENVIRONMENT, REDIS_URL, STRICT_ENVIRONMENTS
 from app.core.legacy_db import get_migration_head
 from app.core.observability import metrics_registry
 from app.core.redis_state import get_sync_redis
@@ -75,7 +75,7 @@ def health_ready():
         if session:
             session.close()
 
-    if REDIS_URL or ENVIRONMENT == "production":
+    if REDIS_URL or core_config.effective_environment() in STRICT_ENVIRONMENTS:
         try:
             client = get_sync_redis()
             if client is not None and client.ping():
@@ -87,7 +87,7 @@ def health_ready():
             redis_status = "ERROR"
             errors.append(f"Redis ping failed: {re_err}")
 
-    if db_status != "OK" or (ENVIRONMENT == "production" and redis_status != "OK"):
+    if db_status != "OK" or (core_config.effective_environment() in STRICT_ENVIRONMENTS and redis_status != "OK"):
         return Response(
             content=json.dumps({
                 "status": "NOT_READY",
@@ -127,7 +127,7 @@ def prometheus_metrics(authorization: Optional[str] = Header(None)):
     if configured_token:
         if not token or not secrets.compare_digest(token, configured_token):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Metrics authentication required")
-    elif core_config.ENVIRONMENT == "production":
+    elif core_config.effective_environment() in STRICT_ENVIRONMENTS:
         from app.core.database import SessionLocal
         from app.core.rbac import Permission, resolve_jwt_actor
 

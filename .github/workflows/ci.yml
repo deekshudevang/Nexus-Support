@@ -132,6 +132,7 @@ jobs:
           --health-retries=5
     env:
       REDIS_URL: redis://127.0.0.1:6379/0
+      TEST_REDIS_URL: redis://127.0.0.1:6379/15
       TEST_POSTGRES_URL: postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh
     steps:
       - name: Checkout Repository
@@ -153,6 +154,20 @@ jobs:
         run: |
           mkdir -p test-results
           pytest cloud/backend -v --junitxml=test-results/backend-junit.xml
+          python - <<'PY'
+          from xml.etree import ElementTree as ET
+          import sys
+          root = ET.parse("test-results/backend-junit.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+          tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
+          skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+          failures = sum(int(s.attrib.get("failures", 0)) for s in suites)
+          errors = sum(int(s.attrib.get("errors", 0)) for s in suites)
+          print(f"Backend pytest totals: tests={tests}, skipped={skipped}, failures={failures}, errors={errors}")
+          if tests == 0 or skipped > 0 or failures > 0 or errors > 0:
+              print("ERROR: Backend pytest must run all tests (including test_b1/test_b3/test_b5) with zero skips.", file=sys.stderr)
+              sys.exit(1)
+          PY
 
       - name: Run Alembic Upgrade & PostGIS EXPLAIN ANALYZE Smoke Gate
         env:

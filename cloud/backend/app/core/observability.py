@@ -64,9 +64,9 @@ class JsonLogFormatter(logging.Formatter):
 def configure_structured_logging() -> None:
     """Apply JsonLogFormatter to console stream handlers when LOG_FORMAT=json or in production."""
     log_format = os.getenv("LOG_FORMAT", "").strip().lower()
-    env = os.getenv("ENVIRONMENT", "development").strip().lower()
+    env = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "development").strip().lower()
     if log_format not in ("json", "text"):
-        log_format = "json" if env == "production" else "text"
+        log_format = "json" if env in ("staging", "production") else "text"
 
     root = logging.getLogger("meshlink")
     if log_format == "json":

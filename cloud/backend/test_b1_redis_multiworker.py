@@ -193,3 +193,173 @@ async def test_two_uvicorn_workers_share_rate_limit_ticket_and_pubsub_over_redis
             p1.wait(timeout=5)
             p2.wait(timeout=5)
             rconn.flushdb()
+
+
+@pytest.mark.parametrize("bad_env", ["prod", "stag", "qa", "invalid"])
+def test_unknown_environment_refuses_to_start(bad_env):
+    with pytest.raises(RuntimeError, match="Invalid ENVIRONMENT"):
+        validate_production_configuration(
+            bad_env,
+            {"prod-gw-key-99"},
+            {"prod-op-tok-99"},
+            ["https://dispatch.example.org"],
+        )
+
+    backend_dir = os.path.dirname(os.path.abspath(__file__))
+    env = os.environ.copy()
+    env["ENVIRONMENT"] = bad_env
+    proc = subprocess.run(
+        [sys.executable, "-c", "import app.core.config"],
+        cwd=backend_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    assert "Invalid ENVIRONMENT" in (proc.stderr + proc.stdout)
+
+
+def test_test_environment_is_allowed_for_startup():
+    backend_dir = os.path.dirname(os.path.abspath(__file__))
+    env = os.environ.copy()
+    env["ENVIRONMENT"] = "test"
+    env.pop("CORS_ORIGINS", None)
+    env.pop("REDIS_URL", None)
+    env["DATABASE_URL"] = ""
+    proc = subprocess.run(
+        [sys.executable, "-c", "import app.core.config as c; assert c.ENVIRONMENT == 'test'"],
+        cwd=backend_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "err_pattern"),
+    [
+        ({"gateway_keys": {"meshlink_gw_dev_secret"}}, "Unsafe staging configuration"),
+        ({"operator_tokens": {"meshlink_op_dev_secret"}}, "Unsafe staging configuration"),
+        ({"allowed_origins": []}, "Unsafe staging configuration"),
+        ({"allowed_origins": ["http://staging.example.org"]}, "Unsafe staging configuration"),
+        ({"allowed_origins": ["https://localhost:8443"]}, "Unsafe staging configuration"),
+        ({"allowed_origins": ["*"]}, "Unsafe staging configuration"),
+        ({"jwt_secret": ""}, "JWT_SECRET"),
+        ({"jwt_secret": "short-secret"}, "JWT_SECRET"),
+        ({"database_url": "sqlite:///./staging.db"}, "SQLite"),
+        ({"database_url": ""}, "SQLite"),
+        ({"redis_url": ""}, "REDIS_URL"),
+        ({"redis_url": "http://localhost:6379/0"}, "REDIS_URL"),
+    ],
+)
+def test_staging_enforces_production_strict_checks(kwargs, err_pattern):
+    params = {
+        "environment": "staging",
+        "gateway_keys": {"staging-gw-key-99"},
+        "operator_tokens": {"staging-op-tok-99"},
+        "allowed_origins": ["https://staging.rescuemesh.org"],
+        "database_url": "postgresql+psycopg2://user:pass@db.internal:5432/rescuemesh",
+        "jwt_secret": "super-strong-staging-jwt-secret-key-at-least-32-chars",
+        "redis_url": "rediss://redis.internal:6380/0",
+    }
+    params.update(kwargs)
+    with pytest.raises(RuntimeError, match=err_pattern):
+        validate_production_configuration(**params)
+
+
+def test_staging_fails_closed_when_redis_unreachable_and_disables_docs(monkeypatch):
+    import main
+
+    monkeypatch.setenv("ENVIRONMENT", "staging")
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:6399/0")
+    reset_client_cache()
+    try:
+        with pytest.raises(RuntimeError, match="unreachable"):
+            verify_redis_startup_or_fail_closed()
+    finally:
+        reset_client_cache()
+
+    staging_app = main.create_app("staging")
+    assert staging_app.openapi_url is None
+    assert staging_app.docs_url is None
+    with pytest.raises(RuntimeError, match="Invalid ENVIRONMENT"):
+        main.create_app("unknown-env")
+
+
+@pytest.mark.parametrize("strict_env", ["staging", "production"])
+def test_strict_environments_remove_in_memory_ws_ticket_fallback(monkeypatch, strict_env):
+    from fastapi import HTTPException
+    from app.core import config as core_config
+    from app.core import redis_state, security
+
+    monkeypatch.setattr(core_config, "ENVIRONMENT", strict_env)
+    monkeypatch.setenv("ENVIRONMENT", strict_env)
+    monkeypatch.setattr(redis_state, "get_sync_redis", lambda force_probe=False: None)
+    security._ws_tickets.clear()
+
+    with pytest.raises(HTTPException) as exc_info:
+        security.generate_ws_ticket(organization_id="org-strict", user_id=42, token_version=3)
+    assert exc_info.value.status_code == 503
+    assert security._ws_tickets == {}
+
+    # Even if an entry were present in _ws_tickets, strict mode must ignore it completely
+    forged_ticket = "in-memory-fallback-ticket-must-fail"
+    security._ws_tickets[forged_ticket] = (time.time() + 60.0, "org-strict", 42, 3)
+    try:
+        assert security.consume_ws_ticket_context(forged_ticket) is None
+    finally:
+        security._ws_tickets.pop(forged_ticket, None)
+
+
+def test_ws_ticket_redis_ttl_and_single_use_across_two_workers(monkeypatch):
+    from app.core import config as core_config
+    from app.core import redis_state, security
+
+    class _FakeSharedRedis:
+        def __init__(self):
+            self.now = 1000.0
+            self.data = {}
+
+        def _purge_expired(self, key: str) -> None:
+            item = self.data.get(key)
+            if item is not None and self.now >= item[1]:
+                self.data.pop(key, None)
+
+        def set(self, key: str, value: str, ex: int = 30, nx: bool = False):
+            self._purge_expired(key)
+            if nx and key in self.data:
+                return False
+            self.data[key] = (value, self.now + ex)
+            return True
+
+        def getdel(self, key: str):
+            self._purge_expired(key)
+            item = self.data.pop(key, None)
+            return item[0] if item is not None else None
+
+        def delete(self, *keys: str):
+            for k in keys:
+                self.data.pop(k, None)
+
+    shared_redis = _FakeSharedRedis()
+    monkeypatch.setattr(core_config, "ENVIRONMENT", "production")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setattr(redis_state, "get_sync_redis", lambda force_probe=False: shared_redis)
+    security._ws_tickets.clear()
+
+    # Worker 1 mints ticket bound to user_id=7, token_version=2, org-alpha
+    ticket_w1 = security.generate_ws_ticket(organization_id="org-alpha", user_id=7, token_version=2)
+    assert security._ws_tickets == {}
+
+    # Worker 2 consumes the exact ticket once
+    ctx = security.consume_ws_ticket_context(ticket_w1)
+    assert ctx == {"organization_id": "org-alpha", "user_id": 7, "token_version": 2}
+
+    # Replay on Worker 1 must fail (single-use atomic GETDEL)
+    assert security.consume_ws_ticket_context(ticket_w1) is None
+
+    # Expired ticket (TTL elapsed) must fail even if untouched
+    ticket_exp = security.generate_ws_ticket(organization_id="org-alpha", user_id=7, token_version=2)
+    shared_redis.now += 31.0
+    assert security.consume_ws_ticket_context(ticket_exp) is None

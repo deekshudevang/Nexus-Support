@@ -1,21 +1,64 @@
 """Unified Runtime Configuration for MeshLink Gateway Backend (Single Source of Truth)."""
 
 import os
+import sys
 from typing import List, Optional, Set
 from urllib.parse import urlparse
 
-ENVIRONMENT = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "development").strip().lower()
+ALLOWED_ENVIRONMENTS = frozenset({"development", "test", "staging", "production"})
+DEV_TEST_ENVIRONMENTS = frozenset({"development", "test"})
+STRICT_ENVIRONMENTS = frozenset({"staging", "production"})
+
+
+def _resolve_environment(raw: Optional[str] = None) -> str:
+    env = (
+        raw
+        if raw is not None
+        else (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "development")
+    ).strip().lower()
+    if env not in ALLOWED_ENVIRONMENTS:
+        raise RuntimeError(
+            f"Invalid ENVIRONMENT '{env}'. Allowed values: {', '.join(sorted(ALLOWED_ENVIRONMENTS))}."
+        )
+    return env
+
+
+ENVIRONMENT = _resolve_environment()
+_INITIAL_ENVIRONMENT = ENVIRONMENT
 IS_DEV = ENVIRONMENT == "development"
+IS_DEV_OR_TEST = ENVIRONMENT in DEV_TEST_ENVIRONMENTS
+IS_STRICT = ENVIRONMENT in STRICT_ENVIRONMENTS
+
+
+def effective_environment() -> str:
+    main_mod = sys.modules.get("main")
+    env_cfg = (ENVIRONMENT or "").strip().lower()
+    env_main = (getattr(main_mod, "ENVIRONMENT", "") or "").strip().lower() if main_mod is not None else ""
+    env_os = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "").strip().lower()
+    if env_cfg and env_cfg != _INITIAL_ENVIRONMENT:
+        raw = env_cfg
+    elif env_main and env_main != _INITIAL_ENVIRONMENT:
+        raw = env_main
+    else:
+        raw = env_os or env_cfg or "development"
+    return _resolve_environment(raw)
+
+
+def is_strict_environment(environment: Optional[str] = None) -> bool:
+    if environment is None:
+        return effective_environment() in STRICT_ENVIRONMENTS
+    return _resolve_environment(environment) in STRICT_ENVIRONMENTS
+
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", "meshlink_sync.db")
 
 
 def _resolve_database_url() -> str:
     raw_url = os.getenv("DATABASE_URL", "").strip()
-    if ENVIRONMENT == "production":
+    if ENVIRONMENT in STRICT_ENVIRONMENTS:
         if not raw_url or raw_url.startswith("sqlite") or ":memory:" in raw_url:
             raise RuntimeError(
-                "CRITICAL SAFETY INVARIANT 9 VIOLATION: Production environment must never run on SQLite. "
+                f"CRITICAL SAFETY INVARIANT 9 VIOLATION: {ENVIRONMENT} environment must never run on SQLite. "
                 "A valid PostgreSQL connection URL is mandatory."
             )
         if not (
@@ -24,7 +67,7 @@ def _resolve_database_url() -> str:
             or raw_url.startswith("postgresql+asyncpg://")
         ):
             raise RuntimeError(
-                f"CRITICAL SAFETY INVARIANT 9 VIOLATION: Invalid PostgreSQL database URL scheme for production: '{raw_url}'"
+                f"CRITICAL SAFETY INVARIANT 9 VIOLATION: Invalid PostgreSQL database URL scheme for {ENVIRONMENT}: '{raw_url}'"
             )
         if raw_url.startswith("postgresql://"):
             return "postgresql+psycopg2://" + raw_url[len("postgresql://"):]
@@ -37,7 +80,10 @@ def _resolve_database_url() -> str:
 
 DATABASE_URL = _resolve_database_url()
 
-_raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173")
+_raw_origins = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173" if IS_DEV_OR_TEST else "",
+)
 CORS_ORIGINS: List[str] = [orig.strip() for orig in _raw_origins.split(",") if orig.strip()]
 
 _DEV_DEFAULT_GW_KEY = "meshlink_gw_dev_secret"
@@ -68,7 +114,7 @@ OPERATOR_TOKEN_ORG = os.getenv("OPERATOR_TOKEN_ORG", "org-default").strip() or "
 _raw_revoked = os.getenv("REVOKED_CREDENTIALS", "")
 REVOKED_CREDENTIALS: Set[str] = {k.strip() for k in _raw_revoked.split(",") if k.strip()}
 
-JWT_SECRET = os.getenv("JWT_SECRET", _DEV_DEFAULT_JWT_SECRET if IS_DEV else "").strip()
+JWT_SECRET = os.getenv("JWT_SECRET", _DEV_DEFAULT_JWT_SECRET if IS_DEV_OR_TEST else "").strip()
 JWT_SECRET_PREVIOUS = os.getenv("JWT_SECRET_PREVIOUS", "").strip()
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0" if IS_DEV else "").strip()
 
@@ -76,7 +122,7 @@ AUTH_LOCKOUT_THRESHOLD = int(os.getenv("AUTH_LOCKOUT_THRESHOLD", "5"))
 AUTH_LOCKOUT_WINDOW_SEC = int(os.getenv("AUTH_LOCKOUT_WINDOW_SEC", "60"))
 AUTH_LOCKOUT_MAX_SEC = int(os.getenv("AUTH_LOCKOUT_MAX_SEC", "900"))
 
-RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10000" if ENVIRONMENT != "production" else "120"))
+RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10000" if ENVIRONMENT not in STRICT_ENVIRONMENTS else "120"))
 RATE_LIMIT_WINDOW_SEC = int(os.getenv("RATE_LIMIT_WINDOW_SEC", "60"))
 _raw_trusted_proxies = os.getenv("TRUSTED_PROXY_IPS", "")
 TRUSTED_PROXY_IPS: Set[str] = {p.strip() for p in _raw_trusted_proxies.split(",") if p.strip()}
@@ -138,13 +184,9 @@ def validate_production_configuration(
     jwt_secret: Optional[str] = None,
     redis_url: Optional[str] = None,
 ) -> None:
-    """Fail closed when production would start with dev credentials, insecure origins, SQLite, or missing Redis."""
-    env_norm = environment.strip().lower()
-    if env_norm == "staging" and jwt_secret is not None and not jwt_secret.strip():
-        raise RuntimeError(
-            "Unsafe staging configuration: set an explicit non-empty JWT_SECRET in staging."
-        )
-    if env_norm != "production":
+    """Fail closed when staging/production would start with invalid env, dev credentials, insecure origins, SQLite, or missing Redis."""
+    env_norm = _resolve_environment(environment)
+    if env_norm not in STRICT_ENVIRONMENTS:
         return
 
     insecure_creds = {_DEV_DEFAULT_GW_KEY, "meshlink_gateway_dev_secret", _DEV_DEFAULT_OP_TOKEN, "op_token_valid_1", "demo", "*"}
@@ -155,13 +197,13 @@ def validate_production_configuration(
         or set(operator_tokens).intersection(insecure_creds)
     ):
         raise RuntimeError(
-            "Unsafe production configuration: set explicit non-development gateway and operator credentials."
+            f"Unsafe {env_norm} configuration: set explicit non-development gateway and operator credentials."
         )
 
     if jwt_secret is not None:
         if not jwt_secret.strip() or jwt_secret.strip() in PROD_INSECURE_VALUES or len(jwt_secret.strip()) < 32:
             raise RuntimeError(
-                "Unsafe production configuration: set a strong JWT_SECRET (>= 32 chars, non-default) in production."
+                f"Unsafe {env_norm} configuration: set a strong JWT_SECRET (>= 32 chars, non-default) in {env_norm}."
             )
 
     normalized_origins = {origin.strip().rstrip("/") for origin in allowed_origins if origin.strip()}
@@ -172,14 +214,14 @@ def validate_production_configuration(
     )
     if not normalized_origins or "*" in normalized_origins or unsafe_origin:
         raise RuntimeError(
-            "Unsafe production configuration: set an explicit HTTPS CORS origin allow-list without localhost or wildcard origins."
+            f"Unsafe {env_norm} configuration: set an explicit HTTPS CORS origin allow-list without localhost or wildcard origins."
         )
 
     if database_url is not None:
         db_target = database_url.strip().lower()
         if not db_target or db_target.startswith("sqlite") or ":memory:" in db_target:
             raise RuntimeError(
-                "CRITICAL SAFETY INVARIANT 9 VIOLATION: Production environment must never run on SQLite. "
+                f"CRITICAL SAFETY INVARIANT 9 VIOLATION: {env_norm} environment must never run on SQLite. "
                 "A valid PostgreSQL connection URL is mandatory."
             )
         if not (
@@ -188,14 +230,14 @@ def validate_production_configuration(
             or db_target.startswith("postgresql+asyncpg://")
         ):
             raise RuntimeError(
-                f"CRITICAL SAFETY INVARIANT 9 VIOLATION: Invalid PostgreSQL database URL scheme for production: {db_target}"
+                f"CRITICAL SAFETY INVARIANT 9 VIOLATION: Invalid PostgreSQL database URL scheme for {env_norm}: {db_target}"
             )
 
     if redis_url is not None:
         r_target = redis_url.strip().lower()
         if not r_target or not (r_target.startswith("redis://") or r_target.startswith("rediss://")):
             raise RuntimeError(
-                f"Unsafe production configuration: valid REDIS_URL (redis:// or rediss://) is mandatory in production, got '{redis_url}'."
+                f"Unsafe {env_norm} configuration: valid REDIS_URL (redis:// or rediss://) is mandatory in {env_norm}, got '{redis_url}'."
             )
 
 
