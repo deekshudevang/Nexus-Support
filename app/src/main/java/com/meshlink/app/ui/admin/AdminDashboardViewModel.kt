@@ -176,19 +176,32 @@ class AdminDashboardViewModel private constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null, actionBanner = null) }
             try {
                 // Allow direct JWT/operator token paste OR username/password exchange
+                val trimmedUser = username.trim()
                 val bearerHeader = if (cleanSecret.count { it == '.' } == 2) {
                     "Bearer $cleanSecret"
                 } else {
                     try {
                         val loginResp = backendService.loginOperator(
                             AdminLoginRequest(
-                                username = username.trim().ifBlank { "operator" },
+                                username = trimmedUser.ifBlank { "operator" },
                                 password = cleanSecret
                             )
                         )
                         _uiState.update { it.copy(operatorRole = loginResp.role) }
                         "Bearer ${loginResp.token}"
-                    } catch (_: Exception) {
+                    } catch (e: retrofit2.HttpException) {
+                        val code = e.code()
+                        if (trimmedUser.isNotBlank() && !trimmedUser.equals("operator", ignoreCase = true)) {
+                            throw IllegalStateException("Login rejected (HTTP $code)")
+                        }
+                        if (code == 401 || code == 403 || code == 429) {
+                            throw IllegalStateException("Authentication failed (HTTP $code)")
+                        }
+                        "Bearer $cleanSecret"
+                    } catch (e: Exception) {
+                        if (trimmedUser.isNotBlank() && !trimmedUser.equals("operator", ignoreCase = true)) {
+                            throw e
+                        }
                         "Bearer $cleanSecret"
                     }
                 }
@@ -238,6 +251,15 @@ class AdminDashboardViewModel private constructor(
             )
         }
         refreshCloudData()
+    }
+
+    fun onBiometricUnlockFailed(error: String) {
+        _uiState.update {
+            it.copy(
+                isAuthenticated = false,
+                errorMessage = "Biometric verification required: $error"
+            )
+        }
     }
 
     fun refreshCloudData() {

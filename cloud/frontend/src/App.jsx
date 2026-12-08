@@ -99,7 +99,12 @@ export default function App() {
 
   const handleDomainEvent = useCallback(
     (msg) => {
-      if (msg.aggregate_type === 'INCIDENT' || msg.aggregate_type === 'ASSIGNMENT' || msg.aggregate_type === 'SOS') {
+      if (
+        msg.aggregate_type === 'INCIDENT' ||
+        msg.aggregate_type === 'ASSIGNMENT' ||
+        msg.aggregate_type === 'SOS' ||
+        msg.aggregate_type === 'NODE'
+      ) {
         refreshTacticalState();
       }
     },

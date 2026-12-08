@@ -447,4 +447,65 @@ class GatewaySyncWorkerTest {
         assertEquals("[]", recorded.body.readUtf8())
         coVerify(exactly = 1) { assignmentDao.insertOrUpdate(match { it.id == "asgn-dl-1" && it.incidentId == "inc-dl-1" && it.status == "DISPATCHED" }) }
     }
+
+    @Test
+    fun `doWork uploads connected mesh nodes and local gateway presence to admin backend`() = runTest {
+        val server = MockWebServer()
+        mockWebServer = server
+        server.start()
+
+        every { settingsRepository.getEffectiveBackendBaseUrl() } returns server.url("/").toString()
+        val backendService = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(MeshBackendService::class.java)
+
+        val nearbyRepo = mockk<com.meshlink.app.domain.repository.NearbyRepository>(relaxed = true)
+        val deviceDao = mockk<com.meshlink.app.data.local.dao.DeviceDao>(relaxed = true)
+        val userProfileManager = mockk<com.meshlink.app.domain.repository.UserProfileManager>(relaxed = true)
+        val batteryMonitor = mockk<com.meshlink.app.mesh.battery.BatteryMonitor>(relaxed = true)
+
+        every { keyProvider.deviceId } returns "local-gw-01"
+        every { userProfileManager.getDisplayName() } returns "Commander Phone"
+        every { batteryMonitor.getBatteryLevel() } returns 82
+        every { nearbyRepo.getConnectedPeers() } returns mapOf("ep-1" to "peer-dev-02")
+        coEvery { deviceDao.getById("peer-dev-02") } returns com.meshlink.app.data.local.entity.KnownDeviceEntity(
+            deviceId = "peer-dev-02",
+            displayName = "Relay Node Beta",
+            publicKey = ByteArray(0),
+            lastSeen = 1795845000L,
+            lastLatitude = 12.9716,
+            lastLongitude = 77.5946,
+            isVerified = true
+        )
+        coEvery { sosDao.getAllPacketsBlocking() } returns emptyList()
+        every { workerParams.inputData } returns Data.Builder().putBoolean(GatewaySyncWorker.KEY_SYNC_NODES, true).build()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"success","synced_count":2}"""))
+
+        val worker = GatewaySyncWorker(
+            context = context,
+            params = workerParams,
+            sosDao = sosDao,
+            assignmentDao = assignmentDao,
+            backendService = backendService,
+            settingsRepository = settingsRepository,
+            keyProvider = keyProvider,
+            nearbyRepository = nearbyRepo,
+            deviceDao = deviceDao,
+            userProfileManager = userProfileManager,
+            batteryMonitor = batteryMonitor
+        )
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        val recorded = server.takeRequest()
+        assertEquals("/api/v1/sync/nodes", recorded.path)
+        val body = recorded.body.readUtf8()
+        assertTrue(body.contains("local-gw-01"))
+        assertTrue(body.contains("peer-dev-02"))
+        assertTrue(body.contains("Relay Node Beta"))
+    }
 }

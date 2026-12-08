@@ -201,6 +201,7 @@ def seed_demo_data():
                             gatewayDeviceId="gw-field-01",
                             relayDeviceId="node-bravo-phone",
                             meshAckAt=now - 15,
+                            organization_id=demo_org,
                         )
                     )
                 print(f"[+] Created sample incident: {inc_spec['title']} ({inc_spec['id']})")

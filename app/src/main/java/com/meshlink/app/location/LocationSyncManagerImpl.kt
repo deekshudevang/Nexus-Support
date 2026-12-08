@@ -102,11 +102,10 @@ class LocationSyncManagerImpl @Inject constructor(
             }
         }
 
-        // Reply with our own VectorClock so the sender can compute THEIR delta too.
-        // This is the second leg of the bidirectional handshake:
-        // A sends clock → B sends delta + B's clock → A sends delta
-        if (sourcePeerId != null) {
-            val replyPayload = buildVectorClockPayload(ourClocks)
+        // Reply with our own VectorClock once so the initiator can compute THEIR delta too,
+        // without triggering a second unconditional reply loop back to us.
+        if (sourcePeerId != null && !obj.optBoolean("isReply", false)) {
+            val replyPayload = buildVectorClockPayload(ourClocks, isReply = true)
             sendPayloadToPeer(sourcePeerId, replyPayload)
         }
     }
@@ -264,10 +263,11 @@ class LocationSyncManagerImpl @Inject constructor(
         }
     }
 
-    private fun buildVectorClockPayload(clocks: List<VectorClock>): String {
+    private fun buildVectorClockPayload(clocks: List<VectorClock>, isReply: Boolean = false): String {
         val obj = JSONObject()
         obj.put("type", "vector_clock")
         obj.put("sourceDeviceId", localDeviceId)
+        obj.put("isReply", isReply)
         val array = JSONArray()
         for (clock in clocks) {
             val cObj = JSONObject()

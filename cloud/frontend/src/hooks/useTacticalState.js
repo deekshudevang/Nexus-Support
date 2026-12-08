@@ -34,6 +34,10 @@ export function useTacticalState({ token, actor, setActor, onAuthFailure, initia
     setResponders([]);
     setTeams([]);
     setUnreadIds(new Set());
+    setStatusChains({});
+    setAcknowledgedMap({});
+    setPendingSelectId(null);
+    setQueueError(null);
     setAdminHealth(null);
     setSelectedIncident(null);
   }, []);
@@ -74,7 +78,7 @@ export function useTacticalState({ token, actor, setActor, onAuthFailure, initia
       });
       loadHealth(token);
     } catch (err) {
-      if (err.message?.includes('401') || err.message?.includes('403')) {
+      if (err?.status === 401 || err?.status === 403 || /\b(401|403)\b/.test(err?.message || '')) {
         if (onAuthFailure) onAuthFailure();
       } else {
         setQueueError(err.message || 'Failed to sync dashboard state');

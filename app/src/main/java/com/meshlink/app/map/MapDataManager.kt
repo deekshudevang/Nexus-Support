@@ -184,8 +184,9 @@ class MapDataManager @Inject constructor(
         pausedRegions.remove(regionId)
         cancelledRegions.remove(regionId)
 
-        val hasEcdsaIdentity = !keyProvider?.deviceId.isNullOrBlank()
-        val gatewayKey = if (hasEcdsaIdentity && okHttpClient != null) "" else settings.getEffectiveGatewayKey().trim()
+        val hasEcdsaIdentity = keyProvider != null && okHttpClient != null
+        val gatewayKey = if (hasEcdsaIdentity) "" else settings.getEffectiveGatewayKey().trim()
+        val effectiveDeviceId = keyProvider?.deviceId?.takeIf { it.isNotBlank() } ?: localDeviceId
         val now = System.currentTimeMillis() / 1000L
 
         try {
@@ -208,10 +209,18 @@ class MapDataManager @Inject constructor(
             val reqResp = api.requestMapRegion(
                 req = MapRegionRequestDto(cell = cell, radius_km = r),
                 gatewayKey = gatewayKey.ifBlank { null },
-                deviceId = localDeviceId
+                deviceId = effectiveDeviceId
             )
             if (!reqResp.isSuccessful || reqResp.body() == null) {
-                val msg = "Backend HTTP ${reqResp.code()}"
+                val detail = runCatching {
+                    val raw = reqResp.errorBody()?.string().orEmpty()
+                    Regex(""""detail"\s*:\s*"([^"]+)"""").find(raw)?.groupValues?.getOrNull(1)?.take(180)
+                }.getOrNull()
+                val msg = if (reqResp.code() == 503) {
+                    "Per-cell generator unseeded on server (HTTP 503); use regional fallback zone"
+                } else {
+                    detail?.let { "Backend HTTP ${reqResp.code()}: $it" } ?: "Backend HTTP ${reqResp.code()}"
+                }
                 updateFailure(regionId, cell, r, localBbox, msg)
                 return@withContext false
             }
@@ -227,7 +236,7 @@ class MapDataManager @Inject constructor(
                 }
                 upsertProgress(regionId, statusDto.status.uppercase(), 0L, null)
                 delay(2000L)
-                statusDto = api.getMapRegionStatus(regionId, gatewayKey = gatewayKey.ifBlank { null }, deviceId = localDeviceId)
+                statusDto = api.getMapRegionStatus(regionId, gatewayKey = gatewayKey.ifBlank { null }, deviceId = effectiveDeviceId)
                 attempts++
             }
 
@@ -251,7 +260,7 @@ class MapDataManager @Inject constructor(
             val downloadUrl = "$baseUrl/api/v1/maps/regions/$regionId/download"
             val downloadHeaders = buildMap {
                 if (gatewayKey.isNotBlank()) put("X-Gateway-Key", gatewayKey)
-                put("X-Device-Id", localDeviceId)
+                put("X-Device-Id", effectiveDeviceId)
             }
             val ok = downloadFileWithResume(
                 regionId = regionId,
@@ -303,6 +312,20 @@ class MapDataManager @Inject constructor(
             updateState(regionId, DownloadState.Error("Low device storage", isLowStorage = true))
             return false
         }
+        val now = System.currentTimeMillis() / 1000L
+        upsertMeta(
+            id = regionId,
+            cellId = regionId,
+            displayName = zoneName,
+            radiusKm = 30,
+            status = "DOWNLOADING",
+            bbox = MapBoundingBox(6.0, 68.0, 37.5, 97.5),
+            sizeBytes = sizeEstimate,
+            downloadedBytes = 0L,
+            sha256 = null,
+            dataVersion = "india-zone",
+            createdAt = now
+        )
         val ok = downloadFileWithResume(
             regionId = regionId,
             downloadUrl = downloadUrl,
@@ -313,7 +336,7 @@ class MapDataManager @Inject constructor(
         )
         if (ok) {
             val f = File(mapsDir, "$regionId.map")
-            val now = System.currentTimeMillis() / 1000L
+            val finish = System.currentTimeMillis() / 1000L
             upsertMeta(
                 id = regionId,
                 cellId = regionId,
@@ -325,7 +348,7 @@ class MapDataManager @Inject constructor(
                 downloadedBytes = f.length(),
                 sha256 = computeSha256(f),
                 dataVersion = "india-zone",
-                createdAt = now
+                createdAt = finish
             )
             enforceLruCacheBudget()
         }
@@ -357,24 +380,36 @@ class MapDataManager @Inject constructor(
             updateState(regionId, DownloadState.Downloading(if (expectedSize > 0) existingBytes.toFloat() / expectedSize else 0f, existingBytes, expectedSize))
 
             if (okHttpClient != null) {
-                val reqBuilder = Request.Builder()
-                    .url(downloadUrl)
-                    .header("User-Agent", "NexusSupport/1.0")
-                if (existingBytes > 0L) {
-                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                fun buildOkHttpRequest(rangeOffset: Long): Request {
+                    val b = Request.Builder()
+                        .url(downloadUrl)
+                        .header("User-Agent", "NexusSupport/1.0")
+                    if (rangeOffset > 0L) {
+                        b.header("Range", "bytes=$rangeOffset-")
+                    }
+                    extraHeaders.forEach { (k, v) -> b.header(k, v) }
+                    return b.build()
                 }
-                extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
 
-                okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (!resp.isSuccessful && resp.code != 206) {
-                        val msg = "HTTP ${resp.code}"
+                var resumeOffset = existingBytes
+                var resp = okHttpClient.newCall(buildOkHttpRequest(resumeOffset)).execute()
+                if (resp.code == 416 && resumeOffset > 0L) {
+                    resp.close()
+                    tempFile.delete()
+                    resumeOffset = 0L
+                    resp = okHttpClient.newCall(buildOkHttpRequest(0L)).execute()
+                }
+
+                resp.use { activeResp ->
+                    if (!activeResp.isSuccessful && activeResp.code != 206) {
+                        val msg = "HTTP ${activeResp.code}"
                         updateState(regionId, DownloadState.Error(msg))
-                        upsertProgress(regionId, "FAILED", existingBytes, msg)
+                        upsertProgress(regionId, "FAILED", resumeOffset, msg)
                         return@withContext false
                     }
-                    val isPartial = resp.code == 206
-                    val appendOffset = if (isPartial) existingBytes else 0L
-                    val body = resp.body ?: throw IllegalStateException("Empty response body")
+                    val isPartial = activeResp.code == 206
+                    val appendOffset = if (isPartial) resumeOffset else 0L
+                    val body = activeResp.body ?: throw IllegalStateException("Empty response body")
                     val contentLen = body.contentLength()
                     val totalSize = when {
                         expectedSize > 0 -> expectedSize
@@ -416,15 +451,25 @@ class MapDataManager @Inject constructor(
                 }
             } else {
                 // Standard HttpURLConnection fallback
-                val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = true
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    setRequestProperty("User-Agent", "NexusSupport/1.0")
-                    if (existingBytes > 0L) setRequestProperty("Range", "bytes=$existingBytes-")
-                    extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
-                    connect()
+                fun openUrlConn(rangeOffset: Long): HttpURLConnection =
+                    (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        instanceFollowRedirects = true
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        setRequestProperty("User-Agent", "NexusSupport/1.0")
+                        if (rangeOffset > 0L) setRequestProperty("Range", "bytes=$rangeOffset-")
+                        extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+                        connect()
+                    }
+
+                var resumeOffset = existingBytes
+                var conn = openUrlConn(resumeOffset)
+                if (conn.responseCode == 416 && resumeOffset > 0L) {
+                    conn.disconnect()
+                    tempFile.delete()
+                    resumeOffset = 0L
+                    conn = openUrlConn(0L)
                 }
                 val code = conn.responseCode
                 if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
@@ -432,7 +477,7 @@ class MapDataManager @Inject constructor(
                     return@withContext false
                 }
                 val isPartial = code == HttpURLConnection.HTTP_PARTIAL
-                val appendOffset = if (isPartial) existingBytes else 0L
+                val appendOffset = if (isPartial) resumeOffset else 0L
                 val totalSize = if (expectedSize > 0) expectedSize else (appendOffset + conn.contentLengthLong).coerceAtLeast(0L)
                 conn.inputStream.use { input ->
                     FileOutputStream(tempFile, isPartial).use { output ->

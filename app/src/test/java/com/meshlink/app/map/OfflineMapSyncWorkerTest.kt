@@ -113,7 +113,26 @@ class OfflineMapSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { mapDataManager.deleteRegion("cell_162_969_r20") }
         coVerify(exactly = 1) { mapDataManager.downloadRegionalMap("southern-zone", any()) }
+    }
+
+    @Test
+    fun `doWork cleans transient cell error and succeeds when fallback zone is already downloaded`() = runTest {
+        val loc = mockk<Location> {
+            every { latitude } returns 12.9716
+            every { longitude } returns 77.5946
+        }
+        coEvery { locationTracker.getCurrentLocation(any()) } returns loc
+        coEvery { mapDataManager.downloadCellRegionForLocation(12.9716, 77.5946, 20, any()) } returns false
+        every { mapDataManager.isDownloaded("southern-zone") } returns true
+
+        val worker = OfflineMapSyncWorker(context, workerParams, mapDataManager, settingsRepository, locationTracker, backendService)
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { mapDataManager.deleteRegion("cell_162_969_r20") }
+        coVerify(exactly = 0) { mapDataManager.downloadRegionalMap(any(), any()) }
     }
 
     @Test

@@ -13,4 +13,9 @@ interface EmergencyRagService {
      * Retained source citations are appended to the response.
      */
     suspend fun answerQuery(query: String): AiResult<RagResponse>
+
+    /**
+     * Retrieves grounded emergency knowledge context without invoking the generative LLM.
+     */
+    suspend fun retrieveContext(query: String): AiResult<RagResponse> = answerQuery(query)
 }

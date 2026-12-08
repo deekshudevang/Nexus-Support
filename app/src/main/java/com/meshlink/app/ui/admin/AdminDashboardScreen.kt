@@ -178,7 +178,7 @@ fun AdminDashboardScreen(
                                         BiometricUnlockHelper.authenticateIfEnrolled(
                                             context = context,
                                             onAuthenticated = { viewModel.unlockSavedSession() },
-                                            onError = { _ -> viewModel.unlockSavedSession() }
+                                            onError = { errMsg -> viewModel.onBiometricUnlockFailed(errMsg) }
                                         )
                                     },
                                     enabled = !uiState.isLoading,

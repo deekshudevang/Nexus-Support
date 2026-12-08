@@ -228,8 +228,8 @@ class AiAssistantViewModel @Inject constructor(
                     }
 
                     AiRoute.MIXED -> {
-                        // Mixed: Retrieve verified local emergency knowledge
-                        val ragResult = ragService.answerQuery(query)
+                        // Mixed: Retrieve verified local emergency knowledge without running a redundant generative pass
+                        val ragResult = ragService.retrieveContext(query)
                         val (contextPassages, citations) = if (ragResult is AiResult.Success && ragResult.data.hasSufficientEvidence) {
                             listOf(ragResult.data.answer) to ragResult.data.citations
                         } else {
@@ -455,7 +455,8 @@ class AiAssistantViewModel @Inject constructor(
         if (_isGenerating.value) return
         _isGenerating.value = true
 
-        viewModelScope.launch {
+        currentGenerationJob?.cancel()
+        currentGenerationJob = viewModelScope.launch {
             try {
                 val labels = visionManager.analyzeImage(bitmap)
                 if (labels.isEmpty()) {
@@ -487,6 +488,7 @@ class AiAssistantViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         cancelGeneration()
-        speechManager.cleanup()
+        speechManager.stopSpeaking()
+        speechManager.stopListening()
     }
 }

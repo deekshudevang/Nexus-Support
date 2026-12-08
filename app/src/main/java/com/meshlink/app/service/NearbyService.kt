@@ -13,17 +13,24 @@ import android.content.pm.ServiceInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.ExistingWorkPolicy
+import androidx.work.WorkManager
 import com.meshlink.app.MainActivity
 import com.meshlink.app.R
+import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
@@ -45,6 +52,37 @@ class NearbyService : Service() {
     @Inject lateinit var nearbyRepository: NearbyRepository
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                wakeLock = pm?.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "NexusSupport::NearbyMeshWakeLock"
+                )?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            wakeLock?.acquire(WAKELOCK_TIMEOUT_MS)
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to acquire PARTIAL_WAKE_LOCK")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to release PARTIAL_WAKE_LOCK")
+        }
+    }
+
+    @Volatile private var pausedByBattery = false
+    @Volatile private var pausedByBluetooth = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -58,12 +96,19 @@ class NearbyService : Service() {
                                      status == BatteryManager.BATTERY_STATUS_FULL
 
                     if (percent < BATTERY_PAUSE_THRESHOLD && !isCharging) {
-                        Timber.w("Battery low ($percent%) — pausing scanning")
-                        updateNotification("Battery low — discovery paused")
-                    } else if (isCharging) {
-                        Timber.i("Charging — resuming scanning")
-                        nearbyRepository.onUserActive()
-                        updateNotification("Looking for people nearby…")
+                        if (!pausedByBattery) {
+                            pausedByBattery = true
+                            Timber.w("Battery low ($percent%) — pausing scanning")
+                            nearbyRepository.pauseScanning()
+                            updateNotification("Battery low — discovery paused")
+                        }
+                    } else if (pausedByBattery && (isCharging || percent >= BATTERY_PAUSE_THRESHOLD)) {
+                        pausedByBattery = false
+                        Timber.i("Battery recovered ($percent%, charging=$isCharging) — resuming scanning")
+                        if (!pausedByBluetooth) {
+                            nearbyRepository.resumeScanning()
+                            updateNotification("Looking for people nearby…")
+                        }
                     }
                 }
             }
@@ -85,13 +130,18 @@ class NearbyService : Service() {
                 val state = intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, android.bluetooth.BluetoothAdapter.ERROR)
                 when (state) {
                     android.bluetooth.BluetoothAdapter.STATE_OFF -> {
+                        pausedByBluetooth = true
                         Timber.w("Bluetooth turned OFF — pausing discovery")
+                        nearbyRepository.pauseScanning()
                         updateNotification("Bluetooth disabled — discovery paused")
                     }
                     android.bluetooth.BluetoothAdapter.STATE_ON -> {
+                        pausedByBluetooth = false
                         Timber.i("Bluetooth turned ON — resuming discovery")
-                        nearbyRepository.onUserActive()
-                        updateNotification("Looking for people nearby…")
+                        if (!pausedByBattery) {
+                            nearbyRepository.resumeScanning()
+                            updateNotification("Looking for people nearby…")
+                        }
                     }
                 }
             }
@@ -116,16 +166,38 @@ class NearbyService : Service() {
             return
         }
         nearbyRepository.startAdvertisingAndDiscovery()
+        acquireWakeLock()
         registerReceivers()
 
         serviceScope.launch {
             nearbyRepository.scanStrategy.collect { strategy ->
                 if (strategy == com.meshlink.app.domain.model.ScanStrategy.PAUSED) {
+                    releaseWakeLock()
                     updateNotification("Mesh network paused")
                 } else {
+                    acquireWakeLock()
                     updateNotification("Looking for people nearby…")
                 }
             }
+        }
+
+        serviceScope.launch {
+            nearbyRepository.connectionStates
+                .map { states ->
+                    states.filterValues { it == ConnectionState.AUTHENTICATED || it == ConnectionState.CONNECTED }.keys.sorted()
+                }
+                .distinctUntilChanged()
+                .collect {
+                    runCatching {
+                        WorkManager.getInstance(this@NearbyService).enqueueUniqueWork(
+                            GatewaySyncWorker.WORK_NAME_NODES_SYNC,
+                            ExistingWorkPolicy.REPLACE,
+                            GatewaySyncWorker.buildWorkRequest(syncNodes = true)
+                        )
+                    }.onFailure { err ->
+                        Timber.d(err, "NearbyService: unable to enqueue connected node sync")
+                    }
+                }
         }
     }
 
@@ -133,6 +205,7 @@ class NearbyService : Service() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        releaseWakeLock()
         safeUnregisterReceiver(batteryReceiver)
         safeUnregisterReceiver(screenReceiver)
         safeUnregisterReceiver(bluetoothReceiver)
@@ -216,6 +289,7 @@ class NearbyService : Service() {
         private const val NOTIFICATION_ID          = 1001
         private const val CHANNEL_ID               = "meshlink_nearby_service"
         private const val BATTERY_PAUSE_THRESHOLD  = 10     // percent
+        private const val WAKELOCK_TIMEOUT_MS      = 10 * 60 * 1000L
 
         fun start(context: Context) {
             val intent = Intent(context, NearbyService::class.java)

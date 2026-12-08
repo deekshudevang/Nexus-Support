@@ -98,7 +98,10 @@ def get_admin_health(
 
     outbox_queue_size = (
         db.query(OutboxEventModel)
-        .filter(OutboxEventModel.published_at.is_(None))
+        .filter(
+            OutboxEventModel.published_at.is_(None),
+            OutboxEventModel.organization_id == actor.organization_id,
+        )
         .count()
     )
     devices = (
@@ -110,7 +113,11 @@ def get_admin_health(
     )
     node_map = {
         n.deviceId: n
-        for n in db.query(NodeStatusModel).order_by(NodeStatusModel.timestamp.desc()).limit(200).all()
+        for n in db.query(NodeStatusModel)
+        .filter(NodeStatusModel.organization_id == actor.organization_id)
+        .order_by(NodeStatusModel.timestamp.desc())
+        .limit(200)
+        .all()
     }
 
     device_rows = []
@@ -143,7 +150,7 @@ def get_admin_health(
     return {
         "backend_status": "ok" if db_status == "ok" else "degraded",
         "database_status": db_status,
-        "websocket_subscribers": len(alert_manager.active_connections),
+        "websocket_subscribers": alert_manager.count_for_org(actor.organization_id),
         "outbox_queue_size": outbox_queue_size,
         "devices": device_rows,
         "last_error": get_last_system_error(),
@@ -460,13 +467,17 @@ def create_org_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role '{req.role}'")
     if ROLE_HIERARCHY.get(role, 999) > ROLE_HIERARCHY.get(actor.role, 0):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot create user with higher privilege than caller")
-    validate_password_policy(req.password, req.username)
-    if db.query(UserModel).filter(UserModel.username == req.username).first():
+    username = req.username.strip()
+    email = req.email.strip() if req.email else None
+    validate_password_policy(req.password, username)
+    if db.query(UserModel).filter(UserModel.username == username).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists")
+    if email and db.query(UserModel).filter(UserModel.email == email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
     user = UserModel(
-        username=req.username.strip(),
-        email=req.email,
+        username=username,
+        email=email,
         password_hash=hash_password(req.password),
         role=role,
         status="active",
@@ -476,7 +487,11 @@ def create_org_user(
         created_at=int(time.time()),
     )
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User with username or email already exists")
     record_audit_log(
         db=db,
         event_type="USER_CREATED",
@@ -488,6 +503,7 @@ def create_org_user(
     )
     db.commit()
     db.refresh(user)
+    alert_manager.schedule_disconnect_user(user.id)
     return user
 
 
@@ -533,6 +549,7 @@ def update_org_user(
     )
     db.commit()
     db.refresh(user)
+    alert_manager.schedule_disconnect_user(user.id)
     return user
 
 

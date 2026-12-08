@@ -164,9 +164,10 @@ class ChatViewModel @Inject constructor(
      * Computed from the peer's stored public key.
      */
     val sasCode: StateFlow<String?> = peerDeviceId
-        .map { peerId ->
-            val device = deviceRepository.getDeviceById(peerId)
-            device?.let { handshakeManager.computeSAS(it.publicKey) }
+        .flatMapLatest { peerId ->
+            deviceRepository.getAllDevices().map { devices ->
+                devices.find { it.deviceId == peerId }?.let { handshakeManager.computeSAS(it.publicKey) }
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

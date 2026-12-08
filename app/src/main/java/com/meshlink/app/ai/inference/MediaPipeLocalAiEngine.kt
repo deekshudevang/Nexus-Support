@@ -33,6 +33,8 @@ class MediaPipeLocalAiEngine @Inject constructor(
 
     private var llmInference: LlmInference? = null
     private val inferenceLock = Any()
+    private val engineClosed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val activeStreamFutures = java.util.Collections.synchronizedSet(mutableSetOf<java.util.concurrent.Future<*>>())
 
     override suspend fun initialize(modelFile: File): AiResult<Unit> = withContext(Dispatchers.IO) {
         synchronized(inferenceLock) {
@@ -59,6 +61,7 @@ class MediaPipeLocalAiEngine @Inject constructor(
 
                 llmInference?.close()
                 llmInference = LlmInference.createFromOptions(context, options)
+                engineClosed.set(false)
 
                 val duration = System.currentTimeMillis() - startTime
                 AiLogger.logEvent("model_initialized", durationMs = duration)
@@ -104,26 +107,50 @@ class MediaPipeLocalAiEngine @Inject constructor(
     }
 
     override fun generateStream(prompt: String): Flow<AiResult<String>> = kotlinx.coroutines.flow.callbackFlow {
-        val engine = synchronized(inferenceLock) { llmInference }
+        val engine = synchronized(inferenceLock) {
+            if (engineClosed.get()) null else llmInference
+        }
         if (engine == null) {
             trySend(AiResult.Failure(AiError.ModelMissing))
             close()
             return@callbackFlow
         }
 
+        var trackedFuture: java.util.concurrent.Future<*>? = null
         try {
             val listener = com.google.mediapipe.tasks.genai.llminference.ProgressListener<String> { partialResult, done ->
+                if (engineClosed.get()) {
+                    close()
+                    return@ProgressListener
+                }
                 if (!partialResult.isNullOrEmpty()) {
                     trySend(AiResult.Success(partialResult))
                 }
                 if (done) {
+                    trackedFuture?.let { activeStreamFutures.remove(it) }
                     close()
                 }
             }
 
-            val future = engine.generateResponseAsync(prompt, listener)
+            val future = synchronized(inferenceLock) {
+                if (engineClosed.get() || llmInference !== engine) {
+                    null
+                } else {
+                    engine.generateResponseAsync(prompt, listener).also { f ->
+                        trackedFuture = f
+                        activeStreamFutures.add(f)
+                    }
+                }
+            }
+
+            if (future == null) {
+                trySend(AiResult.Failure(AiError.ModelMissing))
+                close()
+                return@callbackFlow
+            }
 
             awaitClose {
+                trackedFuture?.let { activeStreamFutures.remove(it) }
                 try {
                     future.cancel(true)
                 } catch (e: Throwable) {
@@ -131,6 +158,7 @@ class MediaPipeLocalAiEngine @Inject constructor(
                 }
             }
         } catch (e: Throwable) {
+            trackedFuture?.let { activeStreamFutures.remove(it) }
             AiLogger.e(e, "Error initiating streaming generation")
             trySend(AiResult.Failure(AiError.RuntimeError(e.message ?: "Streaming error")))
             close()
@@ -144,6 +172,13 @@ class MediaPipeLocalAiEngine @Inject constructor(
     }
 
     private fun unloadSync() {
+        engineClosed.set(true)
+        synchronized(activeStreamFutures) {
+            activeStreamFutures.forEach { future ->
+                runCatching { future.cancel(true) }
+            }
+            activeStreamFutures.clear()
+        }
         try {
             llmInference?.close()
         } catch (e: Exception) {

@@ -61,7 +61,11 @@ fun AiAssistantScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            viewModel.startListening()
+            try {
+                viewModel.startListening()
+            } catch (_: Exception) {
+                Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

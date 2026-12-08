@@ -160,8 +160,19 @@ def verify_device_signature(
             detail="Cryptographic device signature verification failed",
         )
 
-    # Anti-replay check: same signed request / nonce must never succeed twice within the replay window
-    replay_material = f"{device_id}:{timestamp_str}:{(nonce or '').strip()}:{sig_der.hex()}"
+    # Anti-replay check: normalize signature against ECDSA (r, n-s) malleability when nonce is omitted
+    clean_nonce = (nonce or "").strip()
+    if clean_nonce:
+        replay_material = f"{device_id}:{timestamp_str}:{clean_nonce}"
+    else:
+        try:
+            r_val, s_val = utils.decode_dss_signature(sig_der)
+            p256_order = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+            canon_s = min(s_val, p256_order - s_val)
+            canon_hex = utils.encode_dss_signature(r_val, canon_s).hex()
+        except Exception:
+            canon_hex = sig_der.hex()
+        replay_material = f"{device_id}:{timestamp_str}::{canon_hex}"
     replay_key = hashlib.sha256(replay_material.encode("utf-8")).hexdigest()
     _check_and_record_replay(replay_key, now, max_drift_sec)
 

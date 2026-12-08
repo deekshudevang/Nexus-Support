@@ -165,7 +165,7 @@ fun AssignmentCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = String.format("%.4f, %.4f", assignment.latitude, assignment.longitude),
+                            text = String.format(java.util.Locale.ROOT, "%.4f, %.4f", assignment.latitude, assignment.longitude),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace
                         )

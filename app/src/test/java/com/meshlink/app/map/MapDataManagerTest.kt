@@ -305,4 +305,33 @@ class MapDataManagerTest {
         coVerify { mockApi.requestMapRegion(any(), null, "ecdsa-dev-123456") }
         assertEquals(null, capturedDownloadGwHeader)
     }
+
+    @Test
+    fun `reports actionable message on HTTP 503 when server OSM extract is unseeded`() = runTest {
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse()
+                    .setResponseCode(503)
+                    .setBody("""{"detail":"OSM extract not seeded"}""")
+            }
+        }
+        mockWebServer.start()
+        val baseUrl = mockWebServer.url("/").toString()
+        val dao = mockk<OfflineMapRegionDao>(relaxed = true)
+
+        val manager = MapDataManager(
+            context = appContext,
+            offlineMapRegionDao = dao,
+            backendService = createBackend(baseUrl),
+            settingsRepository = fakeSettings(baseUrl),
+            okHttpClient = OkHttpClient(),
+            localDeviceId = "test-dev-503"
+        )
+
+        val ok = manager.downloadCellRegionForLocation(12.9716, 77.5946, 10)
+        assertFalse(ok)
+        val errState = manager.downloadStates.value["cell_162_969_r10"] as? DownloadState.Error
+        assertTrue(errState?.message?.contains("503") == true)
+        assertTrue(errState?.message?.contains("fallback") == true)
+    }
 }

@@ -124,11 +124,18 @@ class OfflineMapSyncWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        if (mapDataManager.getAvailableOfflineMaps().isEmpty()) {
-            val zoneId = MapGridSnapper.pickFallbackIndiaZoneId(lat, lon)
+        val cellRegionId = MapGridSnapper.buildRegionId(MapGridSnapper.snapToCell(lat, lon), radiusKm)
+        val zoneId = MapGridSnapper.pickFallbackIndiaZoneId(lat, lon)
+        if (mapDataManager.isDownloaded(zoneId)) {
+            mapDataManager.deleteRegion(cellRegionId)
+            return Result.success()
+        }
+        if (mapDataManager.getAvailableOfflineMaps().isEmpty() || !mapDataManager.isDownloaded(zoneId)) {
             val region = mapDataManager.availableRegions.firstOrNull { it.id == zoneId }
             if (region != null) {
                 Timber.i("OfflineMapSyncWorker: cell backend unavailable, attempting fallback zone ${region.id}")
+                mapDataManager.deleteRegion(cellRegionId)
+                runCatching { setForegroundAsync(createForegroundInfo("Downloading regional map: ${region.name}...")) }
                 val fallbackOk = mapDataManager.downloadRegionalMap(region.id, region.downloadUrl)
                 if (fallbackOk) return Result.success()
             }

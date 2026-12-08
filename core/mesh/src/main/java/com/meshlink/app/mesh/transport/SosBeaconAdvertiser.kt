@@ -39,6 +39,7 @@ class SosBeaconAdvertiser(private val context: Context) {
     val detectedBeacons: SharedFlow<SosBeaconCodec.SosBeacon> = _detectedBeacons
 
     private var isAdvertising = false
+    private var lastAdvertisedPayload: ByteArray? = null
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
@@ -68,7 +69,10 @@ class SosBeaconAdvertiser(private val context: Context) {
      * Start broadcasting an SOS beacon with the given parameters.
      */
     fun startAdvertising(beaconData: ByteArray) {
-        if (isAdvertising) return
+        if (isAdvertising && lastAdvertisedPayload?.contentEquals(beaconData) == true) return
+        if (isAdvertising) {
+            stopAdvertising()
+        }
 
         val adv = bluetoothAdapter?.bluetoothLeAdvertiser ?: run {
             Timber.w("BLE advertiser not available")
@@ -90,13 +94,25 @@ class SosBeaconAdvertiser(private val context: Context) {
             .addManufacturerData(SosBeaconCodec.MANUFACTURER_ID, beaconData)
             .build()
 
-        adv.startAdvertising(settings, data, advertiseCallback)
+        try {
+            lastAdvertisedPayload = beaconData.copyOf()
+            adv.startAdvertising(settings, data, advertiseCallback)
+        } catch (se: SecurityException) {
+            lastAdvertisedPayload = null
+            Timber.w(se, "Missing BLE advertise permission; SOS beacon advertising skipped")
+        }
     }
 
     fun stopAdvertising() {
         if (!isAdvertising) return
-        advertiser?.stopAdvertising(advertiseCallback)
-        isAdvertising = false
+        try {
+            advertiser?.stopAdvertising(advertiseCallback)
+        } catch (se: SecurityException) {
+            Timber.w(se, "Missing BLE permission stopping SOS beacon advertising")
+        } finally {
+            isAdvertising = false
+            lastAdvertisedPayload = null
+        }
         Timber.i("SOS beacon advertising stopped")
     }
 
@@ -115,13 +131,21 @@ class SosBeaconAdvertiser(private val context: Context) {
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
 
-        scan.startScan(listOf(filter), settings, scanCallback)
-        Timber.i("SOS beacon scanning started")
+        try {
+            scan.startScan(listOf(filter), settings, scanCallback)
+            Timber.i("SOS beacon scanning started")
+        } catch (se: SecurityException) {
+            Timber.w(se, "Missing BLE scan permission; SOS beacon scanning skipped")
+        }
     }
 
     fun stopScanning() {
-        scanner?.stopScan(scanCallback)
-        Timber.i("SOS beacon scanning stopped")
+        try {
+            scanner?.stopScan(scanCallback)
+            Timber.i("SOS beacon scanning stopped")
+        } catch (se: SecurityException) {
+            Timber.w(se, "Missing BLE permission stopping SOS beacon scan")
+        }
     }
 
     fun cleanup() {

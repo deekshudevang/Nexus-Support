@@ -61,6 +61,24 @@ def run_benchmark():
     print("NEXUS-SUPPORT PRODUCTION BENCHMARK & CAPACITY REPORT")
     print("=" * 70)
 
+    # Warmup pass to eliminate one-time TestClient/SQLAlchemy cold-start outliers
+    warm_id = f"bench_warm_{int(time.time() * 1000)}"
+    assert client.post("/api/sync/sos", headers=gw_headers, json=[{
+        "uuid": warm_id, "senderId": "node_warm", "senderName": "Warmup",
+        "emergencyType": "MEDICAL", "severity": 1, "latitude": 13.0, "longitude": 76.1,
+        "gpsFixAvailable": 1, "message": "warmup", "timestamp": int(time.time()), "status": "ACTIVE",
+    }]).status_code == 200
+    assert client.post(f"/api/v1/sos/{warm_id}/ack", headers=auth_headers,
+                       json={"recipient": "warmup", "signature": "ecdsa_valid_bench_warmup_0123456789"}).status_code == 200
+    w_resp = client.post("/api/v1/responders", headers=auth_headers,
+                         json={"callsign": "SAR-WARMUP", "responder_type": "SAR"})
+    assert w_resp.status_code == 201
+    w_inc = client.post("/api/v1/incidents", headers=auth_headers,
+                        json={"title": "Warmup", "category": "RESCUE", "priority": 2, "severity": 3, "description": "warmup"})
+    assert w_inc.status_code == 201
+    assert client.post(f"/api/v1/incidents/{w_inc.json()['id']}/assignments", headers=auth_headers,
+                       json={"responder_id": w_resp.json()["id"]}).status_code == 201
+
     # ── 1. Benchmark SOS Creation Latency ─────────────────────────────────────
     sos_latencies = []
     sos_ids = []
@@ -199,6 +217,7 @@ def run_benchmark():
             "p50_ms": round(float(np.percentile(ack_latencies, 50)), 2),
             "p95_ms": round(float(np.percentile(ack_latencies, 95)), 2),
             "p99_ms": round(float(np.percentile(ack_latencies, 99)), 2),
+            "max_ms": round(float(np.max(ack_latencies)), 2),
             "mean_ms": round(float(np.mean(ack_latencies)), 2),
         },
         "incident_creation": {
@@ -206,6 +225,7 @@ def run_benchmark():
             "p50_ms": round(float(np.percentile(inc_latencies, 50)), 2),
             "p95_ms": round(float(np.percentile(inc_latencies, 95)), 2),
             "p99_ms": round(float(np.percentile(inc_latencies, 99)), 2),
+            "max_ms": round(float(np.max(inc_latencies)), 2),
             "mean_ms": round(float(np.mean(inc_latencies)), 2),
         },
         "dispatch_assignment": {
@@ -213,6 +233,7 @@ def run_benchmark():
             "p50_ms": round(float(np.percentile(disp_latencies, 50)), 2),
             "p95_ms": round(float(np.percentile(disp_latencies, 95)), 2),
             "p99_ms": round(float(np.percentile(disp_latencies, 99)), 2),
+            "max_ms": round(float(np.max(disp_latencies)), 2),
             "mean_ms": round(float(np.mean(disp_latencies)), 2),
         },
         "websocket_fanout": {
@@ -221,6 +242,7 @@ def run_benchmark():
             "p50_ms": round(float(np.percentile(ws_latencies, 50)), 3),
             "p95_ms": round(float(np.percentile(ws_latencies, 95)), 3),
             "p99_ms": round(float(np.percentile(ws_latencies, 99)), 3),
+            "max_ms": round(float(np.max(ws_latencies)), 3),
             "mean_ms": round(float(np.mean(ws_latencies)), 3),
         },
         "android_battery_profile": {

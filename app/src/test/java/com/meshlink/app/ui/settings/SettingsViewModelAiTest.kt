@@ -168,7 +168,7 @@ class SettingsViewModelAiTest {
     }
 
     @Test
-    fun cancelPendingModelHash_deletesInstalledModelAndClearsPending() = runTest(testDispatcher) {
+    fun cancelPendingModelHash_discardsStagedModelAndClearsPending() = runTest(testDispatcher) {
         val vm = createViewModel()
         val mockUri: Uri = mockk()
         val targetFile = File("gemma.bin")
@@ -176,7 +176,7 @@ class SettingsViewModelAiTest {
 
         coEvery { mockAssetManager.importModelFromUri(mockUri, "") } returns AiResult.Success(targetFile)
         coEvery { mockAssetManager.computeSha256(targetFile) } returns computedHash
-        coEvery { mockAssetManager.deleteInstalledModel() } returns AiResult.Success(Unit)
+        coEvery { mockAssetManager.discardStagedModel() } returns AiResult.Success(Unit)
 
         vm.importModel(mockUri)
         advanceUntilIdle()
@@ -187,7 +187,8 @@ class SettingsViewModelAiTest {
         advanceUntilIdle()
 
         assertNull(vm.pendingHashConfirmation.value)
-        coVerify { mockAssetManager.deleteInstalledModel() }
+        coVerify { mockAssetManager.discardStagedModel() }
+        coVerify(exactly = 0) { mockAssetManager.deleteInstalledModel() }
         assertEquals("Model import cancelled", vm.importStatus.value)
     }
 

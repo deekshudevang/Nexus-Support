@@ -83,7 +83,8 @@ export default function IncidentQueue({
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const msg = (inc.message || '').toLowerCase();
+        const rawMsg = typeof inc.message === 'string' ? inc.message : formatIncidentMessage(inc.message || inc);
+        const msg = rawMsg.toLowerCase();
         const type = (inc.emergencyType || '').toLowerCase();
         const sender = (inc.senderName || inc.senderId || '').toLowerCase();
         const gw = (inc.gatewayDeviceId || inc.relayDeviceId || '').toLowerCase();
@@ -230,12 +231,18 @@ export default function IncidentQueue({
             const isResolved = ['RESOLVED', 'CLOSED'].includes((inc.status || '').toUpperCase());
             const sevMeta = getSeverityMeta(inc.severity);
             const SevIcon = sevMeta.Icon;
+            const latNum = Number(inc.latitude);
+            const lonNum = Number(inc.longitude);
             const hasCoords =
               inc.latitude !== null &&
               inc.latitude !== undefined &&
+              inc.latitude !== '' &&
               inc.longitude !== null &&
               inc.longitude !== undefined &&
-              (inc.latitude !== 0 || inc.longitude !== 0);
+              inc.longitude !== '' &&
+              Number.isFinite(latNum) &&
+              Number.isFinite(lonNum) &&
+              (latNum !== 0 || lonNum !== 0);
             const hopCount = inc.hopCount || 0;
             const originChannel = inc.originChannel || (hopCount > 0 ? 'MESH_RELAY' : 'DIRECT_CLOUD');
             const relayLabel = inc.relayDeviceId || inc.gatewayDeviceId;
@@ -327,7 +334,7 @@ export default function IncidentQueue({
                     {hasCoords ? (
                       <span className="text-[var(--accent-healthy)] inline-flex items-center gap-1 font-semibold">
                         <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{inc.latitude.toFixed(4)}, {inc.longitude.toFixed(4)}</span>
+                        <span>{latNum.toFixed(4)}, {lonNum.toFixed(4)}</span>
                       </span>
                     ) : (
                       <span className="text-amber-400 inline-flex items-center gap-1 font-semibold">
@@ -394,7 +401,7 @@ export default function IncidentQueue({
                   {canClose && !isResolved && onCloseClick && (
                     <button
                       type="button"
-                      onClick={() => onDispatchClick && onDispatchClick(inc, 'close')}
+                      onClick={() => onCloseClick(inc)}
                       className="min-h-[44px] px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs font-bold"
                     >
                       CLOSE

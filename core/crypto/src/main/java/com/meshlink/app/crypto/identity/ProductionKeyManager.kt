@@ -94,22 +94,40 @@ class ProductionKeyManager @Inject constructor(
     }
 
     private fun loadOrGenerate(): KeyPair {
-        // 1. Check legacy software keys first to prevent breaking existing user identities
+        // 1. Check software keys first (legacy migrations and API < 31 ECDH compatibility)
         val legacyPair = loadLegacySoftwareKeys()
         if (legacyPair != null) {
-            Timber.d("KeyManager: Loaded legacy software identity key (deviceId=${sha256Hex(legacyPair.public.encoded).take(16)})")
+            Timber.d("KeyManager: Loaded stored identity key (deviceId=${sha256Hex(legacyPair.public.encoded).take(16)})")
             return legacyPair
         }
 
         // 2. Check AndroidKeyStore
         val hardwarePair = loadFromKeyStore()
         if (hardwarePair != null) {
-            Timber.d("KeyManager: Loaded hardware identity key (deviceId=${sha256Hex(hardwarePair.public.encoded).take(16)})")
-            return hardwarePair
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Timber.d("KeyManager: Loaded hardware identity key (deviceId=${sha256Hex(hardwarePair.public.encoded).take(16)})")
+                return hardwarePair
+            }
+            // Note: AndroidKeyStore on API < 31 does not support PURPOSE_AGREE_KEY ECDH; fall through to Tink-backed EC pair only if needed.
         }
 
-        // 3. Generate in AndroidKeyStore (StrongBox if available)
-        return generateInKeyStore()
+        // 3. API 31+ uses AndroidKeyStore (PURPOSE_AGREE_KEY | PURPOSE_SIGN); API < 31 generates EC P-256 stored in TinkSecureStorage
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return generateInKeyStore()
+        }
+        return generateAndPersistSoftwareKeys()
+    }
+
+    private fun generateAndPersistSoftwareKeys(): KeyPair {
+        val kpg = KeyPairGenerator.getInstance(EC_ALGORITHM)
+        kpg.initialize(ECGenParameterSpec(CURVE))
+        val kp = kpg.generateKeyPair()
+        val privB64 = Base64.encodeToString(kp.private.encoded, Base64.NO_WRAP)
+        val pubB64 = Base64.encodeToString(kp.public.encoded, Base64.NO_WRAP)
+        secureStorage.putString(KEY_PRIVATE, privB64)
+        secureStorage.putString(KEY_PUBLIC, pubB64)
+        Timber.d("KeyManager: generated Tink-encrypted EC P-256 identity key for API < 31 (deviceId=${sha256Hex(kp.public.encoded).take(16)})")
+        return kp
     }
 
     private fun loadLegacySoftwareKeys(): KeyPair? {
@@ -167,21 +185,25 @@ class ProductionKeyManager @Inject constructor(
     }
 
     private fun generateInKeyStore(): KeyPair {
-        val hasStrongBox = Build.VERSION.SDK_INT >= 28 &&
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return generateAndPersistSoftwareKeys()
+        }
+        val hasStrongBox =
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
-            
+
         val builder = KeyGenParameterSpec.Builder(
-            KEYSTORE_ALIAS, KeyProperties.PURPOSE_AGREE_KEY or KeyProperties.PURPOSE_SIGN
+            KEYSTORE_ALIAS,
+            KeyProperties.PURPOSE_AGREE_KEY or KeyProperties.PURPOSE_SIGN
         )
             .setAlgorithmParameterSpec(ECGenParameterSpec(CURVE))
             .setDigests(KeyProperties.DIGEST_SHA256)
-            
-        if (hasStrongBox && Build.VERSION.SDK_INT >= 28) {
+
+        if (hasStrongBox) {
             builder.setIsStrongBoxBacked(true)
         }
-        
+
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE)
-        
+
         return try {
             generator.initialize(builder.build())
             val kp = generator.generateKeyPair()
@@ -190,15 +212,19 @@ class ProductionKeyManager @Inject constructor(
         } catch (e: java.security.ProviderException) {
             if (hasStrongBox && e.javaClass.simpleName == "StrongBoxUnavailableException") {
                 Timber.w(e, "KeyManager: StrongBox unavailable despite feature flag. Falling back to TEE.")
-                if (Build.VERSION.SDK_INT >= 28) {
-                    builder.setIsStrongBoxBacked(false)
+                builder.setIsStrongBoxBacked(false)
+                try {
+                    generator.initialize(builder.build())
+                    val kp = generator.generateKeyPair()
+                    Timber.d("KeyManager: generated new hardware identity key (StrongBox=false fallback, deviceId=${sha256Hex(kp.public.encoded).take(16)})")
+                    kp
+                } catch (fallbackEx: Exception) {
+                    Timber.w(fallbackEx, "KeyManager: TEE ECDH key generation failed; using Tink-encrypted EC keypair")
+                    generateAndPersistSoftwareKeys()
                 }
-                generator.initialize(builder.build())
-                val kp = generator.generateKeyPair()
-                Timber.d("KeyManager: generated new hardware identity key (StrongBox=false fallback, deviceId=${sha256Hex(kp.public.encoded).take(16)})")
-                kp
             } else {
-                throw e
+                Timber.w(e, "KeyManager: Hardware PURPOSE_AGREE_KEY generation failed; using Tink-encrypted EC keypair")
+                generateAndPersistSoftwareKeys()
             }
         }
     }

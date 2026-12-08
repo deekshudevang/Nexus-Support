@@ -27,6 +27,12 @@ interface MeshBackendService {
         @Header("X-Gateway-Key") gatewayKey: String? = null
     ): SosSyncResponseDto
 
+    @POST("api/v1/sync/nodes")
+    suspend fun syncNodes(
+        @Body nodes: List<NodeSyncStatusDto>,
+        @Header("X-Gateway-Key") gatewayKey: String? = null
+    ): NodeSyncResponseDto
+
     @POST("api/v1/sync/location")
     suspend fun uploadLocationEvents(
         @Body events: List<LocationEventEntity>,
@@ -354,6 +360,22 @@ data class MapsHealthDto(
     val failed: Int = 0,
     val cache_used_bytes: Long = 0L,
     val cache_max_bytes: Long = 0L
+)
+
+data class NodeSyncStatusDto(
+    val deviceId: String,
+    val displayName: String,
+    val role: String,
+    val batteryLevel: Int,
+    val needsHelp: Boolean,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val timestamp: Long
+)
+
+data class NodeSyncResponseDto(
+    val status: String = "success",
+    val synced_count: Int = 0
 )
 
 data class DeviceSummaryDto(

@@ -1,22 +1,32 @@
 // Audio notification utility using Web Audio API (Offline, Zero Assets)
 
+let sharedAudioCtx = null;
+
+function getAudioContext() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioContextClass();
+  }
+  if (sharedAudioCtx.state === 'suspended' && typeof sharedAudioCtx.resume === 'function') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 export function playEmergencyAlert(severity = 8) {
   try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-
-    const ctx = new AudioContextClass();
+    const ctx = getAudioContext();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     // High severity (>= 8) produces urgent two-tone alert
     const isCritical = severity >= 8;
 
     const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
     const gain = ctx.createGain();
 
     osc1.type = isCritical ? 'sawtooth' : 'sine';
-    osc2.type = 'sine';
 
     osc1.frequency.setValueAtTime(isCritical ? 960 : 660, now);
     osc1.frequency.setValueAtTime(isCritical ? 720 : 550, now + 0.15);
@@ -49,7 +59,6 @@ export function sendBrowserNotification(title, body, severity) {
       try {
         new Notification(`[SEV ${severity}] ${title}`, {
           body: body,
-          icon: '/favicon.ico',
           tag: 'meshlink-alert',
           requireInteraction: severity >= 8,
         });

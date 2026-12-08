@@ -69,9 +69,8 @@ internal class NearbySosCoordinator(
                     senderName = "${outcome.displayName} (Verified BLE)",
                 )
 
-                val result = meshRouter.route("sos-beacon-verified", domainPacket, connectionStates().mapValues { it.key })
+                val result = meshRouter.route("sos-beacon-verified", domainPacket, getConnectedPeers())
                 handleRoutingResult(result, domainPacket, "sos-beacon-verified")
-                emitIncomingPacket(domainPacket)
             }
             is SosBeaconAuthenticator.VerificationOutcome.Quarantined -> {
                 meshLogger.logEvent(

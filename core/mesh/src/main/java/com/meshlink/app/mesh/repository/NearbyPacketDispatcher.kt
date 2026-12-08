@@ -149,7 +149,9 @@ internal class NearbyPacketDispatcher(
             onFailure = { e ->
                 val (code, userMsg) = NearbyErrorMapper.mapException(e)
                 recordError(code, userMsg, endpointId, "sendPayload_${packet.type}", e)
-                disconnectEndpoint(endpointId)
+                if (packet.type != MeshPacket.PacketType.HEARTBEAT) {
+                    disconnectEndpoint(endpointId)
+                }
             },
         )
     }

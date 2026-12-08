@@ -26,7 +26,13 @@ class EmergencyRagServiceImpl @Inject constructor(
     private val localAiEngine: LocalAiEngine
 ) : EmergencyRagService {
 
-    override suspend fun answerQuery(query: String): AiResult<RagResponse> = withContext(Dispatchers.Default) {
+    override suspend fun answerQuery(query: String): AiResult<RagResponse> =
+        executeRag(query, invokeLlm = true)
+
+    override suspend fun retrieveContext(query: String): AiResult<RagResponse> =
+        executeRag(query, invokeLlm = false)
+
+    private suspend fun executeRag(query: String, invokeLlm: Boolean): AiResult<RagResponse> = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
 
         if (query.isBlank()) {
@@ -119,8 +125,8 @@ class EmergencyRagServiceImpl @Inject constructor(
             )
         }
 
-        // 5. If model is absent or coordinator not READY, show guide excerpts only without calling LLM generation
-        if (coordinator.state.value != AiCapabilityState.READY) {
+        // 5. If caller only wants retrieval, or model is absent / coordinator not READY, return grounded excerpt without invoking LLM
+        if (!invokeLlm || coordinator.state.value != AiCapabilityState.READY) {
             val fallbackAnswer = buildFallbackResponse(topGuides.first().guide)
             val latency = System.currentTimeMillis() - startTime
             return@withContext AiResult.Success(

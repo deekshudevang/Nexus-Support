@@ -94,8 +94,16 @@ export default function AdminOperationsPanel({
   }, [token, mode, canManageUsers, canReadAudit, auditEventType, auditActorFilter]);
 
   useEffect(() => {
-    loadPanelData();
-  }, [loadPanelData]);
+    let active = true;
+    const delayMs = mode === 'AUDIT' ? 200 : 0;
+    const timer = setTimeout(() => {
+      if (active) loadPanelData();
+    }, delayMs);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [loadPanelData, mode]);
 
   const handleToggleDevice = async (device) => {
     setErrorMsg(null);
@@ -141,7 +149,7 @@ export default function AdminOperationsPanel({
   const handleToggleUserActive = async (user) => {
     setErrorMsg(null);
     setSuccessMsg(null);
-    const nextActive = user.status?.toLowerCase() !== 'active' && user.is_active !== true;
+    const nextActive = !(user.is_active !== false && user.status?.toLowerCase() === 'active');
     try {
       await api.updateAdminUser(token, user.id, {
         is_active: nextActive,
@@ -170,7 +178,11 @@ export default function AdminOperationsPanel({
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const res = await api.checkUnacknowledgedEscalations(token, escalationTimeoutSec);
+      const parsedTimeout = Number(escalationTimeoutSec);
+      const timeoutSec = Number.isFinite(parsedTimeout) && parsedTimeout >= 30
+        ? Math.min(86400, Math.round(parsedTimeout))
+        : 300;
+      const res = await api.checkUnacknowledgedEscalations(token, timeoutSec);
       setSuccessMsg(`Checked ${res.checked} stale assignments; escalated ${res.escalated_incidents?.length || 0} incidents.`);
       if (onRefreshHealth) await onRefreshHealth();
     } catch (err) {
@@ -300,7 +312,10 @@ export default function AdminOperationsPanel({
                 type="number"
                 min={10}
                 value={escalationTimeoutSec}
-                onChange={(e) => setEscalationTimeoutSec(Number(e.target.value) || 300)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEscalationTimeoutSec(val === '' ? '' : Number(val));
+                }}
                 className="w-24 min-h-[44px] px-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs font-mono"
               />
               <button

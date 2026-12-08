@@ -1030,6 +1030,13 @@ class MeshRouter(
 
     private suspend fun enqueuePending(packet: MeshPacket, targetDeviceId: String, now: Long) {
         val currentQueue = pendingMessageRepository.getAllPending()
+        if (currentQueue.any {
+                it.targetDeviceId == targetDeviceId &&
+                    it.packetJson.toMeshPacketOrNull()?.messageId == packet.messageId
+            }
+        ) {
+            return
+        }
         if (currentQueue.size >= MAX_PENDING_QUEUE_SIZE) {
             // Evict lowest-priority (and oldest among ties) packet so P10 SOS is never crowded out.
             val victim = currentQueue.minWithOrNull(

@@ -38,17 +38,32 @@ export default function DispatchPanel({
   const closeBtnRef = useRef(null);
   const modalRef = useRef(null);
 
+  const closeTimerRef = useRef(null);
+
   const perms = new Set(actor?.permissions || []);
   const role = (actor?.role || 'commander').toLowerCase();
   const canClose = !actor || perms.has('incident:close') || role === 'admin' || role === 'commander';
 
   useEffect(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     setActionMode(modalMode || 'assign');
     setDispatchError(null);
     setDispatchSuccess(null);
+    setSelectedResponderId('');
+    setSelectedTeamId('');
+    setNotes('');
     if (isModalOpen && closeBtnRef.current) {
       closeBtnRef.current.focus();
     }
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
   }, [isModalOpen, modalMode, selectedIncident?.uuid]);
 
   useEffect(() => {
@@ -122,7 +137,9 @@ export default function DispatchPanel({
         }
         setDispatchSuccess('Tactical assignment successfully committed and relayed to field mesh.');
       }
-      setTimeout(() => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
         setDispatchSuccess(null);
         setSelectedResponderId('');
         setSelectedTeamId('');

@@ -778,6 +778,7 @@ class ModelAssetManagerImpl @Inject constructor(
                         file.name.endsWith(".bin") ||
                         file.name == "manifest.json" ||
                         file.name == "model_registry.json" ||
+                        file.name == "model_registry.json.bak" ||
                         file.name.endsWith(".tmp")
                     )) {
                         file.delete()

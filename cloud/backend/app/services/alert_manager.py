@@ -69,14 +69,15 @@ class AlertConnectionManager:
                 self.active_connections.discard(ws)
                 self.connection_orgs.pop(ws, None)
                 self.connection_users.pop(ws, None)
-                try:
-                    await ws.send_text(json.dumps({"type": "error", "message": "Session revoked"}))
-                except Exception:
-                    pass
-                try:
-                    await ws.close(code=1008)
-                except Exception:
-                    pass
+        for ws in targets:
+            try:
+                await ws.send_text(json.dumps({"type": "error", "message": "Session revoked"}))
+            except Exception:
+                pass
+            try:
+                await ws.close(code=1008)
+            except Exception:
+                pass
 
     def schedule_disconnect_user(self, user_id: Optional[int]) -> None:
         if user_id is None or not any(uid == user_id for uid in list(self.connection_users.values())):
@@ -104,18 +105,23 @@ class AlertConnectionManager:
             decoded = None
 
         lock = self._ensure_loop_primitives()
-        dead_connections = []
         async with lock:
-            for connection in list(self.active_connections):
-                if target_org and self.connection_orgs.get(connection, "org-default") != target_org:
-                    continue
-                try:
-                    await connection.send_text(payload)
-                except Exception:
-                    dead_connections.append(connection)
-            for dead in dead_connections:
-                self.active_connections.discard(dead)
-                self.connection_orgs.pop(dead, None)
+            recipients = [
+                conn for conn in list(self.active_connections)
+                if not target_org or self.connection_orgs.get(conn, "org-default") == target_org
+            ]
+        dead_connections = []
+        for connection in recipients:
+            try:
+                await connection.send_text(payload)
+            except Exception:
+                dead_connections.append(connection)
+        if dead_connections:
+            async with lock:
+                for dead in dead_connections:
+                    self.active_connections.discard(dead)
+                    self.connection_orgs.pop(dead, None)
+                    self.connection_users.pop(dead, None)
 
     async def broadcast_sos(self, packet: dict):
         from app.core.redis_state import publish_ws_broadcast

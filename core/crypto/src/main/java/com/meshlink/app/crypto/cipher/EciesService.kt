@@ -148,8 +148,15 @@ class EciesService @Inject constructor(
     /**
      * Convenience: decrypt from Base64-encoded [MeshPacket.content].
      */
-    fun decryptFromBase64(base64Content: String): ByteArray? =
-        decrypt(Base64.decode(base64Content, Base64.NO_WRAP))
+    fun decryptFromBase64(base64Content: String): ByteArray? {
+        val decoded = try {
+            Base64.decode(base64Content, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            Timber.w(e, "EciesService.decryptFromBase64: invalid Base64 payload")
+            return null
+        }
+        return decrypt(decoded)
+    }
 
 
     private fun hkdf(

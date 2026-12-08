@@ -6,9 +6,11 @@ exclusively via strict argument lists (shell=False) with timeouts & path confine
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Tuple
@@ -31,6 +33,8 @@ def build_map_from_pbf(region_id: str, bbox: Tuple[float, float, float, float], 
         raise ValueError("bbox must contain 4 numbers [minLat, minLon, maxLat, maxLon]")
 
     min_lat, min_lon, max_lat, max_lon = [float(v) for v in bbox]
+    if not all(math.isfinite(v) for v in (min_lat, min_lon, max_lat, max_lon)):
+        raise ValueError("bbox values must be finite")
     if not (-90.0 <= min_lat < max_lat <= 90.0 and -180.0 <= min_lon < max_lon <= 180.0):
         raise ValueError("Invalid bbox bounds")
 
@@ -42,8 +46,9 @@ def build_map_from_pbf(region_id: str, bbox: Tuple[float, float, float, float], 
     if not extract_path.exists():
         raise FileNotFoundError(f"Missing OSM extract: {extract_path}")
 
-    clipped_pbf = CACHE_DIR / f"{region_id}.tmp.osm.pbf"
-    tmp_map = CACHE_DIR / f"{region_id}.tmp.map"
+    job_token = uuid.uuid4().hex[:10]
+    clipped_pbf = CACHE_DIR / f"{region_id}.{job_token}.tmp.osm.pbf"
+    tmp_map = CACHE_DIR / f"{region_id}.{job_token}.tmp.map"
     for p in (clipped_pbf, tmp_map):
         if p.exists():
             p.unlink()
@@ -154,8 +159,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"detail": "Not found"})
             return
         try:
-            length = min(int(self.headers.get("Content-Length", "0")), 16384)
-            req = json.loads(self.rfile.read(length).decode("utf-8"))
+            raw_len = int(self.headers.get("Content-Length", "0"))
+            if raw_len <= 0 or raw_len > 16384:
+                self._send_json(400, {"detail": "Invalid Content-Length"})
+                return
+            req = json.loads(self.rfile.read(raw_len).decode("utf-8"))
             region_id = str(req["region_id"])
             bbox = tuple(float(x) for x in req["bbox"])
             extract_file = EXTRACT_DIR / f"{COUNTRY}-latest.osm.pbf"

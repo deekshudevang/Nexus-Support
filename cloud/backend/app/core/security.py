@@ -168,6 +168,13 @@ def record_login_failure(username: str) -> None:
     now = time.time()
 
     with _lockout_lock:
+        if len(_account_failures) > 2048:
+            stale_keys = [
+                k for k, (c, lu) in _account_failures.items()
+                if (lu > 0 and now > lu + max_win) or (lu == 0.0 and c < threshold)
+            ]
+            for sk in stale_keys[:1024]:
+                _account_failures.pop(sk, None)
         count, locked_until = _account_failures.get(key, (0, 0.0))
         if locked_until > 0 and now > locked_until + max_win:
             count = 0
@@ -217,40 +224,62 @@ def clear_login_failures(username: str) -> None:
             pass
 
 # ── WebSocket Single-Use Ticket Store ─────────────────────────────────────────
-_ws_tickets: Dict[str, tuple[float, str]] = {}
+_ws_tickets: Dict[str, tuple[float, str, Optional[int], Optional[int]]] = {}
+_ws_ticket_lock = threading.Lock()
 
-def generate_ws_ticket(organization_id: str = "org-default") -> str:
+
+def generate_ws_ticket(
+    organization_id: str = "org-default",
+    user_id: Optional[int] = None,
+    token_version: Optional[int] = None,
+) -> str:
     from app.core.redis_state import store_ws_ticket
 
     org_id = (organization_id or "org-default").strip() or "org-default"
     ticket = secrets.token_urlsafe(32)
-    if not store_ws_ticket(ticket, ttl_sec=30, organization_id=org_id):
-        _ws_tickets[ticket] = (time.time() + 30.0, org_id)
+    if not store_ws_ticket(
+        ticket,
+        ttl_sec=30,
+        organization_id=org_id,
+        user_id=user_id,
+        token_version=token_version,
+    ):
+        with _ws_ticket_lock:
+            _ws_tickets[ticket] = (time.time() + 30.0, org_id, user_id, token_version)
     return ticket
 
 
-def consume_ws_ticket_with_org(ticket: str) -> Optional[str]:
+def consume_ws_ticket_context(ticket: str) -> Optional[dict]:
     if not ticket:
         return None
-    from app.core.redis_state import consume_ws_ticket_with_org_redis, delete_ws_ticket_redis
+    from app.core.redis_state import consume_ws_ticket_context_redis, delete_ws_ticket_redis
 
     now = time.time()
-    expired = [t for t, entry in _ws_tickets.items() if (entry[0] if isinstance(entry, tuple) else entry) < now]
-    for t in expired:
-        _ws_tickets.pop(t, None)
+    with _ws_ticket_lock:
+        expired = [t for t, entry in _ws_tickets.items() if (entry[0] if isinstance(entry, tuple) else entry) < now]
+        for t in expired:
+            _ws_tickets.pop(t, None)
 
-    if ticket in _ws_tickets:
-        entry = _ws_tickets.pop(ticket)
-        delete_ws_ticket_redis(ticket)
-        if isinstance(entry, tuple):
-            exp, org_id = entry
-            return org_id if exp >= now else None
-        return "org-default" if entry >= now else None
+        if ticket in _ws_tickets:
+            entry = _ws_tickets.pop(ticket)
+            delete_ws_ticket_redis(ticket)
+            if isinstance(entry, tuple):
+                if len(entry) == 4:
+                    exp, org_id, uid, tver = entry
+                    return {"organization_id": org_id, "user_id": uid, "token_version": tver} if exp >= now else None
+                exp, org_id = entry
+                return {"organization_id": org_id, "user_id": None, "token_version": None} if exp >= now else None
+            return {"organization_id": "org-default", "user_id": None, "token_version": None} if entry >= now else None
 
-    redis_ok, redis_org = consume_ws_ticket_with_org_redis(ticket)
+    redis_ok, ctx = consume_ws_ticket_context_redis(ticket)
     if redis_ok is True:
-        return redis_org
+        return ctx
     return None
+
+
+def consume_ws_ticket_with_org(ticket: str) -> Optional[str]:
+    ctx = consume_ws_ticket_context(ticket)
+    return ctx["organization_id"] if ctx is not None else None
 
 
 def consume_ws_ticket(ticket: str) -> bool:

@@ -164,7 +164,7 @@ class HandshakeManager @Inject constructor(
                   ((hash[2].toInt() and 0xFF) shl 8) or
                   (hash[3].toInt() and 0xFF)
         val positiveNum = num and 0x7FFFFFFF
-        return String.format("%06d", positiveNum % 1000000)
+        return String.format(java.util.Locale.ROOT, "%06d", positiveNum % 1000000)
     }
 
 

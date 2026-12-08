@@ -298,7 +298,7 @@ class SettingsViewModel private constructor(
     fun cancelPendingModelHash() {
         viewModelScope.launch {
             _pendingHashConfirmation.value = null
-            modelAssetManager.deleteInstalledModel()
+            modelAssetManager.discardStagedModel()
             _importStatus.value = "Model import cancelled"
             refreshRollbackState()
         }

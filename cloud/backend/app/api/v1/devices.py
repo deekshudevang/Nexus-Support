@@ -145,7 +145,18 @@ def enroll_device(
     device = db.query(DeviceModel).filter(DeviceModel.device_id == req.device_id).first()
 
     if device:
-        if device.public_key_pem != req.public_key_pem or device.status.upper() != "ACTIVE":
+        device_org = getattr(device, "organization_id", "org-default") or "org-default"
+        if device_org != org_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cross-tenant device update rejected",
+            )
+        has_bound_key = bool((device.public_key_pem or "").strip())
+        if (
+            (has_bound_key and device.public_key_pem != req.public_key_pem)
+            or device.status.upper() != "ACTIVE"
+            or (has_bound_key and device.role != req.role)
+        ):
             _authorize_device_key_rotation(authorization, x_operator_token, db)
             device.token_version += 1
         # Update public key & reactivate under authorized operator/admin call (or idempotent active re-sync)

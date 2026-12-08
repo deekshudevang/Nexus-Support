@@ -7,6 +7,7 @@ from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy import bindparam, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.incident import IncidentModel
@@ -227,34 +228,41 @@ def create_incident(
     )
 
     # Duplicate detection: Find existing active incidents in same category within 500m and 1 hour in same org
-    if latitude is not None and longitude is not None:
-        db.flush()
-        recent_threshold = now - 3600
-        matches = find_nearby_duplicate_candidates(
-            db=db,
-            latitude=latitude,
-            longitude=longitude,
-            category=category,
-            organization_id=organization_id,
-            recent_threshold=recent_threshold,
-            exclude_incident_id=inc_id,
-            radius_m=500.0,
-        )
-        for cand_id, dist in matches:
-            conf_val = round(max(0.5, 1.0 - (dist / 1000.0)), 2)
-            db.add(
-                IncidentLinkModel(
-                    id=f"link_{uuid.uuid4().hex[:12]}",
-                    incident_id=inc_id,
-                    target_incident_id=cand_id,
-                    link_type="DUPLICATE",
-                    reason=f"Proximity duplicate: {int(dist)}m away within 1h (conf {conf_val}) in category {category}",
-                    reviewer_id=actor_id,
-                    created_at=now,
-                )
+    try:
+        if latitude is not None and longitude is not None:
+            db.flush()
+            recent_threshold = now - 3600
+            matches = find_nearby_duplicate_candidates(
+                db=db,
+                latitude=latitude,
+                longitude=longitude,
+                category=category,
+                organization_id=organization_id,
+                recent_threshold=recent_threshold,
+                exclude_incident_id=inc_id,
+                radius_m=500.0,
             )
+            for cand_id, dist in matches:
+                conf_val = round(max(0.5, 1.0 - (dist / 1000.0)), 2)
+                db.add(
+                    IncidentLinkModel(
+                        id=f"link_{uuid.uuid4().hex[:12]}",
+                        incident_id=inc_id,
+                        target_incident_id=cand_id,
+                        link_type="DUPLICATE",
+                        reason=f"Proximity duplicate: {int(dist)}m away within 1h (conf {conf_val}) in category {category}",
+                        reviewer_id=actor_id,
+                        created_at=now,
+                    )
+                )
 
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Incident with id '{inc_id}' already exists",
+        )
     db.refresh(incident)
 
     # Process outbox synchronously to allocate monotonic stream_seq and broadcast immediately

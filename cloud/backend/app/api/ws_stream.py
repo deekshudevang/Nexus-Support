@@ -77,13 +77,18 @@ async def websocket_alerts(
     ws_org_id = "org-default"
     auth_user_id: Optional[int] = None
     auth_token_version: Optional[int] = None
+    accepted_subprotocol: Optional[str] = None
     if ticket:
-        ticket_org = consume_ws_ticket_with_org(ticket)
-        if ticket_org is None:
+        from app.core.security import consume_ws_ticket_context
+
+        ticket_ctx = consume_ws_ticket_context(ticket)
+        if ticket_ctx is None:
             logger.warning("WebSocket rejected: invalid or expired ticket in query param")
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
-        ws_org_id = ticket_org
+        ws_org_id = ticket_ctx["organization_id"]
+        auth_user_id = ticket_ctx["user_id"]
+        auth_token_version = ticket_ctx["token_version"]
         authenticated = True
 
     if not authenticated:
@@ -94,14 +99,19 @@ async def websocket_alerts(
                 p = part.strip()
                 if p.startswith("ticket-"):
                     sub_ticket = p[7:]
+                    accepted_subprotocol = p
                     break
             if sub_ticket:
-                ticket_org = consume_ws_ticket_with_org(sub_ticket)
-                if ticket_org is None:
+                from app.core.security import consume_ws_ticket_context
+
+                ticket_ctx = consume_ws_ticket_context(sub_ticket)
+                if ticket_ctx is None:
                     logger.warning("WebSocket rejected: invalid or expired subprotocol ticket")
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                     return
-                ws_org_id = ticket_org
+                ws_org_id = ticket_ctx["organization_id"]
+                auth_user_id = ticket_ctx["user_id"]
+                auth_token_version = ticket_ctx["token_version"]
                 authenticated = True
 
     if authenticated and alert_manager.count_for_org(ws_org_id) >= MAX_WS_CONNECTIONS_PER_ORG:
@@ -109,7 +119,10 @@ async def websocket_alerts(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await websocket.accept()
+    if accepted_subprotocol:
+        await websocket.accept(subprotocol=accepted_subprotocol)
+    else:
+        await websocket.accept()
 
     if not authenticated:
         try:
@@ -119,9 +132,13 @@ async def websocket_alerts(
                 provided_ticket = auth_msg.get("ticket")
                 provided_token = auth_msg.get("token")
                 if provided_ticket:
-                    ticket_org = consume_ws_ticket_with_org(provided_ticket)
-                    if ticket_org is not None:
-                        ws_org_id = ticket_org
+                    from app.core.security import consume_ws_ticket_context
+
+                    ticket_ctx = consume_ws_ticket_context(provided_ticket)
+                    if ticket_ctx is not None:
+                        ws_org_id = ticket_ctx["organization_id"]
+                        auth_user_id = ticket_ctx["user_id"]
+                        auth_token_version = ticket_ctx["token_version"]
                         authenticated = True
                 elif provided_token:
                     if provided_token not in REVOKED_CREDENTIALS:

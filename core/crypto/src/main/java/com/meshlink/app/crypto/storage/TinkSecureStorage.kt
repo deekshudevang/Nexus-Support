@@ -28,7 +28,9 @@ class TinkSecureStorage(
         AeadConfig.register()
         val masterKeyUri = "android-keystore://$masterKeyAlias"
         val keysetPrefName = "${prefFileName}_keyset"
-        
+        val fallbackKeysetPrefFile = "${prefFileName}_fallback_keyset_prefs"
+        val fallbackKeysetName = "${prefFileName}_fallback_keyset"
+
         val componentName = "secure_storage:$prefFileName"
         val keysetHandle = try {
             if (isKeyStoreAvailable()) {
@@ -48,7 +50,7 @@ class TinkSecureStorage(
                 )
                 @Suppress("DEPRECATION")
                 AndroidKeysetManager.Builder()
-                    .withSharedPref(context, keysetPrefName, prefFileName)
+                    .withSharedPref(context, fallbackKeysetName, fallbackKeysetPrefFile)
                     .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
                     .doNotUseKeystore()
                     .build()
@@ -62,7 +64,7 @@ class TinkSecureStorage(
             )
             @Suppress("DEPRECATION")
             AndroidKeysetManager.Builder()
-                .withSharedPref(context, keysetPrefName, prefFileName)
+                .withSharedPref(context, fallbackKeysetName, fallbackKeysetPrefFile)
                 .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
                 .doNotUseKeystore()
                 .build()

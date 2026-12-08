@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -137,6 +137,7 @@ export default function TacticalMap({
 }) {
   const [mapCenter, setMapCenter] = useState([20.5937, 78.9629]);
   const [flyTarget, setFlyTarget] = useState(null);
+  const hasInitialCenteredRef = useRef(false);
   const [tileMode, setTileMode] = useState('RF_MESH');
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [tileLoadError, setTileLoadError] = useState(false);
@@ -183,6 +184,10 @@ export default function TacticalMap({
       const cLat = Number(firstIncLat);
       const cLon = Number(firstIncLon);
       setMapCenter((prev) => (prev[0] === cLat && prev[1] === cLon ? prev : [cLat, cLon]));
+      if (!hasInitialCenteredRef.current) {
+        hasInitialCenteredRef.current = true;
+        setFlyTarget([cLat, cLon]);
+      }
     }
   }, [selectedLat, selectedLon, firstIncLat, firstIncLon]);
 
@@ -479,7 +484,7 @@ export default function TacticalMap({
             <span className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-1">
               <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
               {hasValidGps(selectedIncident.latitude, selectedIncident.longitude)
-                ? `${selectedIncident.latitude.toFixed(4)}, ${selectedIncident.longitude.toFixed(4)}`
+                ? `${Number(selectedIncident.latitude).toFixed(4)}, ${Number(selectedIncident.longitude).toFixed(4)}`
                 : 'NO GPS FIX'}
             </span>
             {onDispatchClick && (

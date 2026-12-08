@@ -64,11 +64,14 @@ def test_partial_batch_receipts_and_cross_tenant_uuid_isolation():
     org_b = f"org-p2-b-{uuid.uuid4().hex[:6]}"
     uuid_a = f"sos-p2-a-{uuid.uuid4().hex[:8]}"
     uuid_b = f"sos-p2-b-{uuid.uuid4().hex[:8]}"
+    dev_a = f"node-a-{uuid.uuid4().hex[:6]}"
+    dev_b = f"node-b-{uuid.uuid4().hex[:6]}"
+    dev_attacker = f"node-atk-{uuid.uuid4().hex[:6]}"
     now = int(time.time())
 
     pkt_a = {
         "uuid": uuid_a,
-        "senderId": "node-a-1",
+        "senderId": dev_a,
         "senderName": "Victim A",
         "emergencyType": "COLLAPSE",
         "severity": 9,
@@ -82,14 +85,14 @@ def test_partial_batch_receipts_and_cross_tenant_uuid_isolation():
     pkt_b_valid = {
         **pkt_a,
         "uuid": uuid_b,
-        "senderId": "node-b-1",
+        "senderId": dev_b,
         "senderName": "Victim B",
         "severity": 6,
         "message": "Legit Org B Distress",
     }
     pkt_b_hijack = {
         **pkt_a,
-        "senderId": "node-b-attacker",
+        "senderId": dev_attacker,
         "senderName": "Attacker",
         "severity": 1,
         "message": "HIJACKED BY ORG B",
@@ -97,13 +100,13 @@ def test_partial_batch_receipts_and_cross_tenant_uuid_isolation():
     }
 
     with TestClient(app) as client:
-        r1 = client.post("/api/v1/sync/sos", json=[pkt_a], headers=_gw_headers(org_a, "node-a-1"))
+        r1 = client.post("/api/v1/sync/sos", json=[pkt_a], headers=_gw_headers(org_a, dev_a))
         assert r1.status_code == 200
 
         r2 = client.post(
             "/api/v1/sync/sos",
             json=[pkt_b_valid, pkt_b_hijack],
-            headers=_gw_headers(org_b, "node-b-1"),
+            headers=_gw_headers(org_b, dev_b),
         )
         assert r2.status_code == 200
         body = r2.json()
@@ -304,6 +307,8 @@ def test_piggybacked_assignment_updates_enforce_state_machine_and_ownership():
     inc_id = f"inc-asgn-{uuid.uuid4().hex[:6]}"
     resp_id = f"resp-asgn-{uuid.uuid4().hex[:6]}"
     asgn_id = f"asgn-p2-{uuid.uuid4().hex[:6]}"
+    dev_owner = f"dev-owner-{uuid.uuid4().hex[:6]}"
+    dev_other = f"dev-other-{uuid.uuid4().hex[:6]}"
 
     with SessionLocal() as db:
         db.add(IncidentModel(
@@ -311,7 +316,7 @@ def test_piggybacked_assignment_updates_enforce_state_machine_and_ownership():
             status="DISPATCHED", organization_id=org_id, version=1, created_at=now, updated_at=now,
         ))
         db.add(ResponderModel(
-            id=resp_id, callsign="Team-1", device_id="dev-owner", organization_id=org_id, created_at=now,
+            id=resp_id, callsign="Team-1", device_id=dev_owner, organization_id=org_id, created_at=now,
         ))
         db.add(AssignmentModel(
             id=asgn_id, incident_id=inc_id, responder_id=resp_id, organization_id=org_id,
@@ -321,7 +326,7 @@ def test_piggybacked_assignment_updates_enforce_state_machine_and_ownership():
 
     pkt = [{
         "uuid": f"sos-asgn-{uuid.uuid4().hex[:6]}",
-        "senderId": "dev-other",
+        "senderId": dev_other,
         "senderName": "Other",
         "emergencyType": "PATROL",
         "severity": 3,
@@ -332,13 +337,13 @@ def test_piggybacked_assignment_updates_enforce_state_machine_and_ownership():
 
     with TestClient(app) as client:
         # 1. Wrong device attempting to accept another responder's assignment
-        hdr_other = {**_gw_headers(org_id, "dev-other"), "X-Ack-Assignment-Ids": asgn_id}
+        hdr_other = {**_gw_headers(org_id, dev_other), "X-Ack-Assignment-Ids": asgn_id}
         assert client.post("/api/v1/sync/sos", json=pkt, headers=hdr_other).status_code == 200
         with SessionLocal() as db:
             assert db.query(AssignmentModel).filter(AssignmentModel.id == asgn_id).first().status == "DISPATCHED"
 
         # 2. Owner device attempting illegal transition DISPATCHED -> COMPLETED (skipping ACCEPTED/ON_SCENE)
-        hdr_illegal = {**_gw_headers(org_id, "dev-owner"), "X-Assignment-Updates": f"{asgn_id}:COMPLETED"}
+        hdr_illegal = {**_gw_headers(org_id, dev_owner), "X-Assignment-Updates": f"{asgn_id}:COMPLETED"}
         assert client.post("/api/v1/sync/sos", json=[{**pkt[0], "uuid": f"sos-asgn2-{uuid.uuid4().hex[:6]}"}], headers=hdr_illegal).status_code == 200
         with SessionLocal() as db:
             assert db.query(AssignmentModel).filter(AssignmentModel.id == asgn_id).first().status == "DISPATCHED"

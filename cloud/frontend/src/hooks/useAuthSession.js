@@ -13,6 +13,9 @@ export function useAuthSession({ onResetState } = {}) {
     if (typeof api.logoutOperator === 'function') {
       api.logoutOperator(token).catch(() => {});
     }
+    if (typeof api.setCsrfToken === 'function') {
+      api.setCsrfToken(null);
+    }
     setToken(null);
     setActor(null);
     if (onResetState) onResetState();
@@ -44,8 +47,12 @@ export function useAuthSession({ onResetState } = {}) {
         api.setCsrfToken(res.csrf_token);
       }
       setToken(COOKIE_SESSION);
-    } catch {
-      setAuthError('Invalid operator token or password. Access Denied.');
+    } catch (err) {
+      if (err?.status === 429 && err?.message) {
+        setAuthError(err.message);
+      } else {
+        setAuthError('Invalid operator token or password. Access Denied.');
+      }
     } finally {
       setIsAuthenticating(false);
     }

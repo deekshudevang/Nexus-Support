@@ -76,19 +76,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Compute Lowercase Image Prefix
+        id: repo
+        run: echo "prefix=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
       - name: Build and Push Backend Image
         uses: docker/build-push-action@v6
         with:
           context: ./cloud/backend
           push: true
-          tags: ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
+          tags: ghcr.io/${{ steps.repo.outputs.prefix }}/backend:${{ github.ref_name }}
 
       - name: Build and Push Map Generator Image
         uses: docker/build-push-action@v6
         with:
           context: ./cloud/map-generator
           push: true
-          tags: ghcr.io/${{ github.repository }}/map-generator:${{ github.ref_name }}
+          tags: ghcr.io/${{ steps.repo.outputs.prefix }}/map-generator:${{ github.ref_name }}
 
       - name: Build and Push Frontend Image
         uses: docker/build-push-action@v6
@@ -98,4 +102,4 @@ jobs:
           build-args: |
             VITE_API_URL=${{ vars.PROD_VITE_API_URL }}
             VITE_WS_URL=${{ vars.PROD_VITE_WS_URL }}
-          tags: ghcr.io/${{ github.repository }}/frontend:${{ github.ref_name }}
+          tags: ghcr.io/${{ steps.repo.outputs.prefix }}/frontend:${{ github.ref_name }}

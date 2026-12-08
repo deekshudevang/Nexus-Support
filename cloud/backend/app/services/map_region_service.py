@@ -81,7 +81,9 @@ def parse_cell_id(cell: str) -> Tuple[int, int]:
     lat_idx = int(m.group(1))
     lon_idx = int(m.group(2))
     # Ensure snapped cell corners fall within valid Earth/Mercator coordinates [-85..85, -180..180]
-    if lat_idx * GRID_STEP_DEG < -85.0 or (lat_idx + 1) * GRID_STEP_DEG > 85.08:
+    min_lat_idx = math.floor(-85.0 / GRID_STEP_DEG)
+    max_lat_idx = math.floor(85.0 / GRID_STEP_DEG)
+    if lat_idx < min_lat_idx or lat_idx > max_lat_idx:
         raise ValueError("Cell latitude index out of range [-85, 85]")
     if lon_idx * GRID_STEP_DEG < -180.0 or (lon_idx + 1) * GRID_STEP_DEG > 180.08:
         raise ValueError("Cell longitude index out of range [-180, 180]")
@@ -485,10 +487,22 @@ def process_next_map_job(db: Session) -> Optional[str]:
         return None
 
     now = int(time.time())
-    job.status = "building"
-    job.attempts = (job.attempts or 0) + 1
-    job.updated_at = now
+    claimed = (
+        db.query(MapRegionModel)
+        .filter(MapRegionModel.id == job.id, MapRegionModel.status == "queued")
+        .update(
+            {
+                "status": "building",
+                "attempts": (job.attempts or 0) + 1,
+                "updated_at": now,
+            },
+            synchronize_session=False,
+        )
+    )
     db.commit()
+    if claimed != 1:
+        return None
+    db.refresh(job)
 
     dest_path = safe_resolve_map_path(MAPS_CACHE_DIR, job.id)
     bbox = [job.bbox_min_lat, job.bbox_min_lon, job.bbox_max_lat, job.bbox_max_lon]

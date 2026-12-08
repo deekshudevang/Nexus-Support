@@ -139,10 +139,15 @@ def validate_production_configuration(
     redis_url: Optional[str] = None,
 ) -> None:
     """Fail closed when production would start with dev credentials, insecure origins, SQLite, or missing Redis."""
-    if environment.strip().lower() != "production":
+    env_norm = environment.strip().lower()
+    if env_norm == "staging" and jwt_secret is not None and not jwt_secret.strip():
+        raise RuntimeError(
+            "Unsafe staging configuration: set an explicit non-empty JWT_SECRET in staging."
+        )
+    if env_norm != "production":
         return
 
-    insecure_creds = {_DEV_DEFAULT_GW_KEY, "meshlink_gateway_dev_secret", _DEV_DEFAULT_OP_TOKEN}
+    insecure_creds = {_DEV_DEFAULT_GW_KEY, "meshlink_gateway_dev_secret", _DEV_DEFAULT_OP_TOKEN, "op_token_valid_1", "demo", "*"}
     if (
         not gateway_keys
         or not operator_tokens

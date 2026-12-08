@@ -112,7 +112,7 @@ export async function fetchSosPackets(token, severityMin = null) {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.detail || `Failed to fetch SOS packets (${response.status})`);
+    throw buildHttpError(response, errorBody, 'Failed to fetch SOS packets');
   }
 
   return response.json();
@@ -128,7 +128,7 @@ export async function fetchNodes(token) {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.detail || `Failed to fetch nodes (${response.status})`);
+    throw buildHttpError(response, errorBody, 'Failed to fetch nodes');
   }
 
   return response.json();
@@ -175,6 +175,10 @@ export async function loginOperator(password, username = 'operator') {
       if (data?.csrf_token) setCsrfToken(data.csrf_token);
       return { role: data.role, username: data.username, csrf_token: data.csrf_token };
     }
+    if (v1Resp.status !== 404 && v1Resp.status !== 405) {
+      const errorBody = await v1Resp.json().catch(() => ({}));
+      throw buildHttpError(v1Resp, errorBody, 'Invalid operator credentials');
+    }
   }
   const response = await fetch(`${baseUrl}/api/auth/token`, {
     method: 'POST',
@@ -191,7 +195,7 @@ export async function loginOperator(password, username = 'operator') {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.detail || 'Invalid operator credentials');
+    throw buildHttpError(response, errorBody, 'Invalid operator credentials');
   }
 
   const data = await response.json();
@@ -202,11 +206,18 @@ export async function loginOperator(password, username = 'operator') {
 export async function logoutOperator(token = COOKIE_SESSION_MARKER) {
   const baseUrl = getApiBaseUrl();
   try {
-    await fetch(`${baseUrl}/api/v1/auth/logout`, {
+    const resp = await fetch(`${baseUrl}/api/v1/auth/logout`, {
       method: 'POST',
       credentials: 'include',
       headers: buildAuthHeaders(token, 'POST'),
     });
+    if (resp.status === 404 || resp.status === 405) {
+      await fetch(`${baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildAuthHeaders(token, 'POST'),
+      });
+    }
   } finally {
     inMemoryCsrfToken = null;
   }
@@ -219,7 +230,10 @@ export async function fetchV1Incidents(token, params = {}) {
   const url = new URL(`${baseUrl}/api/v1/incidents`);
   if (params.status) url.searchParams.set('status', params.status);
   if (params.priority) url.searchParams.set('priority', params.priority);
-  if (params.severity_min) url.searchParams.set('severity_min', params.severity_min);
+  const minSeverity = params.min_severity ?? params.severity_min;
+  if (minSeverity != null && minSeverity !== '') {
+    url.searchParams.set('min_severity', minSeverity);
+  }
 
   const response = await fetch(url.toString(), {
     credentials: 'include',
@@ -228,7 +242,7 @@ export async function fetchV1Incidents(token, params = {}) {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.detail || `Failed to fetch v1 incidents (${response.status})`);
+    throw buildHttpError(response, errorBody, 'Failed to fetch v1 incidents');
   }
 
   return response.json();

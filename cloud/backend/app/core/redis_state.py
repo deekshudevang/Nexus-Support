@@ -186,7 +186,13 @@ def clear_rate_limit_prefix(prefix: str = "meshlink:rl:") -> None:
         pass
 
 
-def store_ws_ticket(ticket: str, ttl_sec: int = 30, organization_id: str = "org-default") -> bool:
+def store_ws_ticket(
+    ticket: str,
+    ttl_sec: int = 30,
+    organization_id: str = "org-default",
+    user_id: Optional[int] = None,
+    token_version: Optional[int] = None,
+) -> bool:
     client = get_sync_redis()
     if client is None:
         if is_production():
@@ -196,7 +202,9 @@ def store_ws_ticket(ticket: str, ttl_sec: int = 30, organization_id: str = "org-
             )
         return False
     try:
-        client.set(f"meshlink:ws_ticket:{ticket}", organization_id or "org-default", ex=ttl_sec)
+        org = organization_id or "org-default"
+        payload = json.dumps({"org": org, "uid": user_id, "ver": token_version}) if user_id is not None else org
+        client.set(f"meshlink:ws_ticket:{ticket}", payload, ex=ttl_sec)
         return True
     except Exception as exc:
         if is_production():
@@ -208,25 +216,40 @@ def store_ws_ticket(ticket: str, ttl_sec: int = 30, organization_id: str = "org-
         return False
 
 
-def consume_ws_ticket_with_org_redis(ticket: str) -> tuple[Optional[bool], str]:
+def consume_ws_ticket_context_redis(ticket: str) -> tuple[Optional[bool], dict]:
     """
-    Atomically redeem a WS ticket via Redis GETDEL and recover bound organization_id.
-    Returns (True/False, org_id) when Redis handled it, or (None, 'org-default') if Redis inactive in dev.
+    Atomically redeem a WS ticket via Redis GETDEL and recover bound organization_id & user context.
     """
     client = get_sync_redis()
+    default_ctx = {"organization_id": "org-default", "user_id": None, "token_version": None}
     if client is None:
-        return (False if is_production() else None), "org-default"
+        return (False if is_production() else None), default_ctx
     try:
         val = client.getdel(f"meshlink:ws_ticket:{ticket}")
         if val is None:
-            return False, "org-default"
+            return False, default_ctx
+        if isinstance(val, str) and val.startswith("{"):
+            try:
+                parsed = json.loads(val)
+                return True, {
+                    "organization_id": parsed.get("org") or "org-default",
+                    "user_id": parsed.get("uid"),
+                    "token_version": parsed.get("ver"),
+                }
+            except Exception:
+                pass
         org_id = val if val != "1" else "org-default"
-        return True, org_id
+        return True, {"organization_id": org_id, "user_id": None, "token_version": None}
     except Exception as exc:
         if is_production():
             logger.error("Failed consuming WS ticket in production Redis: %s", exc)
-            return False, "org-default"
-        return None, "org-default"
+            return False, default_ctx
+        return None, default_ctx
+
+
+def consume_ws_ticket_with_org_redis(ticket: str) -> tuple[Optional[bool], str]:
+    ok, ctx = consume_ws_ticket_context_redis(ticket)
+    return ok, ctx["organization_id"]
 
 
 def consume_ws_ticket_redis(ticket: str) -> Optional[bool]:

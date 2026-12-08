@@ -64,6 +64,8 @@ import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.IMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -88,6 +90,13 @@ fun MeshMapScreen(
     var viewportCenter by remember { mutableStateOf<GeoPoint?>(null) }
     var myCurrentPoint by remember { mutableStateOf<GeoPoint?>(null) }
     var loadedFilesSignature by remember { mutableStateOf("") }
+    var scannedDiskMaps by remember { mutableStateOf<ScannedOfflineMaps?>(null) }
+
+    LaunchedEffect(readyRegions, downloadStates) {
+        scannedDiskMaps = withContext(Dispatchers.IO) {
+            scanOfflineMapFiles(context)
+        }
+    }
 
     val hasLocationPermission = remember(context) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -195,7 +204,12 @@ fun MeshMapScreen(
                                 }
                             }
 
-                            val (sig, count, offlineBoundsCenter) = applyTileSourceFromDisk(this, ctx, loadedFilesSignature)
+                            val (sig, count, offlineBoundsCenter) = applyScannedTileSource(
+                                this,
+                                ctx,
+                                scannedDiskMaps,
+                                loadedFilesSignature
+                            )
                             loadedFilesSignature = sig
                             offlineMapCount = count
 
@@ -282,10 +296,20 @@ fun MeshMapScreen(
                         }
                     },
                     update = { mapView ->
-                        val (sig, count, _) = applyTileSourceFromDisk(mapView, mapView.context, loadedFilesSignature)
+                        val (sig, count, offlineCenter) = applyScannedTileSource(
+                            mapView,
+                            mapView.context,
+                            scannedDiskMaps,
+                            loadedFilesSignature
+                        )
                         if (sig != loadedFilesSignature) {
                             loadedFilesSignature = sig
                             offlineMapCount = count
+                            if (!hasCenteredInitialLocation && myCurrentPoint == null && offlineCenter != null) {
+                                mapView.controller.setZoom(11.0)
+                                mapView.controller.setCenter(offlineCenter)
+                                viewportCenter = offlineCenter
+                            }
                         }
                         val myLocationOverlay = mapView.tag as? MyLocationNewOverlay
                         mapView.overlays.clear()
@@ -837,17 +861,35 @@ internal fun OsmAttributionBadge(modifier: Modifier = Modifier) {
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-private fun applyTileSourceFromDisk(
-    mapView: MapView,
-    ctx: Context,
-    previousSig: String
-): Triple<String, Int, GeoPoint?> {
+private class ScannedOfflineMaps(
+    val signature: String,
+    val files: Array<File>
+)
+
+private fun scanOfflineMapFiles(ctx: Context): ScannedOfflineMaps {
     val mapDir = File(ctx.filesDir, "offline_maps")
     val mapFiles = (mapDir.listFiles { file ->
         file.name.endsWith(".map") && MapDataManager.isValidMapsforgeFile(file)
     } ?: emptyArray()).sortedBy { it.name }.toTypedArray()
+    val sig = if (mapFiles.isEmpty()) {
+        "ONLINE"
+    } else {
+        mapFiles.joinToString("|") { "${it.name}:${it.length()}:${it.lastModified()}" }
+    }
+    return ScannedOfflineMaps(signature = sig, files = mapFiles)
+}
 
-    val newSig = mapFiles.joinToString("|") { "${it.name}:${it.length()}:${it.lastModified()}" }
+private fun applyScannedTileSource(
+    mapView: MapView,
+    ctx: Context,
+    scanned: ScannedOfflineMaps?,
+    previousSig: String
+): Triple<String, Int, GeoPoint?> {
+    if (scanned == null) {
+        return Triple(previousSig, 0, null)
+    }
+    val mapFiles = scanned.files
+    val newSig = scanned.signature
     if (newSig == previousSig && previousSig.isNotEmpty()) {
         return Triple(previousSig, mapFiles.size, null)
     }

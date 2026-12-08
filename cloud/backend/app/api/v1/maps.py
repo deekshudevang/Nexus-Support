@@ -23,10 +23,9 @@ _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 def verify_map_client(
     actor: AuthenticatedActor = Depends(get_current_actor),
-    x_device_id: Optional[str] = Header(None),
 ) -> str:
     """Authenticate map client via ECDSA device signature, operator JWT, or dev-only gateway key."""
-    return (actor.device_id or x_device_id or actor.actor_id)[:128]
+    return (actor.device_id or actor.actor_id)[:128]
 
 
 class MapRegionRequest(BaseModel):
@@ -94,7 +93,9 @@ def _parse_range_header(range_header: str, file_size: int) -> Tuple[int, int]:
 def _process_queued_background():
     from app.core.database import SessionLocal
     with SessionLocal() as db:
-        map_region_service.process_next_map_job(db)
+        for _ in range(5):
+            if map_region_service.process_next_map_job(db) is None:
+                break
 
 
 @router.post("/maps/regions", response_model=MapRegionResponse)

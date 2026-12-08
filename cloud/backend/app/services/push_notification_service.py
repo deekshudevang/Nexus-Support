@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -10,6 +11,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
+from urllib.parse import urlparse
 
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
@@ -25,6 +27,36 @@ from app.models.push_delivery import (
 )
 
 logger = logging.getLogger("rescuemesh.push_notification")
+
+
+def _validate_webpush_endpoint(endpoint_url: str) -> str:
+    """Validate WebPush endpoint against SSRF and invalid schemes."""
+    raw = (endpoint_url or "").strip()
+    parsed = urlparse(raw)
+    if not parsed.scheme or not parsed.netloc or not parsed.hostname:
+        raise ValueError("Invalid WebPush endpoint URL")
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname.lower().strip("[]")
+    if host in {"169.254.169.254", "metadata.google.internal"}:
+        raise ValueError("WebPush endpoint points to blocked metadata host")
+
+    is_dev = os.getenv("ENVIRONMENT", core_config.ENVIRONMENT).strip().lower() == "development"
+    if not is_dev:
+        if scheme != "https":
+            raise ValueError("WebPush endpoint must use https:// outside development")
+        if host in {"localhost", "backend", "redis", "postgres", "map-generator", "frontend"} or host.endswith(".internal"):
+            raise ValueError("WebPush endpoint points to forbidden internal host")
+        try:
+            ip_obj = ipaddress.ip_address(host)
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+                raise ValueError("WebPush endpoint points to forbidden private or loopback IP")
+        except ValueError as exc:
+            if "forbidden" in str(exc):
+                raise
+    else:
+        if scheme not in ("http", "https"):
+            raise ValueError("WebPush endpoint must use http:// or https://")
+    return raw
 
 
 def _b64url(data: bytes) -> str:
@@ -324,13 +356,20 @@ class PushNotificationFallbackService:
         norm_channel = channel.strip().lower()
         if norm_channel not in ("fcm", "webpush"):
             raise ValueError("Unsupported push channel; must be 'fcm' or 'webpush'")
+        clean_target = (
+            _validate_webpush_endpoint(token_or_endpoint)
+            if norm_channel == "webpush"
+            else token_or_endpoint.strip()
+        )
         now = int(time.time())
         existing = (
             db.query(PushSubscriptionModel)
-            .filter(PushSubscriptionModel.token_or_endpoint == token_or_endpoint.strip())
+            .filter(PushSubscriptionModel.token_or_endpoint == clean_target)
             .first()
         )
         if existing:
+            if existing.organization_id and existing.organization_id != organization_id:
+                raise PermissionError("Subscription endpoint belongs to another organization")
             existing.actor_id = actor_id
             existing.organization_id = organization_id
             existing.channel = norm_channel
@@ -347,7 +386,7 @@ class PushNotificationFallbackService:
             organization_id=organization_id,
             actor_id=actor_id,
             channel=norm_channel,
-            token_or_endpoint=token_or_endpoint.strip(),
+            token_or_endpoint=clean_target,
             p256dh=p256dh,
             auth_secret=auth_secret,
             active=True,
@@ -411,11 +450,12 @@ class PushNotificationFallbackService:
         if self._push_provider_failing:
             raise RuntimeError("Push provider simulated outage")
 
-        if subscription is not None:
+        if subscription is not None and self._is_real_push_enabled():
             if subscription.channel == "fcm":
                 await self.fcm_transport.send(subscription.token_or_endpoint, sos_packet)
                 return
             if subscription.channel == "webpush":
+                _validate_webpush_endpoint(subscription.token_or_endpoint)
                 await self.webpush_transport.send(subscription, sos_packet)
                 return
 
@@ -537,19 +577,31 @@ class PushNotificationFallbackService:
             "dlq_count": dlq_added_or_present,
         }
 
+    def get_delivery_record(self, message_id: str, organization_id: Optional[str] = None) -> Optional[DeliveryRecord]:
+        with SessionLocal() as db:
+            q = db.query(PushDeliveryRecordModel).filter(PushDeliveryRecordModel.message_id == message_id)
+            if organization_id is not None:
+                q = q.filter(PushDeliveryRecordModel.organization_id == organization_id)
+            row = q.order_by(PushDeliveryRecordModel.created_at.desc()).first()
+            return _row_to_dataclass(row) if row is not None else None
+
     async def replay_dlq_entry(self, db: Session, dlq_id: str, actor_id: str, organization_id: str) -> dict:
         entry = (
             db.query(PushDeadLetterModel)
             .filter(
                 PushDeadLetterModel.id == dlq_id,
                 PushDeadLetterModel.organization_id == organization_id,
+                PushDeadLetterModel.replayed_at.is_(None),
             )
             .first()
         )
         if not entry:
             raise KeyError("DLQ entry not found")
 
-        payload = json.loads(entry.payload_json or "{}")
+        try:
+            payload = json.loads(entry.payload_json or "{}")
+        except Exception:
+            payload = {}
         sub_obj = None
         if ":" in entry.recipient:
             chan, sub_actor = entry.recipient.split(":", 1)
@@ -594,17 +646,21 @@ class PushNotificationFallbackService:
         message_id: str,
         recipient: str,
         ack_signature: str,
+        organization_id: str = "org-default",
     ) -> Optional[DeliveryRecord]:
         if not ack_signature or len(ack_signature) < 16:
             raise ValueError("Invalid or forged ACK signature: cryptographic proof required")
 
-        sig_fingerprint = hashlib.sha256(f"{message_id}:{recipient}:{ack_signature}".encode()).hexdigest()
+        sig_fingerprint = hashlib.sha256(f"{organization_id}:{message_id}:{recipient}:{ack_signature}".encode()).hexdigest()
         now = int(time.time())
 
         with SessionLocal() as db:
             replay = (
                 db.query(PushDeliveryRecordModel)
-                .filter(PushDeliveryRecordModel.ack_fingerprint == sig_fingerprint)
+                .filter(
+                    PushDeliveryRecordModel.ack_fingerprint == sig_fingerprint,
+                    PushDeliveryRecordModel.organization_id == organization_id,
+                )
                 .first()
             )
             if replay is not None:
@@ -615,10 +671,24 @@ class PushNotificationFallbackService:
 
             row = (
                 db.query(PushDeliveryRecordModel)
-                .filter(PushDeliveryRecordModel.message_id == message_id)
+                .filter(
+                    PushDeliveryRecordModel.message_id == message_id,
+                    PushDeliveryRecordModel.organization_id == organization_id,
+                    PushDeliveryRecordModel.recipient == recipient,
+                )
                 .order_by(PushDeliveryRecordModel.created_at.desc())
                 .first()
             )
+            if row is None:
+                row = (
+                    db.query(PushDeliveryRecordModel)
+                    .filter(
+                        PushDeliveryRecordModel.message_id == message_id,
+                        PushDeliveryRecordModel.organization_id == organization_id,
+                    )
+                    .order_by(PushDeliveryRecordModel.created_at.desc())
+                    .first()
+                )
             if row is None:
                 row = PushDeliveryRecordModel(
                     id=f"{message_id}:{recipient}",
@@ -630,6 +700,7 @@ class PushNotificationFallbackService:
                     payload_json="{}",
                     ack_signature=ack_signature,
                     ack_fingerprint=sig_fingerprint,
+                    organization_id=organization_id,
                     created_at=now,
                     updated_at=now,
                     acknowledged_at=now,
@@ -645,16 +716,15 @@ class PushNotificationFallbackService:
             db.refresh(row)
             return _row_to_dataclass(row)
 
-    def is_delivered(self, message_id: str) -> bool:
+    def is_delivered(self, message_id: str, organization_id: Optional[str] = None) -> bool:
         with SessionLocal() as db:
-            row = (
-                db.query(PushDeliveryRecordModel)
-                .filter(
-                    PushDeliveryRecordModel.message_id == message_id,
-                    PushDeliveryRecordModel.status == "ACKNOWLEDGED",
-                )
-                .first()
+            q = db.query(PushDeliveryRecordModel).filter(
+                PushDeliveryRecordModel.message_id == message_id,
+                PushDeliveryRecordModel.status == "ACKNOWLEDGED",
             )
+            if organization_id is not None:
+                q = q.filter(PushDeliveryRecordModel.organization_id == organization_id)
+            row = q.first()
             return row is not None
 
 

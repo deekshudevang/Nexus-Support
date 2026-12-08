@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.core.legacy_db import get_db
 from app.core.rbac import AuthenticatedActor, Permission, require_permission, verify_gateway_actor
 from app.models.assignment import AssignmentModel
+from app.models.device import DeviceModel
 from app.models.incident import IncidentModel
 from app.models.incident_event import IncidentEventModel
 from app.models.location_event import LocationEventModel
@@ -64,6 +65,86 @@ def _sanitize_zero_fab_coords(lat: Optional[float], lon: Optional[float]) -> tup
     if lat == 0.0 and lon == 0.0:
         return None, None
     return lat, lon
+
+
+def _upsert_device_presence(
+    db,
+    seen_devices: dict,
+    device_id: Optional[str],
+    role: str,
+    caller_org: str,
+    now_sec: int,
+):
+    """Ensure active or SOS-reporting devices appear in /api/v1/devices without un-revoking revoked devices."""
+    if not device_id or device_id == "unspecified":
+        return
+    clean_id = device_id.strip()[:128]
+    if not clean_id:
+        return
+    dev = seen_devices.get(clean_id) or db.query(DeviceModel).filter(DeviceModel.device_id == clean_id).first()
+    if dev is None:
+        dev = DeviceModel(
+            id=f"dev_{uuid.uuid5(uuid.NAMESPACE_DNS, f'{caller_org}:{clean_id}').hex[:24]}",
+            device_id=clean_id,
+            public_key_pem="",
+            role=role,
+            organization_id=caller_org,
+            status="ACTIVE",
+            last_seen_at=now_sec,
+            token_version=1,
+            created_at=now_sec,
+        )
+        db.add(dev)
+        seen_devices[clean_id] = dev
+    elif (getattr(dev, "organization_id", "org-default") or "org-default") == caller_org:
+        dev.last_seen_at = max(dev.last_seen_at or 0, now_sec)
+        if not dev.role:
+            dev.role = role
+        seen_devices[clean_id] = dev
+
+
+def _upsert_node_from_sos(
+    db,
+    seen_nodes: dict,
+    device_id: Optional[str],
+    display_name: str,
+    role: str,
+    caller_org: str,
+    ts_sec: int,
+    lat: Optional[float],
+    lon: Optional[float],
+    needs_help: bool,
+):
+    if not device_id or device_id == "unspecified":
+        return
+    clean_id = device_id.strip()[:128]
+    if not clean_id:
+        return
+    node_entry = seen_nodes.get(clean_id) or db.query(NodeStatusModel).filter(NodeStatusModel.deviceId == clean_id).first()
+    if node_entry is None:
+        node_entry = NodeStatusModel(
+            deviceId=clean_id,
+            displayName=display_name[:128] or clean_id,
+            role=role,
+            batteryLevel=100,
+            needsHelp=needs_help,
+            latitude=lat,
+            longitude=lon,
+            timestamp=ts_sec,
+            organization_id=caller_org,
+        )
+        db.add(node_entry)
+        seen_nodes[clean_id] = node_entry
+    elif node_entry.organization_id == caller_org:
+        if display_name and display_name != clean_id:
+            node_entry.displayName = display_name[:128]
+        if needs_help:
+            node_entry.needsHelp = True
+        if lat is not None and lon is not None:
+            node_entry.latitude = lat
+            node_entry.longitude = lon
+        node_entry.timestamp = max(node_entry.timestamp or 0, ts_sec)
+        seen_nodes[clean_id] = node_entry
 
 
 class LocationEventIn(BaseModel):
@@ -219,6 +300,10 @@ async def sync_sos(
         receipts = []
         try:
             enriched_packets = []
+            seen_sos_uuids: dict = {}
+            seen_inc_uuids: dict = {}
+            seen_nodes: dict = {}
+            seen_devices: dict = {}
             for p in packets:
                 now_sec = int(time.time())
                 ts_sec = p.timestamp // 1000 if p.timestamp > 10_000_000_000 else p.timestamp
@@ -226,8 +311,8 @@ async def sync_sos(
                     receipts.append(_reject_sos_packet(db, p, caller_org, dev_id, "invalid_timestamp"))
                     continue
 
-                sos_entry = db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
-                inc = db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
+                sos_entry = seen_sos_uuids.get(p.uuid) or db.query(SosPacketModel).filter(SosPacketModel.uuid == p.uuid).first()
+                inc = seen_inc_uuids.get(p.uuid) or db.query(IncidentModel).filter(IncidentModel.id == p.uuid).first()
                 if (sos_entry is not None and sos_entry.organization_id != caller_org) or (
                     inc is not None and inc.organization_id != caller_org
                 ):
@@ -275,6 +360,7 @@ async def sync_sos(
                         organization_id=caller_org,
                     )
                     db.add(sos_entry)
+                    seen_sos_uuids[p.uuid] = sos_entry
                 else:
                     # Keep immutable senderId and enforce monotonic severity, status, hopCount
                     sos_entry.emergencyType = p.emergencyType
@@ -313,10 +399,11 @@ async def sync_sos(
                         latitude=lat,
                         longitude=lon,
                         version=1,
-                        created_at=p.timestamp,
+                        created_at=ts_sec,
                         updated_at=now_sec,
                     )
                     db.add(inc)
+                    seen_inc_uuids[p.uuid] = inc
                     db.add(
                         IncidentEventModel(
                             incident_id=p.uuid,
@@ -401,6 +488,34 @@ async def sync_sos(
                 dumped["meshAckAt"] = mesh_ack_ts
                 dumped["organization_id"] = caller_org
                 enriched_packets.append(dumped)
+
+                _upsert_device_presence(db, seen_devices, p.senderId, "field_node", caller_org, now_sec)
+                _upsert_node_from_sos(
+                    db=db,
+                    seen_nodes=seen_nodes,
+                    device_id=p.senderId,
+                    display_name=normalized_sender_name,
+                    role="field_node",
+                    caller_org=caller_org,
+                    ts_sec=ts_sec,
+                    lat=lat,
+                    lon=lon,
+                    needs_help=p.status.upper() not in ("RESOLVED", "CLOSED", "CANCELLED", "EXPIRED"),
+                )
+                if gw_id and gw_id != p.senderId:
+                    _upsert_device_presence(db, seen_devices, gw_id, "gateway", caller_org, now_sec)
+                    _upsert_node_from_sos(
+                        db=db,
+                        seen_nodes=seen_nodes,
+                        device_id=gw_id,
+                        display_name=gw_id,
+                        role="gateway",
+                        caller_org=caller_org,
+                        ts_sec=now_sec,
+                        lat=None,
+                        lon=None,
+                        needs_help=False,
+                    )
 
                 count += 1
                 logger.info("DEMO FLOW: SOS ingested from sender %s (UUID: %s, type: %s, severity: %s)", p.senderId, p.uuid, p.emergencyType, p.severity)
@@ -524,32 +639,36 @@ def ack_downlink_assignment(
 
 
 @router.post("/api/sync/nodes")
-def sync_nodes(nodes: List[NodeStatus], actor: AuthenticatedActor = Depends(verify_gateway_actor)):
+@router.post("/api/v1/sync/nodes")
+async def sync_nodes(nodes: List[NodeStatus], actor: AuthenticatedActor = Depends(verify_gateway_actor)):
     if len(nodes) > 1000:
         raise HTTPException(status_code=400, detail="Batch exceeds maximum allowed size of 1000 nodes")
     caller_org = actor.organization_id
+    now_sec = int(time.time())
     with get_db() as db:
         count = 0
         try:
+            seen_nodes: dict = {}
+            seen_devices: dict = {}
             for n in nodes:
                 lat, lon = _sanitize_zero_fab_coords(n.latitude, n.longitude)
-                node_entry = db.query(NodeStatusModel).filter(NodeStatusModel.deviceId == n.deviceId).first()
+                ts_sec = n.timestamp // 1000 if n.timestamp > 10_000_000_000 else n.timestamp
+                node_entry = seen_nodes.get(n.deviceId) or db.query(NodeStatusModel).filter(NodeStatusModel.deviceId == n.deviceId).first()
                 if node_entry and node_entry.organization_id != caller_org:
                     raise HTTPException(status_code=403, detail="Cross-tenant node update rejected")
                 if not node_entry:
-                    db.add(
-                        NodeStatusModel(
-                            deviceId=n.deviceId,
-                            displayName=n.displayName,
-                            role=n.role,
-                            batteryLevel=n.batteryLevel,
-                            needsHelp=n.needsHelp,
-                            latitude=lat,
-                            longitude=lon,
-                            timestamp=n.timestamp,
-                            organization_id=caller_org,
-                        )
+                    node_entry = NodeStatusModel(
+                        deviceId=n.deviceId,
+                        displayName=n.displayName,
+                        role=n.role,
+                        batteryLevel=n.batteryLevel,
+                        needsHelp=n.needsHelp,
+                        latitude=lat,
+                        longitude=lon,
+                        timestamp=ts_sec,
+                        organization_id=caller_org,
                     )
+                    db.add(node_entry)
                 else:
                     node_entry.displayName = n.displayName
                     node_entry.role = n.role
@@ -557,8 +676,12 @@ def sync_nodes(nodes: List[NodeStatus], actor: AuthenticatedActor = Depends(veri
                     node_entry.needsHelp = n.needsHelp
                     node_entry.latitude = lat
                     node_entry.longitude = lon
-                    node_entry.timestamp = n.timestamp
+                    node_entry.timestamp = ts_sec
+                seen_nodes[n.deviceId] = node_entry
+                _upsert_device_presence(db, seen_devices, n.deviceId, n.role or "field_node", caller_org, now_sec)
                 count += 1
+            if actor.device_id:
+                _upsert_device_presence(db, seen_devices, actor.device_id, "gateway", caller_org, now_sec)
             db.commit()
         except HTTPException:
             db.rollback()
@@ -567,6 +690,16 @@ def sync_nodes(nodes: List[NodeStatus], actor: AuthenticatedActor = Depends(veri
             db.rollback()
             logger.error("Failed to sync nodes: %s", str(e))
             raise HTTPException(status_code=500, detail="Database insertion error")
+    if count > 0:
+        await alert_manager.broadcast_event(
+            {
+                "type": "event",
+                "aggregate_type": "NODE",
+                "event_type": "NODE_SYNCED",
+                "organization_id": caller_org,
+                "synced_count": count,
+            }
+        )
     return {"status": "success", "synced_count": count}
 
 
@@ -583,31 +716,32 @@ def sync_location_events(
     with get_db() as db:
         count = 0
         try:
+            seen_events: dict = {}
             for ev in events:
-                existing = db.query(LocationEventModel).filter(LocationEventModel.event_id == ev.eventId).first()
+                existing = seen_events.get(ev.eventId) or db.query(LocationEventModel).filter(LocationEventModel.event_id == ev.eventId).first()
                 if existing and existing.organization_id != caller_org:
                     raise HTTPException(status_code=403, detail="Cross-tenant location event update rejected")
                 if not existing:
-                    db.add(
-                        LocationEventModel(
-                            event_id=ev.eventId,
-                            peer_id=ev.peerId,
-                            latitude=ev.latitude,
-                            longitude=ev.longitude,
-                            accuracy=ev.accuracy or 0.0,
-                            timestamp=ev.timestamp,
-                            sequence_number=ev.sequenceNumber or 0,
-                            signature=ev.signature or "",
-                            public_key=ev.publicKey or "",
-                            sync_status=1,
-                            organization_id=caller_org,
-                        )
+                    existing = LocationEventModel(
+                        event_id=ev.eventId,
+                        peer_id=ev.peerId,
+                        latitude=ev.latitude,
+                        longitude=ev.longitude,
+                        accuracy=ev.accuracy or 0.0,
+                        timestamp=ev.timestamp,
+                        sequence_number=ev.sequenceNumber or 0,
+                        signature=ev.signature or "",
+                        public_key=ev.publicKey or "",
+                        sync_status=1,
+                        organization_id=caller_org,
                     )
+                    db.add(existing)
                 else:
                     existing.latitude = ev.latitude
                     existing.longitude = ev.longitude
                     existing.accuracy = ev.accuracy or 0.0
                     existing.timestamp = ev.timestamp
+                seen_events[ev.eventId] = existing
 
                 responder = db.query(ResponderModel).filter(
                     ResponderModel.organization_id == caller_org,
@@ -741,13 +875,15 @@ def acknowledge_sos_delivery(
 ):
     caller_org = actor.organization_id
     sos_exists = _assert_sos_tenant_access(sos_id, caller_org)
-    if not sos_exists and push_fallback_service.delivery_records.get(sos_id) is None:
+    existing_rec = push_fallback_service.get_delivery_record(sos_id, organization_id=caller_org)
+    if not sos_exists and existing_rec is None:
         raise HTTPException(status_code=404, detail="SOS packet or delivery record not found")
     try:
         record = push_fallback_service.process_authenticated_ack(
             message_id=sos_id,
             recipient=req.recipient,
             ack_signature=req.signature,
+            organization_id=caller_org,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -755,7 +891,7 @@ def acknowledge_sos_delivery(
         "status": "success",
         "message_id": sos_id,
         "delivery_status": record.status if record else "NOT_FOUND",
-        "delivered": push_fallback_service.is_delivered(sos_id),
+        "delivered": push_fallback_service.is_delivered(sos_id, organization_id=caller_org),
     }
 
 
@@ -765,15 +901,20 @@ def subscribe_push_notifications(
     actor: AuthenticatedActor = Depends(verify_gateway_actor),
 ):
     with get_db() as db:
-        sub = push_fallback_service.subscribe_target(
-            db=db,
-            actor_id=actor.actor_id,
-            organization_id=actor.organization_id,
-            channel=req.channel,
-            token_or_endpoint=req.token_or_endpoint,
-            p256dh=req.p256dh,
-            auth_secret=req.auth_secret,
-        )
+        try:
+            sub = push_fallback_service.subscribe_target(
+                db=db,
+                actor_id=actor.actor_id,
+                organization_id=actor.organization_id,
+                channel=req.channel,
+                token_or_endpoint=req.token_or_endpoint,
+                p256dh=req.p256dh,
+                auth_secret=req.auth_secret,
+            )
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
 
 
@@ -784,15 +925,20 @@ def subscribe_web_push_operator(
 ):
     caller_org = actor.organization_id
     with get_db() as db:
-        sub = push_fallback_service.subscribe_target(
-            db=db,
-            actor_id=actor.actor_id,
-            organization_id=caller_org,
-            channel=req.channel,
-            token_or_endpoint=req.token_or_endpoint,
-            p256dh=req.p256dh,
-            auth_secret=req.auth_secret,
-        )
+        try:
+            sub = push_fallback_service.subscribe_target(
+                db=db,
+                actor_id=actor.actor_id,
+                organization_id=caller_org,
+                channel=req.channel,
+                token_or_endpoint=req.token_or_endpoint,
+                p256dh=req.p256dh,
+                auth_secret=req.auth_secret,
+            )
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
 
 
@@ -803,14 +949,14 @@ def get_sos_delivery_status(
 ):
     caller_org = actor.organization_id
     _assert_sos_tenant_access(sos_id, caller_org)
-    record = push_fallback_service.delivery_records.get(sos_id)
+    record = push_fallback_service.get_delivery_record(sos_id, organization_id=caller_org)
     if not record:
         raise HTTPException(status_code=404, detail="SOS delivery record not found")
     return {
         "message_id": sos_id,
         "channel": record.channel,
         "status": record.status,
-        "delivered": push_fallback_service.is_delivered(sos_id),
+        "delivered": push_fallback_service.is_delivered(sos_id, organization_id=caller_org),
         "acknowledged_at": record.acknowledged_at,
         "attempts": record.attempt_count,
     }

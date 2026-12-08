@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import java.io.IOException
 import java.net.URI
 import javax.inject.Inject
@@ -48,10 +49,7 @@ class SettingsRepositoryImpl(
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
-    private var cachedBackendBaseUrl: String = normalizeBackendBaseUrl(
-        BuildConfig.BACKEND_BASE_URL,
-        allowCleartext = BuildConfig.ALLOW_CLEARTEXT_HTTP
-    )
+    private var cachedBackendBaseUrl: String = safeNormalizeUrlOrDefault(BuildConfig.BACKEND_BASE_URL)
 
     private val _gatewayKeyFlow = MutableStateFlow(
         secretStore?.getGatewayKey()?.takeIf { it.isNotBlank() } ?: BuildConfig.GATEWAY_KEY
@@ -65,13 +63,23 @@ class SettingsRepositoryImpl(
                 }
                 .collect { prefs ->
                     val storedUrl = prefs[KEY_BACKEND_BASE_URL]?.trim()
-                    cachedBackendBaseUrl = if (!storedUrl.isNullOrBlank()) {
-                        normalizeBackendBaseUrl(storedUrl, allowCleartext = BuildConfig.ALLOW_CLEARTEXT_HTTP)
-                    } else {
-                        normalizeBackendBaseUrl(BuildConfig.BACKEND_BASE_URL, allowCleartext = BuildConfig.ALLOW_CLEARTEXT_HTTP)
-                    }
+                    cachedBackendBaseUrl = safeNormalizeUrlOrDefault(storedUrl)
                 }
         }
+    }
+
+    private fun safeNormalizeUrlOrDefault(rawUrl: String?): String {
+        val candidate = rawUrl?.trim()?.takeIf { it.isNotBlank() }
+        if (candidate != null) {
+            try {
+                return normalizeBackendBaseUrl(candidate, allowCleartext = BuildConfig.ALLOW_CLEARTEXT_HTTP)
+            } catch (e: Exception) {
+                Timber.w(e, "Ignoring invalid stored backend URL; falling back to default")
+            }
+        }
+        return runCatching {
+            normalizeBackendBaseUrl(BuildConfig.BACKEND_BASE_URL, allowCleartext = BuildConfig.ALLOW_CLEARTEXT_HTTP)
+        }.getOrElse { BuildConfig.BACKEND_BASE_URL }
     }
 
     companion object {

@@ -12,8 +12,20 @@ function enforceProductionEnvPlugin() {
         const loaded = loadEnv(mode, process.cwd(), '');
         const apiUrl = (process.env.VITE_API_URL || loaded.VITE_API_URL || '').trim();
         const wsUrl = (process.env.VITE_WS_URL || loaded.VITE_WS_URL || '').trim();
-        const hasRuntimeConfigFile = fs.existsSync(path.resolve(process.cwd(), 'public', 'config.json'));
-        if ((!apiUrl || !wsUrl) && !hasRuntimeConfigFile) {
+        const configPath = path.resolve(process.cwd(), 'public', 'config.json');
+        let hasValidRuntimeConfig = false;
+        if (fs.existsSync(configPath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+            hasValidRuntimeConfig = Boolean(
+              typeof parsed?.apiUrl === 'string' && parsed.apiUrl.trim() &&
+              typeof parsed?.wsUrl === 'string' && parsed.wsUrl.trim()
+            );
+          } catch {
+            hasValidRuntimeConfig = false;
+          }
+        }
+        if ((!apiUrl || !wsUrl) && !hasValidRuntimeConfig) {
           throw new Error(
             'Production build aborted: configure VITE_API_URL and VITE_WS_URL or supply public/config.json (no silent localhost fallback).'
           );

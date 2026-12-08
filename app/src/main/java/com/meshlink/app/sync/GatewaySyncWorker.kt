@@ -15,12 +15,17 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.AssignmentDao
+import com.meshlink.app.data.local.dao.DeviceDao
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.local.entity.AssignmentEntity
 import com.meshlink.app.data.remote.AssignmentStatusUpdateRequest
 import com.meshlink.app.data.remote.MeshBackendService
+import com.meshlink.app.data.remote.NodeSyncStatusDto
 import com.meshlink.app.data.remote.SosSyncPacketDto
+import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
+import com.meshlink.app.domain.repository.UserProfileManager
+import com.meshlink.app.mesh.battery.BatteryMonitor
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
@@ -38,28 +43,88 @@ import javax.net.ssl.SSLException
  * pending assignment status updates, and server-to-device downlinks via unified Retrofit/OkHttp.
  */
 @HiltWorker
-class GatewaySyncWorker @AssistedInject constructor(
-    @Assisted context: Context,
-    @Assisted params: WorkerParameters,
+class GatewaySyncWorker private constructor(
+    context: Context,
+    params: WorkerParameters,
     private val sosDao: SosPacketDao,
     private val assignmentDao: AssignmentDao,
     private val backendService: MeshBackendService,
     private val settingsRepository: SettingsRepository,
-    private val keyProvider: KeyProvider
+    private val keyProvider: KeyProvider,
+    private val nearbyRepository: NearbyRepository?,
+    private val deviceDao: DeviceDao?,
+    private val userProfileManager: UserProfileManager?,
+    private val batteryMonitor: BatteryMonitor?,
+    @Suppress("UNUSED_PARAMETER") unused: Unit
 ) : CoroutineWorker(context, params) {
+
+    @AssistedInject
+    constructor(
+        @Assisted context: Context,
+        @Assisted params: WorkerParameters,
+        sosDao: SosPacketDao,
+        assignmentDao: AssignmentDao,
+        backendService: MeshBackendService,
+        settingsRepository: SettingsRepository,
+        keyProvider: KeyProvider,
+        nearbyRepository: NearbyRepository,
+        deviceDao: DeviceDao,
+        userProfileManager: UserProfileManager,
+        batteryMonitor: BatteryMonitor
+    ) : this(
+        context,
+        params,
+        sosDao,
+        assignmentDao,
+        backendService,
+        settingsRepository,
+        keyProvider,
+        nearbyRepository,
+        deviceDao,
+        userProfileManager,
+        batteryMonitor,
+        Unit
+    )
+
+    @androidx.annotation.VisibleForTesting
+    constructor(
+        context: Context,
+        params: WorkerParameters,
+        sosDao: SosPacketDao,
+        assignmentDao: AssignmentDao,
+        backendService: MeshBackendService,
+        settingsRepository: SettingsRepository,
+        keyProvider: KeyProvider
+    ) : this(
+        context,
+        params,
+        sosDao,
+        assignmentDao,
+        backendService,
+        settingsRepository,
+        keyProvider,
+        null,
+        null,
+        null,
+        null,
+        Unit
+    )
 
     companion object {
         const val KEY_GATEWAY_URL = "gateway_url"
         const val KEY_GATEWAY_KEY = "gateway_key"
         const val KEY_PULL_DOWNLINKS = "pull_downlinks"
+        const val KEY_SYNC_NODES = "sync_nodes"
         const val KEY_DEVICE_ID = "device_id"
         const val WORK_NAME_IMMEDIATE = "sos_gateway_sync"
+        const val WORK_NAME_NODES_SYNC = "gateway_nodes_sync"
         const val WORK_NAME_PERIODIC = "gateway_periodic_sync"
 
         fun buildWorkRequest(
             gatewayUrl: String? = null,
             gatewayKey: String? = null,
             pullDownlinks: Boolean = false,
+            syncNodes: Boolean = false,
             deviceId: String? = null
         ): OneTimeWorkRequest {
             val dataBuilder = Data.Builder()
@@ -71,6 +136,9 @@ class GatewaySyncWorker @AssistedInject constructor(
             }
             if (pullDownlinks) {
                 dataBuilder.putBoolean(KEY_PULL_DOWNLINKS, true)
+            }
+            if (syncNodes) {
+                dataBuilder.putBoolean(KEY_SYNC_NODES, true)
             }
             if (!deviceId.isNullOrBlank()) {
                 dataBuilder.putString(KEY_DEVICE_ID, deviceId)
@@ -173,7 +241,66 @@ class GatewaySyncWorker @AssistedInject constructor(
                     it.status != "EXPIRED"
             }
 
+            // 2b. Report local gateway node & connected mesh peers to backend node telemetry & admin device registry
             val pullDownlinks = inputData.getBoolean(KEY_PULL_DOWNLINKS, false)
+            val syncNodesRequested = inputData.getBoolean(KEY_SYNC_NODES, false)
+            if (nearbyRepository != null) {
+                val nowSec = now / 1000L
+                val selfDeviceId = keyProvider.deviceId.takeIf { it.isNotBlank() }
+                    ?: runCatching {
+                        Settings.Secure.getString(applicationContext.contentResolver, Settings.Secure.ANDROID_ID)
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                val connectedPeerIds = nearbyRepository.getConnectedPeers().values.distinct()
+                val nodesPayload = mutableListOf<NodeSyncStatusDto>()
+
+                if (!selfDeviceId.isNullOrBlank()) {
+                    val selfSos = packetsToSync.any { it.senderId == selfDeviceId }
+                    nodesPayload.add(
+                        NodeSyncStatusDto(
+                            deviceId = selfDeviceId,
+                            displayName = userProfileManager?.getDisplayName()?.takeIf { it.isNotBlank() } ?: selfDeviceId,
+                            role = if (connectedPeerIds.isNotEmpty()) "gateway" else "field_node",
+                            batteryLevel = (batteryMonitor?.getBatteryLevel() ?: 100).coerceIn(0, 100),
+                            needsHelp = selfSos,
+                            timestamp = nowSec
+                        )
+                    )
+                }
+
+                for (peerId in connectedPeerIds) {
+                    if (peerId.isBlank() || peerId == selfDeviceId) continue
+                    val knownPeer = runCatching { deviceDao?.getById(peerId) }.getOrNull()
+                    val peerLat = knownPeer?.lastLatitude?.takeIf { it != 0.0 || (knownPeer.lastLongitude ?: 0.0) != 0.0 }
+                    val peerLon = knownPeer?.lastLongitude?.takeIf { (knownPeer.lastLatitude ?: 0.0) != 0.0 || it != 0.0 }
+                    nodesPayload.add(
+                        NodeSyncStatusDto(
+                            deviceId = peerId,
+                            displayName = knownPeer?.displayName?.takeIf { it.isNotBlank() } ?: peerId,
+                            role = "field_node",
+                            batteryLevel = 100,
+                            needsHelp = packetsToSync.any { it.senderId == peerId },
+                            latitude = peerLat,
+                            longitude = peerLon,
+                            timestamp = nowSec
+                        )
+                    )
+                }
+
+                if (nodesPayload.isNotEmpty()) {
+                    runCatching {
+                        backendService.syncNodes(
+                            nodes = nodesPayload,
+                            gatewayKey = effectiveKey.takeIf { it.isNotBlank() }
+                        )
+                    }.onFailure { err ->
+                        Timber.w(err, "GatewaySyncWorker: unable to upload connected node status")
+                        if (syncNodesRequested && packetsToSync.isEmpty() && !pullDownlinks) {
+                            throw err
+                        }
+                    }
+                }
+            }
+
             if (packetsToSync.isEmpty() && !pullDownlinks) {
                 Timber.i("GatewaySyncWorker: No unsynced SOS packets remaining.")
                 settingsRepository.recordSyncResult(

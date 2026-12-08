@@ -67,7 +67,7 @@ object SecureDbPassphraseProvider {
                     reason = "AndroidKeyStore provider unavailable"
                 )
                 AndroidKeysetManager.Builder()
-                    .withSharedPref(context, TINK_KEYSET_NAME, "meshlink_keyset_prefs")
+                    .withSharedPref(context, "${TINK_KEYSET_NAME}_fallback", "meshlink_keyset_prefs_fallback")
                     .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
                     .doNotUseKeystore()
                     .build()
@@ -81,7 +81,7 @@ object SecureDbPassphraseProvider {
                 throwable = e
             )
             AndroidKeysetManager.Builder()
-                .withSharedPref(context, TINK_KEYSET_NAME, "meshlink_keyset_prefs")
+                .withSharedPref(context, "${TINK_KEYSET_NAME}_fallback", "meshlink_keyset_prefs_fallback")
                 .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
                 .doNotUseKeystore()
                 .build()
@@ -99,14 +99,15 @@ object SecureDbPassphraseProvider {
         val aead = getAead(context)
         val prefs = context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
 
-        // 1. Try reading existing Tink-encrypted passphrase
+        // 1. Try reading existing Tink-encrypted passphrase (fail-closed; never overwrite an existing encrypted key)
         val encryptedBase64 = prefs.getString(KEY_DB_PASSPHRASE, null)
         if (encryptedBase64 != null) {
-            try {
+            return try {
                 val cipherBytes = Base64.decode(encryptedBase64, Base64.NO_WRAP)
-                return aead.decrypt(cipherBytes, KEY_DB_PASSPHRASE.toByteArray(Charsets.UTF_8))
+                aead.decrypt(cipherBytes, KEY_DB_PASSPHRASE.toByteArray(Charsets.UTF_8))
             } catch (e: Exception) {
                 Timber.e(e, "Failed to decrypt existing DB passphrase with Tink Aead")
+                throw IllegalStateException("Failed to decrypt existing SQLCipher database passphrase", e)
             }
         }
 

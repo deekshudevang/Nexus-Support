@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from typing import List, Optional
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.outbox_event import OutboxEventModel
@@ -39,6 +40,14 @@ def process_outbox_batch(db: Session, limit: int = 50) -> List[dict]:
     published_events = []
 
     for item in unprocessed:
+        existing_stream = (
+            db.query(StreamEventModel)
+            .filter(StreamEventModel.event_id == item.event_id)
+            .first()
+        )
+        if existing_stream is not None:
+            item.published_at = existing_stream.published_at or now
+            continue
         org_id = getattr(item, "organization_id", None) or (item.payload or {}).get("organization_id") or "org-default"
         stream_event = StreamEventModel(
             event_id=item.event_id,
@@ -52,8 +61,13 @@ def process_outbox_batch(db: Session, limit: int = 50) -> List[dict]:
             actor_id=item.payload.get("actor_id"),
             organization_id=org_id,
         )
-        db.add(stream_event)
-        db.flush()  # Allocates monotonic stream_seq
+        try:
+            with db.begin_nested():
+                db.add(stream_event)
+                db.flush()  # Allocates monotonic stream_seq
+        except IntegrityError:
+            item.published_at = now
+            continue
 
         item.published_at = now
         

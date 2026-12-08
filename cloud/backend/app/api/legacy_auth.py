@@ -112,8 +112,9 @@ def operator_logout(
         try:
             payload = decode_access_token(token)
             user_id = int(payload["sub"])
+            token_ver = int(payload.get("ver", 1))
             user = db.query(UserModel).filter(UserModel.id == user_id).first()
-            if user:
+            if user and user.is_active and user.token_version == token_ver:
                 user.token_version += 1
                 db.commit()
                 from app.services.alert_manager import alert_manager

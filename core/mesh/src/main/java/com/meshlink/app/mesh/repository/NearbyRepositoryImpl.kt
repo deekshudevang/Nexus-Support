@@ -147,6 +147,8 @@ class NearbyRepositoryImpl @Inject constructor(
         private val STRATEGY = Strategy.P2P_CLUSTER
         private const val CONNECTION_TIMEOUT_MS = 20_000L
         private const val HANDSHAKE_TIMEOUT_MS = 15_000L
+        const val MAINTENANCE_INTERVAL_MS = 20_000L
+        const val LIVE_STALE_PEER_TIMEOUT_MS = 300_000L
     }
 
     @Volatile private var scanningPaused = false
@@ -236,6 +238,15 @@ class NearbyRepositoryImpl @Inject constructor(
     /** endpointId -> epoch ms of transition to DISCONNECTED (for bounded cache pruning) */
     private val disconnectedTimestamps = ConcurrentHashMap<String, Long>()
 
+    /** endpointId -> discovered/connected display name for resilient auto-reconnect */
+    private val endpointIdToName = ConcurrentHashMap<String, String>()
+
+    /** Display names of previously authenticated peers that dropped unexpectedly and may auto-reconnect */
+    private val autoReconnectPeerNames = ConcurrentHashMap.newKeySet<String>()
+
+    /** Endpoints disconnected locally (user action or stale timeout) that must NOT auto-reconnect */
+    private val manualDisconnectEndpoints = ConcurrentHashMap.newKeySet<String>()
+
     /** Per-endpoint timeout jobs for connection request & handshake stages. */
     private val timeoutJobs = ConcurrentHashMap<String, Job>()
 
@@ -295,6 +306,7 @@ class NearbyRepositoryImpl @Inject constructor(
             meshLogger.logEvent("ENDPOINT_FOUND", "ep=$endpointId name=${info.endpointName}")
             adaptiveScanController.onDeviceFound()
             nameToEndpointId[info.endpointName] = endpointId
+            endpointIdToName[endpointId] = info.endpointName
             _endpointFailures.update { it - endpointId }
             _discoveredDevices.update { current ->
                 val filtered = current.filter { it.name != info.endpointName }
@@ -303,7 +315,8 @@ class NearbyRepositoryImpl @Inject constructor(
             _connectionStates.update { it + (endpointId to ConnectionState.DISCOVERED) }
             refreshDiagnostics()
 
-            if (autoConnectOnDiscovery) {
+            val shouldAutoConnect = autoConnectOnDiscovery || (info.endpointName in autoReconnectPeerNames)
+            if (shouldAutoConnect) {
                 val localName = userProfileManager.getDisplayName()
                 if (localName >= info.endpointName) {
                     Timber.d("Initiating connection to ${info.endpointName} (tie-breaker)")
@@ -352,6 +365,7 @@ class NearbyRepositoryImpl @Inject constructor(
             }
 
             nameToEndpointId[info.endpointName] = endpointId
+            endpointIdToName[endpointId] = info.endpointName
             _endpointFailures.update { it - endpointId }
             _connectionStates.update { it + (endpointId to ConnectionState.CONNECTING) }
             meshLogger.logEvent(
@@ -359,7 +373,8 @@ class NearbyRepositoryImpl @Inject constructor(
                 "ep=$endpointId name=${info.endpointName} token=${info.authenticationDigits} incoming=${info.isIncomingConnection}"
             )
 
-            if (autoAcceptConnections) {
+            val shouldAutoAccept = autoAcceptConnections || (info.endpointName in autoReconnectPeerNames)
+            if (shouldAutoAccept) {
                 nearbyClient.acceptConnection(
                     endpointId = endpointId,
                     payloadCallback = payloadCallback,
@@ -421,6 +436,16 @@ class NearbyRepositoryImpl @Inject constructor(
 
         override fun onDisconnected(endpointId: String) {
             cancelTimeout(endpointId)
+            val prevState = _connectionStates.value[endpointId]
+            val wasManual = manualDisconnectEndpoints.remove(endpointId)
+            val peerName = endpointIdToName.remove(endpointId)
+                ?: nameToEndpointId.entries.firstOrNull { it.value == endpointId }?.key
+            if (!wasManual &&
+                (prevState == ConnectionState.CONNECTED || prevState == ConnectionState.AUTHENTICATED) &&
+                !peerName.isNullOrBlank()
+            ) {
+                autoReconnectPeerNames.add(peerName)
+            }
             _requestingEndpoints.update { it - endpointId }
             _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
             _sasTokens.update { it - endpointId }
@@ -548,6 +573,7 @@ class NearbyRepositoryImpl @Inject constructor(
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
             if (update.status == PayloadTransferUpdate.Status.SUCCESS) {
+                lastSeenTimestamps[endpointId] = System.currentTimeMillis()
                 Timber.v("Payload delivered to $endpointId payloadId=${update.payloadId}")
             }
         }
@@ -625,16 +651,18 @@ class NearbyRepositoryImpl @Inject constructor(
     init {
         scope.launch {
             while (true) {
-                delay(30_000L)
-                checkStalePeers()
-                pruneDisconnectedEntries()
-                if (getConnectedPeers().isNotEmpty()) {
+                delay(MAINTENANCE_INTERVAL_MS)
+                val connected = getConnectedPeers()
+                if (connected.isNotEmpty()) {
+                    adaptiveScanController.onDeviceFound()
                     val battery = batteryMonitor.getBatteryLevel()
-                    val result = meshRouter.buildHeartbeat(battery, getConnectedPeers())
+                    val result = meshRouter.buildHeartbeat(battery, connected)
                     if (result is RoutingResult.Processed) {
                         result.forwardTargets.forEach { packetDispatcher.dispatchToNearby(it) }
                     }
                 }
+                checkStalePeers(timeoutMs = LIVE_STALE_PEER_TIMEOUT_MS)
+                pruneDisconnectedEntries()
             }
         }
 
@@ -646,6 +674,7 @@ class NearbyRepositoryImpl @Inject constructor(
                         if (isDiscovering) {
                             nearbyClient.stopDiscovery()
                             meshtasticTransport.stopScanning()
+                            sosBeaconAdvertiser.stopScanning()
                             isDiscovering = false
                             _isDiscoveringFlow.value = false
                             refreshDiagnostics()
@@ -654,7 +683,11 @@ class NearbyRepositoryImpl @Inject constructor(
                     com.meshlink.app.domain.model.ScanStrategy.INTERMITTENT,
                     com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS -> {
                         if (desiredAdvertising && !isAdvertising) startAdvertisingInternal()
-                        if (desiredDiscovery && !isDiscovering) startDiscoveryInternal()
+                        if (desiredDiscovery && !isDiscovering) {
+                            startDiscoveryInternal()
+                            meshtasticTransport.startScanning()
+                            sosBeaconAdvertiser.startScanning()
+                        }
                     }
                 }
             }
@@ -671,9 +704,8 @@ class NearbyRepositoryImpl @Inject constructor(
 
         scope.launch {
             meshtasticTransport.incomingPackets.collect { domainPacket ->
-                val result = meshRouter.route("meshtastic", domainPacket, _connectionStates.value.mapValues { it.key })
+                val result = meshRouter.route("meshtastic", domainPacket, getConnectedPeers())
                 handleRoutingResult(result, domainPacket, "meshtastic")
-                _incomingPackets.emit(domainPacket)
             }
         }
 
@@ -777,7 +809,13 @@ class NearbyRepositoryImpl @Inject constructor(
             return
         }
 
-        val encryptedBytes = Base64.decode(packet.content, Base64.NO_WRAP)
+        val encryptedBytes = try {
+            Base64.decode(packet.content, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            Timber.w(e, "Malformed Base64 CHAT payload from $fromEndpointId")
+            recordError(MeshErrorCode.DECRYPTION_FAILED, "Malformed Base64 payload from peer.", fromEndpointId)
+            return
+        }
         val plaintext = encryptionService.decrypt(encryptedBytes, sessionKey) ?: run {
             meshLogger.logEvent("DECRYPT_FAILED", "ep=$fromEndpointId type=CHAT")
             recordError(MeshErrorCode.DECRYPTION_FAILED, "Failed to decrypt message from peer.", fromEndpointId)
@@ -1025,6 +1063,12 @@ class NearbyRepositoryImpl @Inject constructor(
     }
 
     override fun disconnect(endpointId: String) {
+        manualDisconnectEndpoints.add(endpointId)
+        val peerName = endpointIdToName.remove(endpointId)
+            ?: nameToEndpointId.entries.firstOrNull { it.value == endpointId }?.key
+        if (!peerName.isNullOrBlank()) {
+            autoReconnectPeerNames.remove(peerName)
+        }
         cancelTimeout(endpointId)
         _requestingEndpoints.update { it - endpointId }
         _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
@@ -1097,6 +1141,8 @@ class NearbyRepositoryImpl @Inject constructor(
         scanningPaused = true
         nearbyClient.stopAdvertising()
         nearbyClient.stopDiscovery()
+        meshtasticTransport.stopScanning()
+        sosBeaconAdvertiser.stopScanning()
         isAdvertising = false
         isDiscovering = false
         _isAdvertisingFlow.value = false
@@ -1112,7 +1158,11 @@ class NearbyRepositoryImpl @Inject constructor(
         scanningPaused = false
         adaptiveScanController.onUserActive()
         if (desiredAdvertising) startAdvertisingInternal()
-        if (desiredDiscovery) startDiscoveryInternal()
+        if (desiredDiscovery) {
+            startDiscoveryInternal()
+            meshtasticTransport.startScanning()
+            sosBeaconAdvertiser.startScanning()
+        }
     }
 
     override fun setBatteryOptimizationEnabled(enabled: Boolean) {

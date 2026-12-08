@@ -97,7 +97,9 @@ object NetworkModule {
                 var resolvedUrl = origUrl
 
                 @Suppress("DEPRECATION")
-                if (targetBase != null && origUrl.host() == PLACEHOLDER_HOST) {
+                val isPlaceholderHost = origUrl.host() == PLACEHOLDER_HOST
+                @Suppress("DEPRECATION")
+                if (targetBase != null && isPlaceholderHost) {
                     val basePathSegments = targetBase.encodedPathSegments().filter { it.isNotEmpty() }
                     val reqPathSegments = origUrl.encodedPathSegments().filter { it.isNotEmpty() }
                     val mergedPath = "/" + (basePathSegments + reqPathSegments).joinToString("/")
@@ -111,43 +113,57 @@ object NetworkModule {
                     requestBuilder.url(resolvedUrl)
                 }
 
-                // Attach per-device ECDSA request signature (with timestamp + nonce anti-replay) when KeyProvider is available
-                if (keyProvider != null && original.header("X-Device-Signature") == null) {
-                    val bodyBytes = original.body()?.let { body ->
-                        val buffer = Buffer()
-                        body.writeTo(buffer)
-                        buffer.readByteArray()
-                    } ?: ByteArray(0)
-                    val bodyHashHex = MessageDigest.getInstance("SHA-256")
-                        .digest(bodyBytes)
-                        .joinToString("") { "%02x".format(it) }
-                    val ts = (System.currentTimeMillis() / 1000L).toString()
-                    val nonce = UUID.randomUUID().toString()
-                    @Suppress("DEPRECATION")
-                    val path = resolvedUrl.encodedPath()
-                    val canonical = "${original.method().uppercase()}:$path:$ts:$nonce:$bodyHashHex"
-                    val sig = keyProvider.sign(canonical.toByteArray(Charsets.UTF_8))
+                @Suppress("DEPRECATION")
+                val isBackendRequest = targetBase != null && (
+                    isPlaceholderHost ||
+                        (
+                            resolvedUrl.scheme() == targetBase.scheme() &&
+                                resolvedUrl.host() == targetBase.host() &&
+                                resolvedUrl.port() == targetBase.port()
+                            )
+                    )
 
-                    if (original.header("X-Device-Id") == null) {
-                        requestBuilder.header("X-Device-Id", keyProvider.deviceId)
-                    }
-                    requestBuilder.header("X-Device-Timestamp", ts)
-                    requestBuilder.header("X-Device-Nonce", nonce)
-                    requestBuilder.header("X-Device-Signature", sig)
-                }
+                if (isBackendRequest) {
+                    // Attach per-device ECDSA request signature (with timestamp + nonce anti-replay) when KeyProvider is available
+                    if (keyProvider != null && original.header("X-Device-Signature") == null) {
+                        val bodyBytes = original.body()?.let { body ->
+                            val buffer = Buffer()
+                            body.writeTo(buffer)
+                            buffer.readByteArray()
+                        } ?: ByteArray(0)
+                        val bodyHashHex = MessageDigest.getInstance("SHA-256")
+                            .digest(bodyBytes)
+                            .joinToString("") { "%02x".format(it) }
+                        val ts = (System.currentTimeMillis() / 1000L).toString()
+                        val nonce = UUID.randomUUID().toString()
+                        @Suppress("DEPRECATION")
+                        val path = resolvedUrl.encodedPath()
+                        val canonical = "${original.method().uppercase()}:$path:$ts:$nonce:$bodyHashHex"
+                        val sig = keyProvider.sign(canonical.toByteArray(Charsets.UTF_8))
 
-                val effectiveKey = settingsRepository.getEffectiveGatewayKey()
-                    .ifBlank { BuildConfig.GATEWAY_KEY }
-                    .trim()
-                if (effectiveKey.isNotEmpty()) {
-                    if (original.header("X-Gateway-Key") == null) {
-                        requestBuilder.header("X-Gateway-Key", effectiveKey)
+                        if (original.header("X-Device-Id") == null) {
+                            requestBuilder.header("X-Device-Id", keyProvider.deviceId)
+                        }
+                        requestBuilder.header("X-Device-Timestamp", ts)
+                        requestBuilder.header("X-Device-Nonce", nonce)
+                        requestBuilder.header("X-Device-Signature", sig)
                     }
-                    if (original.header("Authorization") == null) {
-                        requestBuilder.header("Authorization", "Bearer $effectiveKey")
+
+                    val effectiveKey = settingsRepository.getEffectiveGatewayKey()
+                        .ifBlank { BuildConfig.GATEWAY_KEY }
+                        .trim()
+                    if (effectiveKey.isNotEmpty()) {
+                        if (original.header("X-Gateway-Key") == null) {
+                            requestBuilder.header("X-Gateway-Key", effectiveKey)
+                        }
+                        if (original.header("Authorization") == null) {
+                            requestBuilder.header("Authorization", "Bearer $effectiveKey")
+                        }
+                    }
+                    if (original.header("Accept") == null) {
+                        requestBuilder.header("Accept", "application/json")
                     }
                 }
-                requestBuilder.header("Accept", "application/json")
 
                 chain.proceed(requestBuilder.build())
             }

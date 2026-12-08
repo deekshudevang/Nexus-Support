@@ -345,6 +345,51 @@ def resolve_jwt_actor(token: str, db: Session) -> AuthenticatedActor:
     )
 
 
+def _extract_gateway_candidate(
+    authorization: Optional[str],
+    x_gateway_key: Optional[str],
+) -> Optional[str]:
+    if x_gateway_key and x_gateway_key.strip():
+        return x_gateway_key.strip()
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        if token:
+            return token
+    return None
+
+
+def _should_allow_dev_gateway_fallback(
+    db: Session,
+    device_id: Optional[str],
+    authorization: Optional[str],
+    x_gateway_key: Optional[str],
+) -> bool:
+    """Allow unenrolled/empty-key dev devices sending ECDSA headers to fall back to dev X-Gateway-Key."""
+    if not core_config.IS_DEV:
+        return False
+    gw_candidate = _extract_gateway_candidate(authorization, x_gateway_key)
+    if not gw_candidate:
+        return False
+    if gw_candidate in REVOKED_CREDENTIALS or gw_candidate in core_config.REVOKED_CREDENTIALS:
+        return False
+    valid_gw = any(
+        isinstance(k, str) and secrets.compare_digest(gw_candidate, k)
+        for keys in (GATEWAY_API_KEYS, core_config.GATEWAY_API_KEYS)
+        if keys
+        for k in keys
+    )
+    if not valid_gw:
+        return False
+    if not device_id:
+        return False
+    device = db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+    if device is None:
+        return True
+    status_val = (device.status or "ACTIVE").strip().upper()
+    has_enrolled_key = bool((device.public_key_pem or "").strip())
+    return status_val == "ACTIVE" and not has_enrolled_key
+
+
 async def get_current_actor(
     request: Request,
     authorization: Optional[str] = Header(None),
@@ -402,7 +447,12 @@ async def get_current_actor(
                 )
 
     # ── Channel 2: ECDSA Device Signature Authentication ────────────────────────
-    if x_device_id and x_device_timestamp and x_device_signature:
+    if (
+        x_device_id
+        and x_device_timestamp
+        and x_device_signature
+        and not _should_allow_dev_gateway_fallback(db, x_device_id, authorization, x_gateway_key)
+    ):
         from app.core.device_auth import verify_device_signature
         body_bytes = await request.body()
         device = verify_device_signature(
@@ -490,12 +540,19 @@ async def verify_gateway_actor(
     - Rejects operator tokens on gateway write routes (role separation).
     - Hard-disables legacy static X-Gateway-Key outside development (ENVIRONMENT=production/staging).
     """
-    if x_device_timestamp or x_device_signature:
-        if not (x_device_id and x_device_timestamp and x_device_signature):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Incomplete ECDSA device authentication headers",
-            )
+    if (x_device_timestamp or x_device_signature) and not (
+        x_device_id and x_device_timestamp and x_device_signature
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incomplete ECDSA device authentication headers",
+        )
+    if (
+        x_device_id
+        and x_device_timestamp
+        and x_device_signature
+        and not _should_allow_dev_gateway_fallback(db, x_device_id, authorization, x_gateway_key)
+    ):
         from app.core.device_auth import verify_device_signature
         body_bytes = await request.body()
         device = verify_device_signature(

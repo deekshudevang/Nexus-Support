@@ -163,6 +163,9 @@ class MeshtasticBleTransport(
     private val writeMutex = Mutex()
     @Volatile
     private var pendingWriteDeferred: CompletableDeferred<Boolean>? = null
+    private val descriptorLock = Any()
+    private val pendingDescriptorWrites = ArrayDeque<Pair<BluetoothGattDescriptor, ByteArray>>()
+    private var isWritingDescriptor = false
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
@@ -200,6 +203,10 @@ class MeshtasticBleTransport(
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     Timber.i("Disconnected from Meshtastic GATT server (status=$status).")
+                    synchronized(descriptorLock) {
+                        pendingDescriptorWrites.clear()
+                        isWritingDescriptor = false
+                    }
                     _connectionState.tryEmit(false)
                     _isAvailable.value = false
                     try {
@@ -238,7 +245,7 @@ class MeshtasticBleTransport(
             if (fromNumChar != null) {
                 gatt.setCharacteristicNotification(fromNumChar, true)
                 fromNumChar.getDescriptor(CCCD_UUID)?.let { descriptor ->
-                    writeDescriptorCompat(gatt, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    enqueueDescriptorWrite(gatt, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
                 }
             }
 
@@ -247,8 +254,29 @@ class MeshtasticBleTransport(
             if (fromRadioChar != null && (fromRadioChar.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
                 gatt.setCharacteristicNotification(fromRadioChar, true)
                 fromRadioChar.getDescriptor(CCCD_UUID)?.let { descriptor ->
-                    writeDescriptorCompat(gatt, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    enqueueDescriptorWrite(gatt, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
                 }
+            }
+        }
+
+        override fun onDescriptorWrite(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int
+        ) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Timber.w("Meshtastic descriptor write failed uuid=${descriptor.uuid} status=$status")
+            }
+            val next = synchronized(descriptorLock) {
+                if (pendingDescriptorWrites.isEmpty()) {
+                    isWritingDescriptor = false
+                    null
+                } else {
+                    pendingDescriptorWrites.removeFirst()
+                }
+            }
+            if (next != null) {
+                writeDescriptorCompat(gatt, next.first, next.second)
             }
         }
 
@@ -346,14 +374,57 @@ class MeshtasticBleTransport(
         }
     }
 
+    private fun enqueueDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, value: ByteArray) {
+        val shouldWriteNow = synchronized(descriptorLock) {
+            if (isWritingDescriptor) {
+                pendingDescriptorWrites.addLast(descriptor to value)
+                false
+            } else {
+                isWritingDescriptor = true
+                true
+            }
+        }
+        if (shouldWriteNow) {
+            writeDescriptorCompat(gatt, descriptor, value)
+        }
+    }
+
     private fun writeDescriptorCompat(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, value: ByteArray) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(descriptor, value)
-        } else {
-            @Suppress("DEPRECATION")
-            descriptor.value = value
-            @Suppress("DEPRECATION")
-            gatt.writeDescriptor(descriptor)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val res = gatt.writeDescriptor(descriptor, value)
+                if (res != BluetoothStatusCodes.SUCCESS) {
+                    advanceDescriptorQueueAfterFailure(gatt)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                descriptor.value = value
+                @Suppress("DEPRECATION")
+                val started = gatt.writeDescriptor(descriptor)
+                if (!started) {
+                    advanceDescriptorQueueAfterFailure(gatt)
+                }
+            }
+        } catch (se: SecurityException) {
+            Timber.w(se, "Missing BLE permission writing descriptor")
+            synchronized(descriptorLock) {
+                pendingDescriptorWrites.clear()
+                isWritingDescriptor = false
+            }
+        }
+    }
+
+    private fun advanceDescriptorQueueAfterFailure(gatt: BluetoothGatt) {
+        val next = synchronized(descriptorLock) {
+            if (pendingDescriptorWrites.isEmpty()) {
+                isWritingDescriptor = false
+                null
+            } else {
+                pendingDescriptorWrites.removeFirst()
+            }
+        }
+        if (next != null) {
+            writeDescriptorCompat(gatt, next.first, next.second)
         }
     }
 
@@ -449,6 +520,10 @@ class MeshtasticBleTransport(
         stopScanning()
 
         try {
+            synchronized(descriptorLock) {
+                pendingDescriptorWrites.clear()
+                isWritingDescriptor = false
+            }
             pendingWriteDeferred?.complete(false)
             pendingWriteDeferred = null
             bluetoothGatt?.disconnect()

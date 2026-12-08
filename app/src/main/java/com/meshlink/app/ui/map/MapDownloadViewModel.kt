@@ -15,6 +15,7 @@ import com.meshlink.app.map.MapRegion
 import com.meshlink.app.map.OfflineMapSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class MeteredDownloadPrompt(
@@ -72,10 +74,10 @@ class MapDownloadViewModel @Inject constructor(
         .map { MapGridSnapper.estimatedSizeMb(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MapGridSnapper.estimatedSizeMb(MapGridSnapper.DEFAULT_RADIUS_KM))
 
-    private val _storageUsedBytes = MutableStateFlow(mapDataManager.totalOfflineStorageBytes())
+    private val _storageUsedBytes = MutableStateFlow(0L)
     val storageUsedBytes: StateFlow<Long> = _storageUsedBytes.asStateFlow()
 
-    private val _availableStorageBytes = MutableStateFlow(mapDataManager.availableStorageBytes())
+    private val _availableStorageBytes = MutableStateFlow(0L)
     val availableStorageBytes: StateFlow<Long> = _availableStorageBytes.asStateFlow()
 
     private val _customCenter = MutableStateFlow<Pair<Double, Double>?>(null)
@@ -87,9 +89,18 @@ class MapDownloadViewModel @Inject constructor(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    init {
+        refreshStorageStats()
+    }
+
     fun refreshStorageStats() {
-        _storageUsedBytes.value = mapDataManager.totalOfflineStorageBytes()
-        _availableStorageBytes.value = mapDataManager.availableStorageBytes()
+        viewModelScope.launch {
+            val (used, avail) = withContext(Dispatchers.IO) {
+                mapDataManager.totalOfflineStorageBytes() to mapDataManager.availableStorageBytes()
+            }
+            _storageUsedBytes.value = used
+            _availableStorageBytes.value = avail
+        }
     }
 
     fun isDownloaded(regionId: String): Boolean = mapDataManager.isDownloaded(regionId)
@@ -222,7 +233,23 @@ class MapDownloadViewModel @Inject constructor(
             viewModelScope.launch {
                 val ok = mapDataManager.downloadCellRegionForLocation(lat, lon, r)
                 if (!ok) {
-                    _statusMessage.value = "Area download unavailable right now. Check server URL or use fallback zone."
+                    val cellRegionId = MapGridSnapper.buildRegionId(MapGridSnapper.snapToCell(lat, lon), r)
+                    val zoneId = MapGridSnapper.pickFallbackIndiaZoneId(lat, lon)
+                    val region = mapDataManager.availableRegions.firstOrNull { it.id == zoneId }
+                    if (mapDataManager.isDownloaded(zoneId)) {
+                        mapDataManager.deleteRegion(cellRegionId)
+                    } else if (region != null) {
+                        mapDataManager.deleteRegion(cellRegionId)
+                        _statusMessage.value = "Server OSM extract unseeded; downloading ${region.name} regional map instead."
+                        val fallbackOk = mapDataManager.downloadRegionalMap(region.id, region.downloadUrl)
+                        if (fallbackOk) {
+                            _statusMessage.value = null
+                        } else {
+                            _statusMessage.value = "Regional fallback download (${region.name}) failed. Check internet & free space."
+                        }
+                    } else {
+                        _statusMessage.value = "Area download unavailable right now. Check server URL or use fallback zone."
+                    }
                 }
                 refreshStorageStats()
             }

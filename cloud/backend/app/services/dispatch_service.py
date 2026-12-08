@@ -84,7 +84,14 @@ def create_team(
         created_at=now,
     )
     db.add(team)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Team name already exists",
+        )
     db.refresh(team)
     return team
 
@@ -101,7 +108,14 @@ def add_team_member(
         joined_at=now,
     )
     db.add(member)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Responder is already a member of this team or team/responder does not exist",
+        )
     db.refresh(member)
     return member
 
