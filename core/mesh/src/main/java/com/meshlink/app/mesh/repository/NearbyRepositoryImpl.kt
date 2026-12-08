@@ -640,6 +640,9 @@ class NearbyRepositoryImpl @Inject constructor(
             refreshDiagnostics()
         },
         disconnectEndpoint = { disconnect(it) },
+        confirmPendingDispatched = { pendingId, messageId ->
+            meshRouter.confirmPendingDispatched(pendingId, messageId)
+        },
     )
 
     private val handshakeCoordinator = NearbyHandshakeCoordinator(

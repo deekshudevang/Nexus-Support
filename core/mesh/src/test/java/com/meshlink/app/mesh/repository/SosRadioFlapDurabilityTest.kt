@@ -30,6 +30,7 @@ import com.meshlink.app.mesh.transport.MeshtasticTransport
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosNonceGenerator
 import com.meshlink.app.mesh.util.toBytes
+import com.meshlink.app.mesh.util.toMeshPacket
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -68,6 +69,8 @@ class SosRadioFlapDurabilityTest {
     private lateinit var sosRepoA: SosRepositoryImpl
     private lateinit var sosRepoB: SosRepositoryImpl
     private lateinit var pendingRepoA: PendingMessageRepositoryImpl
+    private lateinit var keyProviderA: TestKeyProvider
+    private lateinit var keyProviderB: TestKeyProvider
 
     private fun createNode(
         client: FakeNearbyClient,
@@ -147,12 +150,14 @@ class SosRadioFlapDurabilityTest {
             discoverer = fakeClientB,
             discEndpointOnAdvertiser = "ep-B"
         )
-        val nodeA = createNode(fakeClientA, "Phone-A", dbA)
+        keyProviderA = TestKeyProvider()
+        keyProviderB = TestKeyProvider()
+        val nodeA = createNode(fakeClientA, "Phone-A", dbA, keyProviderA)
         repoA = nodeA.first
         sosRepoA = nodeA.second
         pendingRepoA = nodeA.third
 
-        val nodeB = createNode(fakeClientB, "Phone-B", dbB)
+        val nodeB = createNode(fakeClientB, "Phone-B", dbB, keyProviderB)
         repoB = nodeB.first
         sosRepoB = nodeB.second
     }
@@ -393,5 +398,94 @@ class SosRadioFlapDurabilityTest {
 
         assertNull(sosRepoB.getSosByUuid("sos-rogue-buf-0"))
         assertNull(sosRepoB.getSosByUuid("sos-rogue-buf-32"))
+    }
+
+    @Test
+    fun `flushPendingQueue retains pending_messages entry on transport send failure and dequeues only after onSuccess`() = runTest {
+        val nowMs = System.currentTimeMillis()
+        val targetedPacket = MeshPacket(
+            senderId = keyProviderA.deviceId,
+            receiverId = keyProviderB.deviceId,
+            originId = keyProviderA.deviceId,
+            finalDestId = keyProviderB.deviceId,
+            content = """{"uuid":"sos-f6a-targeted-1","senderId":"${keyProviderA.deviceId}","emergencyType":"MEDICAL","severity":5,"message":"Targeted retry test"}""",
+            timestamp = nowMs,
+            type = MeshPacket.PacketType.SOS,
+            messageId = "sos-f6a-targeted-1",
+            priority = 10
+        )
+        pendingRepoA.enqueue(
+            com.meshlink.app.domain.model.PendingMessage(
+                id = "pend-f6a-targeted-1",
+                packetJson = targetedPacket.toBytes().decodeToString(),
+                targetDeviceId = keyProviderB.deviceId,
+                enqueuedAt = nowMs,
+                expiresAt = nowMs + 60_000L,
+                priority = 10
+            )
+        )
+
+        // Inject transport send failure specifically for SOS packets after handshake succeeds
+        fakeClientA.failSendPredicate = { _, bytes ->
+            val pkt = bytes.toMeshPacket()
+            if (pkt?.type == MeshPacket.PacketType.SOS) {
+                IllegalStateException("Simulated Nearby sendPayload failure")
+            } else {
+                null
+            }
+        }
+
+        repoA.startAdvertisingOnly()
+        repoB.startDiscoveryOnly()
+        waitUntil { repoB.connectionStates.value["ep-A"] == ConnectionState.DISCOVERED }
+        repoB.requestConnection("ep-A")
+        waitUntil {
+            repoB.pendingConnections.value.any { it.endpointId == "ep-A" } &&
+                repoA.pendingConnections.value.any { it.endpointId == "ep-B" }
+        }
+        repoB.acceptConnection("ep-A")
+        repoA.acceptConnection("ep-B")
+
+        waitUntil {
+            repoA.diagnosticsSnapshot.value.recentErrors.any {
+                it.detail.contains("sendPayload_SOS")
+            }
+        }
+        assertTrue(
+            "Expected simulated sendPayload_SOS failure to be recorded",
+            repoA.diagnosticsSnapshot.value.recentErrors.any { it.detail.contains("sendPayload_SOS") }
+        )
+        // Row MUST still exist in pending_messages after dispatchToNearby failure
+        assertTrue(
+            "Targeted pending message must survive sendPayload failure",
+            pendingRepoA.getAllPending().any { it.id == "pend-f6a-targeted-1" }
+        )
+        assertNull(sosRepoB.getSosByUuid("sos-f6a-targeted-1"))
+
+        // Clear failure injection, rediscover, and accept on Phone-A (since F4 disconnect() removed Phone-B from autoReconnectPeerNames)
+        fakeClientA.failSendPredicate = null
+        waitUntil {
+            repoA.connectionStates.value["ep-B"] == ConnectionState.DISCONNECTED &&
+                repoB.connectionStates.value["ep-A"] == ConnectionState.DISCONNECTED
+        }
+        fakeBus.notifyDiscovering(fakeClientB)
+        waitUntil {
+            repoA.pendingConnections.value.any { it.endpointId == "ep-B" } &&
+                repoB.pendingConnections.value.any { it.endpointId == "ep-A" }
+        }
+        repoB.acceptConnection("ep-A")
+        repoA.acceptConnection("ep-B")
+
+        waitUntil(5000L) {
+            repoA.connectionStates.value["ep-B"] == ConnectionState.AUTHENTICATED &&
+                repoB.connectionStates.value["ep-A"] == ConnectionState.AUTHENTICATED &&
+                sosRepoB.getSosByUuid("sos-f6a-targeted-1") != null &&
+                pendingRepoA.getAllPending().none { it.id == "pend-f6a-targeted-1" }
+        }
+        assertNotNull(sosRepoB.getSosByUuid("sos-f6a-targeted-1"))
+        assertTrue(
+            "Targeted pending message must be removed after sendPayload onSuccess",
+            pendingRepoA.getAllPending().none { it.id == "pend-f6a-targeted-1" }
+        )
     }
 }

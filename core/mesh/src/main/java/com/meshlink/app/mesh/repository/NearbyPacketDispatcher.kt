@@ -42,7 +42,9 @@ internal class NearbyPacketDispatcher(
     private val recordError: (MeshErrorCode, String, String?, String, Throwable?) -> Unit,
     private val onPacketSent: () -> Unit,
     private val disconnectEndpoint: (String) -> Unit,
+    private val confirmPendingDispatched: suspend (pendingId: String, messageId: String) -> Unit = { _, _ -> },
 ) {
+    private val inFlightPendingDispatches = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     companion object {
         // Google Play Services Nearby Connections Payload.Type.BYTES hard limit.
         const val MAX_NEARBY_PAYLOAD_BYTES = 32_768
@@ -108,14 +110,21 @@ internal class NearbyPacketDispatcher(
 
     fun dispatchToNearby(target: ForwardTarget) {
         val (endpointId, packet) = target
+        val pendingId = target.pendingMessageId
+        if (pendingId != null && !inFlightPendingDispatches.add(pendingId)) {
+            Timber.d("dispatchToNearby: skipping duplicate in-flight pendingId=$pendingId")
+            return
+        }
         val state = connectionStateFor(endpointId)
         if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
+            if (pendingId != null) inFlightPendingDispatches.remove(pendingId)
             Timber.w("dispatchToNearby: skipping $endpointId — state=$state")
             return
         }
 
         val sessionKey = sessionKeyStore.getSessionKey(endpointId)
         if (sessionKey == null) {
+            if (pendingId != null) inFlightPendingDispatches.remove(pendingId)
             recordError(
                 MeshErrorCode.UNAUTHENTICATED_PEER,
                 "Cannot send packet: secure session not established.",
@@ -134,11 +143,24 @@ internal class NearbyPacketDispatcher(
             packet
         }
 
-        val payload = buildNearbyPayloadOrNull(endpointId, wirePacket) ?: return
+        val payload = buildNearbyPayloadOrNull(endpointId, wirePacket)
+        if (payload == null) {
+            if (pendingId != null) inFlightPendingDispatches.remove(pendingId)
+            return
+        }
         nearbyClient.sendPayload(
             endpointId = endpointId,
             payload = payload,
             onSuccess = {
+                if (pendingId != null) {
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            confirmPendingDispatched(pendingId, packet.messageId)
+                        } finally {
+                            inFlightPendingDispatches.remove(pendingId)
+                        }
+                    }
+                }
                 when (packet.type) {
                     MeshPacket.PacketType.SOS -> meshLogger.logEvent("SOS_SENT", "ep=$endpointId msgId=${packet.messageId}")
                     MeshPacket.PacketType.ACK -> meshLogger.logEvent("ACK_SENT", "ep=$endpointId ackFor=${packet.content}")
@@ -147,6 +169,9 @@ internal class NearbyPacketDispatcher(
                 onPacketSent()
             },
             onFailure = { e ->
+                if (pendingId != null) {
+                    inFlightPendingDispatches.remove(pendingId)
+                }
                 val (code, userMsg) = NearbyErrorMapper.mapException(e)
                 recordError(code, userMsg, endpointId, "sendPayload_${packet.type}", e)
                 if (packet.type != MeshPacket.PacketType.HEARTBEAT) {

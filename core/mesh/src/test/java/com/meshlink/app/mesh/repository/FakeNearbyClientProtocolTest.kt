@@ -80,6 +80,7 @@ class FakeNearbyClient(
     var localName: String = nodeLabel
     var isAdvertisingActive: Boolean = false
     var isDiscoveringActive: Boolean = false
+    var failSendPredicate: ((endpointId: String, bytes: ByteArray) -> Exception?)? = null
 
     override fun startAdvertising(
         name: String,
@@ -159,6 +160,11 @@ class FakeNearbyClient(
     ) {
         val bytes = payload.asBytes() ?: ByteArray(0)
         sentWirePayloads.add(endpointId to bytes)
+        val failure = failSendPredicate?.invoke(endpointId, bytes)
+        if (failure != null) {
+            onFailure(failure)
+            return
+        }
         onSuccess()
         peerBus?.deliverPayload(from = this, toEndpointId = endpointId, payload = payload)
     }

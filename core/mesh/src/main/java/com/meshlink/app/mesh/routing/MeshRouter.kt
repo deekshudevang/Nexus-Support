@@ -726,11 +726,8 @@ class MeshRouter(
             val nextHop = findNextHop(packet.finalDestId, connectedPeers)
             if (nextHop != null) {
                 val refreshed = packet.copy(hopCount = 0)  // reset TTL on re-send
-                targets.add(ForwardTarget(nextHop, refreshed))
-                pendingMessageRepository.remove(pending.id)
-                // Update local DB status to 1 (SENT) now that it's leaving the queue
-                messageRepository.updateMessageStatus(packet.messageId, 1)
-                Timber.i("MeshRouter: flushing pending ${packet.messageId} → $nextHop")
+                targets.add(ForwardTarget(nextHop, refreshed, pendingMessageId = pending.id))
+                Timber.i("MeshRouter: flushing pending ${packet.messageId} -> $nextHop (awaiting transport send before dequeue)")
             } else if (packet.priority >= 10 || packet.type == PacketType.SOS) {
                 // Epidemic Store-and-Forward (Data Mule):
                 // For critical packets (e.g. SOS), opportunistically forward to all connected peers
@@ -1066,6 +1063,13 @@ class MeshRouter(
         )
         Timber.i("MeshRouter: queued pending message for $targetDeviceId prio=${packet.priority} (expires in 48h)")
     }
+
+    /** Removes a targeted queued message from [pending_messages] only after transport dispatch succeeds. */
+    suspend fun confirmPendingDispatched(pendingId: String, messageId: String) {
+        pendingMessageRepository.remove(pendingId)
+        messageRepository.updateMessageStatus(messageId, 1)
+        Timber.i("MeshRouter: confirmed pending dispatch $messageId (pendingId=$pendingId)")
+    }
 }
 
 
@@ -1090,7 +1094,8 @@ sealed class RoutingResult {
 data class ForwardTarget(
     val endpointId: String,
     val packet: MeshPacket,
-    val transportType: com.meshlink.app.mesh.transport.TransportType = com.meshlink.app.mesh.transport.TransportType.NEARBY
+    val transportType: com.meshlink.app.mesh.transport.TransportType = com.meshlink.app.mesh.transport.TransportType.NEARBY,
+    val pendingMessageId: String? = null,
 )
 
 

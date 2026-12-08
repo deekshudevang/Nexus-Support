@@ -420,6 +420,35 @@ class MeshRouterTest {
     }
 
     @Test
+    fun `flushPendingQueue defers deletion for targeted packet until confirmPendingDispatched is invoked`() = runTest {
+        val stored = mutableListOf(
+            com.meshlink.app.domain.model.PendingMessage(
+                id = "pend-defer-1",
+                packetJson = """{"messageId":"msg-defer-1","senderId":"DEVICE_A","receiverId":"DEVICE_Z","content":"hi","timestamp":1000,"type":"CHAT","originId":"DEVICE_A","finalDestId":"DEVICE_Z","hopCount":0,"maxHops":7,"routeHistory":[],"priority":0}""",
+                targetDeviceId = "DEVICE_Z",
+                enqueuedAt = 1000L,
+                expiresAt = System.currentTimeMillis() + 60_000L,
+                priority = 0
+            )
+        )
+        coEvery { pendingMessageRepository.getAllPending() } answers { stored.toList() }
+        coEvery { pendingMessageRepository.remove(any()) } answers {
+            val id = firstArg<String>()
+            stored.removeAll { it.id == id }
+            Unit
+        }
+
+        val flushed = meshRouter.flushPendingQueue(mapOf("ep_z" to "DEVICE_Z"))
+        assertEquals(1, flushed.size)
+        assertEquals("pend-defer-1", flushed.first().pendingMessageId)
+        assertEquals("Row must remain until transport dispatch succeeds", 1, stored.size)
+
+        meshRouter.confirmPendingDispatched("pend-defer-1", "msg-defer-1")
+        assertTrue("Row must be removed after confirmPendingDispatched", stored.isEmpty())
+        io.mockk.coVerify { messageRepository.updateMessageStatus("msg-defer-1", 1) }
+    }
+
+    @Test
     fun `simulated 3-hop chain relays SOS, avoids loops, and drops when maxHops reached`() = runTest {
         // Pure in-memory unit simulation (NOT hardware verified multi-hop)
         val routerB = MeshRouter(
