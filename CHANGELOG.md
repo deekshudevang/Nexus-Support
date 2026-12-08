@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Audit (v1.0 Beta Phase 0)
+- Verified fresh Phase 0 test/build baseline (`493` Android debug/domain unit tests + `lintDebug` + R8 `assembleStaging`, `205 passed / 3 Docker-skipped` backend pytest, `45/45` Vitest + production Vite build) in `docs/evidence/v1_0_beta_baseline_2026-12-08.md`.
+- Produced ranked launch-readiness gap report in `docs/evidence/v1_0_beta_gap_report.md` and 10-phase roadmap in `.gsd/ROADMAP.md` verifying suspected issues `(a)`–`(e)`.
+
 ### Added
 - **On-Demand 20 km Privacy-Preserving Offline Vector Maps (Android + FastAPI + Docker):**
   - Backend `/api/v1/maps/*` endpoints (`POST /regions`, `GET /regions/{id}`, `GET /regions/{id}/download` with HTTP `Range` `206`/`416` & `ETag`, `GET /health`), `map_regions` + `map_device_quotas` Alembic migration (`d4f1a2b3c4e5`), DB job queue, per-device daily quota, LRU cache eviction, `python -m app.cli maps` (`prewarm`, `refresh-extract`, `evict`, `work-once`), and non-root `cloud/map-generator` service (`osmium-tool 1.15.0` + `osmosis 0.48.3` + `mapsforge-map-writer 0.20.0`, `shell=False`).

@@ -1,25 +1,24 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** Full-Stack Security, Pipeline Integrity, Frontend & Android Audit Hardening (Phases 0–6) COMPLETE  
+**Phase:** PHASE 0 — Baseline & v1.0 Beta Launch Audit COMPLETE (Awaiting `"go"` for Phase 1)  
 **Branch:** `m3-15-to-m3-24-production`  
-**Release Tag Candidate:** `v1.0.1-rc1`  
-**Classification:** `CONDITIONAL GO (All 198 local backend pytest cases [+3 Docker-gated skips when Postgres/Redis offline], 41 frontend Vitest cases + Vite build, and 479 Android JVM/Robolectric/Room tests + lintDebug + assembleDebug + non-debuggable R8 assembleStaging passed cleanly; physical Android offline Nearby/two-phone SOS, 3+ device multi-hop RF, physical LoRa radio, live MediaPipe NPU .task inference, live Docker Postgres/Redis, Playwright E2E, backup/restore drill execution, and release keystore signing remain external hardware/ops gates)`
+**Baseline Commit (pre-Phase 0 docs):** `c367b65`  
+**Roadmap:** `.gsd/ROADMAP.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
+**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (493 Android Debug/Domain unit tests + lintDebug + R8 assembleStaging pass; 205 backend pytest pass with 3 Docker-gated skips; 45 frontend Vitest + Vite prod build pass; launch blockers confirmed in optional SAS peer verification UX, unpinned requirements.txt / pytest in prod requirements.lock, missing CycloneDX SBOM & release provenance, staging/non-dev startup secret validation, ACK stage UI conflation, missing parser fuzz tests, and localization/a11y coverage)`
 
 ---
 
-## 1. Verified Test Baselines (Phases 0–6)
+## 1. Verified Phase 0 Test Baselines (2026-12-08 @ `c367b65`)
 
-| Suite / Gate | Latest Result | Environment & Command | Evidence |
+| Suite / Gate | Exact Executed Result | Command | Evidence & Level |
 |---|---|---|---|
-| Cloud Backend (`pytest`) | **198 PASSED, 3 SKIPPED** (Redis `test_b1`, PostGIS `test_b3`, Postgres `test_b5` skipped while Docker offline; Alembic SQLite `h3d5e7f9a1b3` roundtrip & `C1–C6` + Phase 1–3 suites passed; `pip-audit`: 0 vulns) | Python 3.14.6, FastAPI + SQLAlchemy (`cd cloud/backend; python -m pytest -q --tb=short -rs`) | `docs/evidence/audit_fix/` |
-| Tactical Web UI (`Vitest` + `Vite`) | **41 / 41 PASSED** (8 test files) + `vite build` clean with runtime `/config.json` support; `npm audit`: 0 vulns | Node / Vite 8.4.1 / React 19.3 (`cd cloud/frontend; npm test; npm run build`) | `docs/evidence/audit_fix/FINDINGS.md` |
-| Web E2E (Playwright Chromium — prior baseline) | **PASSED** in prior Nov-28 snapshot (`live_sos_latency_sec: 0.445`, zero console/page errors); needs live re-run after Phase 4 changes against running containers | `pytest cloud/frontend/tests/e2e/test_console_playwright.py` | `docs/evidence/admin_panel_2026-11-28/playwright_e2e.txt` |
-| Android Unit Tests, Lint & APKs | **479 / 479 PASSED** (`:app`: 258, `:core:mesh`: 138, `:core:data`: 29, `:core:crypto`: 28, `:core:domain`: 26; `0` failed, `0` skipped) + `lintDebug` + `assembleDebug` + `assembleStaging` (R8, non-debuggable) | Gradle 8.14.5 / JDK 21 (`.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleDebug assembleStaging`) | `docs/evidence/audit_fix/FINDINGS.md` |
-| Secret & Dependency Scan | **0 real secrets** across tracked files (`pip-audit`: 0 CVEs; `npm audit`: 0 vulns) | Regex scan + `pip_audit` + `npm audit` | `.github/workflows/ci.yml` |
+| Android JVM Unit, Lint & Staging R8 APK | **493 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 262, `:core:mesh`: 144, `:core:data`: 31, `:core:crypto`: 30, `:core:domain`: 26) + `lintDebug` + non-debuggable R8 `assembleStaging` (`BUILD SUCCESSFUL` in `3m 46s`) | `.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
+| Cloud Backend (`pytest`) | **205 PASSED, 3 SKIPPED, 3 warnings** in `281.03s` (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped while local services offline) | `python -c "import os, sys, pytest; os.chdir('cloud/backend'); sys.exit(pytest.main(['-q', '--tb=short', '-rs']))"` | **L1 / L2 (SQLite)** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
+| Web Console (`Vitest` + `Vite`) | **10 files, 45 / 45 PASSED** (`5.38s`) + production `vite build` (`1.24s`; `index.js` chunk `509.18 kB > 500 kB` warning; fail-closed without env confirmed) | `npm --prefix cloud/frontend test -- --run` & `npm --prefix cloud/frontend run build` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
 
 ---
 
-## 2. Unverified Hardware / Ops Gates (Require Owner Execution)
+## 2. Unverified Hardware / Ops Gates (Require Live Infra or Owner L4 Execution)
 - **Live Docker Compose / PostgreSQL+PostGIS / Redis Integration (`test_b1`, `test_b3`, `test_b5` PG roundtrip, `3.3`, `3.11`):** Host Docker daemon & local DB services are offline; execute CI jobs or `docker compose -f docker-compose.prod.yml config -q` + `scripts/backup_postgres.sh` / `restore_postgres.sh` drill on a live Postgres+Redis host.
 - **Physical Android Nearby Connections Two-Phone Offline SOS & TalkBack (`3.23`, `3.29`):** `adb` not present and `0` physical devices connected; execute `docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md` and `docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md` on two physical phones.
 - **Multi-Hop (3+ phones), Physical LoRa RF (`3.28`), Live On-Device AI `.task` NPU (`3.21`):** Multi-hop verified only in JVM simulation (`LargeScaleMeshSimTest`); LoRa hardware and `.task` NPU model not attached on host.
