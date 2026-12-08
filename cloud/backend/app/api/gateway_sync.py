@@ -34,8 +34,8 @@ class SosPacket(BaseModel):
     senderName: str = Field("", max_length=128)
     emergencyType: str = Field(..., min_length=1, max_length=64)
     severity: int = Field(..., ge=1, le=10)
-    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
-    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
+    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0, allow_inf_nan=False)
     gpsFixAvailable: Optional[bool] = Field(None)
     message: str = Field(..., max_length=4096)
     timestamp: int
@@ -53,8 +53,8 @@ class NodeStatus(BaseModel):
     role: str = Field(..., min_length=1, max_length=64)
     batteryLevel: int = Field(..., ge=0, le=100)
     needsHelp: bool
-    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
-    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
+    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0, allow_inf_nan=False)
     timestamp: int
 
 
@@ -150,13 +150,13 @@ def _upsert_node_from_sos(
 class LocationEventIn(BaseModel):
     eventId: str = Field(..., min_length=1, max_length=128)
     peerId: str = Field(..., min_length=1, max_length=128)
-    latitude: float = Field(..., ge=-90.0, le=90.0)
-    longitude: float = Field(..., ge=-180.0, le=180.0)
-    accuracy: Optional[float] = Field(0.0)
+    latitude: float = Field(..., ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: float = Field(..., ge=-180.0, le=180.0, allow_inf_nan=False)
+    accuracy: Optional[float] = Field(0.0, ge=0.0, allow_inf_nan=False)
     timestamp: int
-    sequenceNumber: Optional[int] = Field(0)
-    signature: Optional[str] = Field("")
-    publicKey: Optional[str] = Field("")
+    sequenceNumber: Optional[int] = Field(0, ge=0)
+    signature: Optional[str] = Field("", max_length=2048)
+    publicKey: Optional[str] = Field("", max_length=4096)
     syncStatus: Optional[int] = Field(0)
 
 

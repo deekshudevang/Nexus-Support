@@ -1,0 +1,63 @@
+name: Nightly Parser Fuzz Suite
+
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-mesh-nightly-fuzz:
+    name: Nightly Android Parser Fuzz (10k Iterations)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant Execute Permission For Gradlew
+        run: chmod +x gradlew
+
+      - name: Run High-Iteration Kotlin Parser Fuzz Tests
+        env:
+          FUZZ_SEED: '20261208'
+          FUZZ_ITERATIONS: '10000'
+        run: |
+          ./gradlew :core:mesh:testDebugUnitTest \
+            --tests "com.meshlink.app.mesh.util.MeshPacketFuzzTest" \
+            --tests "com.meshlink.app.mesh.transport.SosBeaconCodecFuzzTest" \
+            --no-daemon --console=plain
+
+  backend-sync-nightly-fuzz:
+    name: Nightly Backend Sync Payload Fuzz (3k Iterations)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: cloud/backend/requirements-dev.lock
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r cloud/backend/requirements-dev.lock
+
+      - name: Run High-Iteration Sync Payload Fuzz Suite
+        env:
+          FUZZ_SEED: '20261208'
+          FUZZ_ITERATIONS: '3000'
+        run: |
+          python -m pytest cloud/backend/test_fuzz_sync_payloads.py -v

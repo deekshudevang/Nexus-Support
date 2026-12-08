@@ -137,7 +137,7 @@ object SosBeaconCodec {
         val rawLat = buf.float
         val rawLon = buf.float
         val type = EmergencyType.fromCode(buf.get())
-        val sev = buf.get().toInt()
+        val sev = (buf.get().toInt() and 0xFF).coerceIn(1, 5)
         val delta = buf.short.toInt() and 0xFFFF
         val nonce = if (data.size >= BEACON_V1_SIZE) data[18] else null
         val authTagHex = if (data.size == BEACON_V2_AUTH_SIZE) {

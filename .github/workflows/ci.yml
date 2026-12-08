@@ -47,6 +47,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run JVM Unit & Room Migration Tests (Debug & Staging)
+        env:
+          FUZZ_SEED: '20261208'
+          FUZZ_ITERATIONS: '500'
         run: ./gradlew testDebugUnitTest testStagingUnitTest :core:domain:test --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Run Release Variant JVM Unit Tests
@@ -134,6 +137,8 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379/0
       TEST_REDIS_URL: redis://127.0.0.1:6379/15
       TEST_POSTGRES_URL: postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh
+      FUZZ_SEED: '20261208'
+      FUZZ_ITERATIONS: '300'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4

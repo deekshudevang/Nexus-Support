@@ -4,13 +4,16 @@ from contextlib import asynccontextmanager
 import ipaddress
 import json
 import logging
+import math
 import os
 import time
 import uuid
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import (
     CORS_ORIGINS,
@@ -95,6 +98,7 @@ _ip_request_history: Dict[str, List[float]] = {}
 _auth_request_history: Dict[str, List[float]] = {}
 AUTH_RATE_LIMIT_REQUESTS = int(os.getenv("AUTH_RATE_LIMIT_REQUESTS", "10"))
 AUTH_RATE_LIMIT_WINDOW_SEC = int(os.getenv("AUTH_RATE_LIMIT_WINDOW_SEC", "60"))
+MAX_REQUEST_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(4 * 1024 * 1024)))
 _AUTH_RATE_LIMITED_PATHS = frozenset({
     "/api/v1/auth/login",
     "/api/auth/token",
@@ -150,6 +154,25 @@ async def rate_limit_middleware(request: Request, call_next):
         if path.startswith("/health") or path in ("/healthz", "/readyz", "/metrics"):
             resp = await call_next(request)
         else:
+            raw_content_length = request.headers.get("content-length")
+            if raw_content_length is not None:
+                try:
+                    if int(raw_content_length) > MAX_REQUEST_BODY_BYTES:
+                        resp = Response(
+                            content=json.dumps({"detail": "Request payload exceeds maximum allowed size"}),
+                            status_code=413,
+                            media_type="application/json",
+                        )
+                        resp.headers["X-Request-ID"] = req_id
+                        return resp
+                except ValueError:
+                    resp = Response(
+                        content=json.dumps({"detail": "Invalid Content-Length header"}),
+                        status_code=400,
+                        media_type="application/json",
+                    )
+                    resp.headers["X-Request-ID"] = req_id
+                    return resp
             client_ip = _resolve_client_ip(request)
             if path in _AUTH_RATE_LIMITED_PATHS and request.method.upper() == "POST":
                 auth_key = f"auth:{client_ip}:{path}"
@@ -249,6 +272,21 @@ def _mount_root_router(target_app: FastAPI, router) -> None:
         target_app.router.routes.append(route)
 
 
+def _sanitize_validation_detail(value: Any) -> Any:
+    """Recursively scrub non-JSON floats (NaN/Inf) and raw bytes from validation errors."""
+    if isinstance(value, float):
+        return str(value) if (math.isnan(value) or math.isinf(value)) else value
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, dict):
+        return {k: _sanitize_validation_detail(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_validation_detail(v) for v in value]
+    if isinstance(value, BaseException):
+        return str(value)
+    return value
+
+
 def create_app(environment: Optional[str] = None) -> FastAPI:
     env = _resolve_environment(environment) if environment is not None else _resolve_environment(ENVIRONMENT)
     target = FastAPI(
@@ -259,6 +297,13 @@ def create_app(environment: Optional[str] = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+
+    @target.exception_handler(RequestValidationError)
+    async def validation_exception_handler(_request: Request, exc: RequestValidationError):
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _sanitize_validation_detail(exc.errors())},
+        )
     target.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
