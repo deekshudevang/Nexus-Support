@@ -94,6 +94,7 @@
 ---
 
 ### PHASE 9 — Release Engineering & Hardware Validation Kit
+- **Mandatory Pre-Release Pin Gate:** Replace placeholder TLS SPKI pins (`MESHLINK_TLS_HOST`, `MESHLINK_TLS_PIN_PRIMARY`, `MESHLINK_TLS_PIN_BACKUP` / `meshlink.tls.pin.*`) with real primary + backup certificate SPKI hashes before any `staging` or `release` build communicates with a live backend (`NetworkModule` fails closed on placeholder pins).
 - *Files:* `.github/workflows/release.yml` (signing secrets + AAB + staged rollout metadata), `app` in-app update/version check notice, `docs/PLAY_STORE_READINESS.md`, `docs/ROLLBACK_PROCEDURE.md`, `SosScreen.kt` `"Supplements and does not replace 112 / local emergency services"` visible notice, `scripts/hw_validation/*.sh|.ps1` + updated checklists (explicitly marked `NOT RUN` for owner execution).
 
 ---

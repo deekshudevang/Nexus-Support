@@ -3,24 +3,26 @@ package com.meshlink.app.ui.guide
 import app.cash.turbine.test
 import com.meshlink.app.domain.model.EmergencyGuide
 import com.meshlink.app.domain.repository.EmergencyGuideRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EmergencyGuideViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
     private lateinit var repository: EmergencyGuideRepository
     private lateinit var viewModel: EmergencyGuideViewModel
 
@@ -35,22 +37,21 @@ class EmergencyGuideViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         repository = mockk(relaxed = true)
         every { repository.searchGuides("") } returns flowOf(listOf(sampleGuide))
         every { repository.searchGuides("cpr") } returns flowOf(listOf(sampleGuide))
         every { repository.searchGuides("burn") } returns flowOf(emptyList())
 
-        viewModel = EmergencyGuideViewModel(repository)
+        viewModel = mainDispatcherRule.track { EmergencyGuideViewModel(repository) }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
-    fun `initial state emits all guides and empty query`() = runTest {
+    fun `initial state emits all guides and empty query`() = testScope.runTest {
         assertEquals("", viewModel.searchQuery.value)
 
         viewModel.guides.test {
@@ -63,7 +64,7 @@ class EmergencyGuideViewModelTest {
     }
 
     @Test
-    fun `onSearchQueryChanged updates query and filters guides`() = runTest {
+    fun `onSearchQueryChanged updates query and filters guides`() = testScope.runTest {
         viewModel.guides.test {
             awaitItem() // initial
 

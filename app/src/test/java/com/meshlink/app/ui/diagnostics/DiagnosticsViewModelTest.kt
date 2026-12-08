@@ -6,25 +6,27 @@ import com.meshlink.app.domain.model.DomainLink
 import com.meshlink.app.domain.model.ScanStrategy
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiagnosticsViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
     private lateinit var nearbyRepo: NearbyRepository
     private lateinit var pendingMessageRepo: PendingMessageRepository
     private lateinit var viewModel: DiagnosticsViewModel
@@ -36,7 +38,6 @@ class DiagnosticsViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         nearbyRepo = mockk(relaxed = true)
         pendingMessageRepo = mockk(relaxed = true)
 
@@ -45,16 +46,16 @@ class DiagnosticsViewModelTest {
         every { nearbyRepo.scanStrategy } returns scanStrategyFlow
         every { pendingMessageRepo.getPendingCountFlow() } returns pendingCountFlow
 
-        viewModel = DiagnosticsViewModel(nearbyRepo, pendingMessageRepo)
+        viewModel = mainDispatcherRule.track { DiagnosticsViewModel(nearbyRepo, pendingMessageRepo) }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
-    fun `uiState computes active connections, known nodes, links, and pending count`() = runTest {
+    fun `uiState computes active connections, known nodes, links, and pending count`() = testScope.runTest {
         viewModel.uiState.test {
             // Initial item from stateIn initialValue
             val initial = awaitItem()
@@ -100,7 +101,7 @@ class DiagnosticsViewModelTest {
     }
 
     @Test
-    fun `uiState updates strategy name dynamically`() = runTest {
+    fun `uiState updates strategy name dynamically`() = testScope.runTest {
         viewModel.uiState.test {
             awaitItem() // initial
 

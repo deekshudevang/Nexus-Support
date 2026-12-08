@@ -8,28 +8,30 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
 
     private lateinit var messageRepo: MessageRepository
     private lateinit var deviceRepo: DeviceRepository
@@ -41,7 +43,6 @@ class HomeViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         messageRepo = mockk(relaxed = true)
         deviceRepo  = mockk(relaxed = true)
         nearbyRepo  = mockk(relaxed = true)
@@ -55,15 +56,19 @@ class HomeViewModelTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
+    }
+
+    private fun createViewModel(): HomeViewModel = mainDispatcherRule.track {
+        HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
     }
 
     @Test
-    fun `conversations is empty when no messages`() = runTest {
+    fun `conversations is empty when no messages`() = testScope.runTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial empty state
@@ -72,7 +77,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `conversations maps peer name from device repository`() = runTest {
+    fun `conversations maps peer name from device repository`() = testScope.runTest {
         val now = System.currentTimeMillis()
         val msg = Message(
             id         = "msg-1",
@@ -91,7 +96,7 @@ class HomeViewModelTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(msg))
         every { deviceRepo.getAllDevices() }                    returns flowOf(listOf(device))
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial state
@@ -105,7 +110,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `conversations falls back to truncated deviceId when device not in repo`() = runTest {
+    fun `conversations falls back to truncated deviceId when device not in repo`() = testScope.runTest {
         val now = System.currentTimeMillis()
         val msg = Message(
             id         = "msg-1",
@@ -118,7 +123,7 @@ class HomeViewModelTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(msg))
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial state
@@ -131,14 +136,14 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `conversations are sorted newest-first`() = runTest {
+    fun `conversations are sorted newest-first`() = testScope.runTest {
         val older = Message("msg-1", "peer-a", localDeviceId, "old".toByteArray(), 1_000L, true)
         val newer = Message("msg-2", "peer-b", localDeviceId, "new".toByteArray(), 9_000L, true)
 
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(older, newer))
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial state
@@ -151,11 +156,11 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `renameDevice delegates to deviceRepository`() = runTest {
+    fun `renameDevice delegates to deviceRepository`() = testScope.runTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.renameDevice("peer-id", "  Bob  ")
         testDispatcher.scheduler.advanceUntilIdle()
@@ -164,7 +169,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `peerCount reflects connected peers`() = runTest {
+    fun `peerCount reflects connected peers`() = testScope.runTest {
         val states = MutableStateFlow(
             mapOf(
                 "ep-1" to ConnectionState.CONNECTED,
@@ -176,7 +181,7 @@ class HomeViewModelTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.peerCount.test {
             assertEquals(2, awaitItem()) // initial state and computed are the same
@@ -185,13 +190,13 @@ class HomeViewModelTest {
     }
     
     @Test
-    fun `peerCount updates correctly upon state changes`() = runTest(kotlinx.coroutines.test.UnconfinedTestDispatcher()) {
+    fun `peerCount updates correctly upon state changes`() = testScope.runTest {
         val statesFlow = MutableStateFlow<Map<String, ConnectionState>>(emptyMap())
         every { nearbyRepo.connectionStates } returns statesFlow
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         val collectJob = backgroundScope.launch {
             viewModel.peerCount.collect {}
@@ -224,7 +229,7 @@ class HomeViewModelTest {
     }
     
     @Test
-    fun `PAUSED strategy with active connections yields CONNECTED or SECURE_ACTIVE`() = runTest {
+    fun `PAUSED strategy with active connections yields CONNECTED or SECURE_ACTIVE`() = testScope.runTest {
         val statesFlow = MutableStateFlow(mapOf("ep-1" to ConnectionState.CONNECTED))
         val strategyFlow = MutableStateFlow(com.meshlink.app.domain.model.ScanStrategy.PAUSED)
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
@@ -233,7 +238,7 @@ class HomeViewModelTest {
         every { nearbyRepo.scanStrategy }                       returns strategyFlow
         every { pendingMessageRepo.getPendingCountFlow() }      returns flowOf(0)
 
-        val viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        val viewModel = createViewModel()
         
         viewModel.networkState.test {
             // First item should be CONNECTED since we start with CONNECTED and PAUSED
@@ -248,7 +253,7 @@ class HomeViewModelTest {
     }
     
     @Test
-    fun `networkState reflects highest priority connection state`() = runTest {
+    fun `networkState reflects highest priority connection state`() = testScope.runTest {
         val testCases = listOf(
             Triple(mapOf("ep-1" to ConnectionState.AUTHENTICATED, "ep-2" to ConnectionState.CONNECTED), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.SECURE_ACTIVE),
             Triple(mapOf("ep-1" to ConnectionState.CONNECTED, "ep-2" to ConnectionState.CONNECTING), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.CONNECTED),
@@ -272,7 +277,7 @@ class HomeViewModelTest {
             every { nearbyRepo.connectionStates } returns statesFlow
             every { nearbyRepo.scanStrategy } returns strategyFlow
 
-            val tempViewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+            val tempViewModel = createViewModel()
             
             tempViewModel.networkState.test {
                 val state = awaitItem()
@@ -283,7 +288,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `networkState reacts dynamically to flow emissions`() = runTest(kotlinx.coroutines.test.UnconfinedTestDispatcher()) {
+    fun `networkState reacts dynamically to flow emissions`() = testScope.runTest {
         val statesFlow = MutableStateFlow<Map<String, ConnectionState>>(emptyMap())
         val strategyFlow = MutableStateFlow(com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS)
         
@@ -292,7 +297,7 @@ class HomeViewModelTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
         every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         // Keep the StateFlow active so combine block is executed
         val collectJob = backgroundScope.launch {
@@ -357,7 +362,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `conversations format non-SOS JSON payloads and malformed JSON without leaking raw braces`() = runTest {
+    fun `conversations format non-SOS JSON payloads and malformed JSON without leaking raw braces`() = testScope.runTest {
         val now = System.currentTimeMillis()
         val statusMsg = Message(
             id = "m-status",
@@ -380,7 +385,7 @@ class HomeViewModelTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(statusMsg, brokenMsg))
         every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
-        viewModel = HomeViewModel(messageRepo, deviceRepo, nearbyRepo, pendingMessageRepo, localDeviceId)
+        viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty())

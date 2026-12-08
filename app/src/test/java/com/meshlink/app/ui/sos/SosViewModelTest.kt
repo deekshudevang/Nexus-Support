@@ -7,6 +7,7 @@ import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.location.LocationTracker
+import com.meshlink.app.testing.MainDispatcherRule
 import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosNonceGenerator
@@ -15,28 +16,27 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SosViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
-    private val testScope = TestScope(testDispatcher)
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
 
     private val context: Context = mockk(relaxed = true)
     private val locationTracker: LocationTracker = mockk(relaxed = true)
@@ -53,7 +53,6 @@ class SosViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         every { nearbyRepository.incomingPackets } returns incomingPacketsFlow
         coEvery { locationTracker.getCurrentLocation(any()) } returns null
         coEvery { sosRepository.getActiveLocalSos() } returns null
@@ -66,22 +65,24 @@ class SosViewModelTest {
     }
 
     private fun createViewModel(): SosViewModel {
-        return SosViewModel(
-            context = context,
-            myDeviceId = "test-device-id",
-            locationTracker = locationTracker,
-            meshRouter = meshRouter,
-            nearbyRepository = nearbyRepository,
-            sosRepository = sosRepository,
-            sosBeaconAdvertiser = sosBeaconAdvertiser,
-            sosNonceGenerator = sosNonceGenerator,
-            aiCoordinator = aiCoordinator
-        )
+        return mainDispatcherRule.track {
+            SosViewModel(
+                context = context,
+                myDeviceId = "test-device-id",
+                locationTracker = locationTracker,
+                meshRouter = meshRouter,
+                nearbyRepository = nearbyRepository,
+                sosRepository = sosRepository,
+                sosBeaconAdvertiser = sosBeaconAdvertiser,
+                sosNonceGenerator = sosNonceGenerator,
+                aiCoordinator = aiCoordinator
+            )
+        }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     // --- Acceptance Criteria 1: Success ---

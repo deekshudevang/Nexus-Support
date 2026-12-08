@@ -4,20 +4,24 @@ import android.content.Context
 import app.cash.turbine.test
 import com.meshlink.app.domain.model.AssignmentData
 import com.meshlink.app.domain.repository.AssignmentRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AssignmentsViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testScope get() = mainDispatcherRule.testScope
     private val context: Context = mockk(relaxed = true)
     private val repository: AssignmentRepository = mockk(relaxed = true)
 
@@ -42,18 +46,17 @@ class AssignmentsViewModelTest {
 
     @Before
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
         every { repository.getAllAssignments() } returns flowOf(sampleAssignments)
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
-    fun `assignments flow emits repository data`() = runTest {
-        val viewModel = AssignmentsViewModel(context, repository)
+    fun `assignments flow emits repository data`() = testScope.runTest {
+        val viewModel = mainDispatcherRule.track { AssignmentsViewModel(context, repository) }
         viewModel.assignments.test {
             assertEquals(emptyList<AssignmentData>(), awaitItem())
             assertEquals(sampleAssignments, awaitItem())
@@ -62,10 +65,10 @@ class AssignmentsViewModelTest {
     }
 
     @Test
-    fun `acceptAssignment delegates to repository`() = runTest {
+    fun `acceptAssignment delegates to repository`() = testScope.runTest {
         coEvery { repository.acceptAssignment("asgn-001") } just Runs
 
-        val viewModel = AssignmentsViewModel(context, repository)
+        val viewModel = mainDispatcherRule.track { AssignmentsViewModel(context, repository) }
         viewModel.acceptAssignment("asgn-001")
         testScheduler.advanceUntilIdle()
 
@@ -73,10 +76,10 @@ class AssignmentsViewModelTest {
     }
 
     @Test
-    fun `updateStatus delegates to repository with newStatus`() = runTest {
+    fun `updateStatus delegates to repository with newStatus`() = testScope.runTest {
         coEvery { repository.updateAssignmentStatus("asgn-001", "ON_SCENE") } just Runs
 
-        val viewModel = AssignmentsViewModel(context, repository)
+        val viewModel = mainDispatcherRule.track { AssignmentsViewModel(context, repository) }
         viewModel.updateStatus("asgn-001", "ON_SCENE")
         testScheduler.advanceUntilIdle()
 

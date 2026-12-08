@@ -11,31 +11,32 @@ import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
 import com.meshlink.app.mesh.battery.AdaptiveScanController
 import com.meshlink.app.mesh.battery.BatteryMonitor
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelAiTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
 
     private val mockNearbyRepository: NearbyRepository = mockk(relaxed = true)
     private val mockLocationTracker: LocationTracker = mockk(relaxed = true)
@@ -50,7 +51,6 @@ class SettingsViewModelAiTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         every { mockCoordinator.state } returns coordinatorState
         every { mockCoordinator.isAiEnabled } returns isAiEnabled
         coEvery { mockCoordinator.initialize() } returns AiCapabilityState.READY
@@ -64,22 +64,24 @@ class SettingsViewModelAiTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     private fun createViewModel(): SettingsViewModel {
-        return SettingsViewModel(
-            nearbyRepository = mockNearbyRepository,
-            locationTracker = mockLocationTracker,
-            aiCoordinator = mockCoordinator,
-            modelAssetManager = mockAssetManager,
-            settingsRepository = mockSettingsRepository,
-            adaptiveScanController = mockAdaptiveScanController,
-            batteryMonitor = mockBatteryMonitor,
-            backendService = mockk(relaxed = true),
-            sosPacketDao = mockk(relaxed = true),
-            context = mockk(relaxed = true)
-        )
+        return mainDispatcherRule.track {
+            SettingsViewModel(
+                nearbyRepository = mockNearbyRepository,
+                locationTracker = mockLocationTracker,
+                aiCoordinator = mockCoordinator,
+                modelAssetManager = mockAssetManager,
+                settingsRepository = mockSettingsRepository,
+                adaptiveScanController = mockAdaptiveScanController,
+                batteryMonitor = mockBatteryMonitor,
+                backendService = mockk(relaxed = true),
+                sosPacketDao = mockk(relaxed = true),
+                context = mockk(relaxed = true)
+            )
+        }
     }
 
     @Test

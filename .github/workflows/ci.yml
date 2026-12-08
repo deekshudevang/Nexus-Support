@@ -46,8 +46,11 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
-      - name: Run JVM Unit & Room Migration Tests
-        run: ./gradlew testDebugUnitTest :core:domain:test --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+      - name: Run JVM Unit & Room Migration Tests (Debug & Staging)
+        run: ./gradlew testDebugUnitTest testStagingUnitTest :core:domain:test --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+
+      - name: Run Release Variant JVM Unit Tests
+        run: ./gradlew testReleaseUnitTest -PallowUnsignedRelease --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Upload Test Reports
         if: always()

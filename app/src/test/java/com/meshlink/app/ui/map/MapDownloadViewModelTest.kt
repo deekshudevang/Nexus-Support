@@ -11,21 +11,19 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
+import com.meshlink.app.testing.MainDispatcherRule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,7 +35,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class MapDownloadViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testScope get() = mainDispatcherRule.testScope
     private lateinit var context: Context
     private val mapDataManager: MapDataManager = mockk(relaxed = true)
     private val settingsRepository: SettingsRepository = mockk(relaxed = true)
@@ -49,7 +50,6 @@ class MapDownloadViewModelTest {
 
     @Before
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
         context = RuntimeEnvironment.getApplication()
         every { mapDataManager.regionsFlow } returns flowOf(emptyList())
         every { mapDataManager.downloadStates } returns MutableStateFlow(emptyMap())
@@ -62,12 +62,12 @@ class MapDownloadViewModelTest {
 
     @After
     fun teardown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
-    fun `setRadiusKm clamps out of bounds inputs to 5_30 range`() = runTest {
-        val vm = MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context)
+    fun `setRadiusKm clamps out of bounds inputs to 5_30 range`() = testScope.runTest {
+        val vm = mainDispatcherRule.track { MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context) }
         vm.setRadiusKm(99)
         advanceUntilIdle()
         coVerify { settingsRepository.setOfflineMapRadiusKm(MapGridSnapper.MAX_RADIUS_KM) }
@@ -78,9 +78,9 @@ class MapDownloadViewModelTest {
     }
 
     @Test
-    fun `downloadMyArea without GPS sets helpful error message instead of crashing`() = runTest {
+    fun `downloadMyArea without GPS sets helpful error message instead of crashing`() = testScope.runTest {
         coEvery { locationTracker.getCurrentLocation(any()) } returns null
-        val vm = MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context)
+        val vm = mainDispatcherRule.track { MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context) }
 
         vm.downloadMyArea()
         advanceUntilIdle()
@@ -89,13 +89,13 @@ class MapDownloadViewModelTest {
     }
 
     @Test
-    fun `downloadMyArea on metered network sets confirmation prompt before downloading`() = runTest {
+    fun `downloadMyArea on metered network sets confirmation prompt before downloading`() = testScope.runTest {
         val loc = mockk<Location> {
             every { latitude } returns 12.9716
             every { longitude } returns 77.5946
         }
         coEvery { locationTracker.getCurrentLocation(any()) } returns loc
-        val vm = spyk(MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context))
+        val vm = mainDispatcherRule.track(MapDownloadViewModel::class.java) { spyk(MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context)) }
         every { vm.isMeteredConnection(any()) } returns true
 
         vm.downloadMyArea(overrideMetered = false)
@@ -111,8 +111,8 @@ class MapDownloadViewModelTest {
     }
 
     @Test
-    fun `deleteRegion delegates cleanup to MapDataManager`() = runTest {
-        val vm = MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context)
+    fun `deleteRegion delegates cleanup to MapDataManager`() = testScope.runTest {
+        val vm = mainDispatcherRule.track { MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context) }
         vm.deleteRegion("cell_162_969_r20")
         advanceUntilIdle()
         coVerify(exactly = 1) { mapDataManager.deleteRegion("cell_162_969_r20") }

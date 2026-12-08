@@ -15,33 +15,34 @@ import com.meshlink.app.ai.rag.RagConstants
 import com.meshlink.app.ai.security.AiSafetyGuard
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.repository.MessageRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AiAssistantViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
 
     private val mockCoordinator: OfflineAiCoordinator = mockk(relaxed = true)
     private val mockRagService: EmergencyRagService = mockk(relaxed = true)
@@ -60,7 +61,6 @@ class AiAssistantViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         every { mockCoordinator.state } returns coordinatorState
         every { mockCoordinator.isAiEnabled } returns isAiEnabled
         every { mockSpeechManager.spokenText } returns spokenTextFlow
@@ -78,21 +78,23 @@ class AiAssistantViewModelTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     private fun createViewModel(): AiAssistantViewModel {
-        return AiAssistantViewModel(
-            coordinator = mockCoordinator,
-            ragService = mockRagService,
-            summaryService = mockSummaryService,
-            modelAssetManager = mockAssetManager,
-            messageRepository = mockMessageRepository,
-            speechManager = mockSpeechManager,
-            visionManager = mockVisionManager,
-            localAiEngine = mockLocalAiEngine,
-            routingPolicy = routingPolicy
-        )
+        return mainDispatcherRule.track {
+            AiAssistantViewModel(
+                coordinator = mockCoordinator,
+                ragService = mockRagService,
+                summaryService = mockSummaryService,
+                modelAssetManager = mockAssetManager,
+                messageRepository = mockMessageRepository,
+                speechManager = mockSpeechManager,
+                visionManager = mockVisionManager,
+                localAiEngine = mockLocalAiEngine,
+                routingPolicy = routingPolicy
+            )
+        }
     }
 
     // ---------------------------------------------------------

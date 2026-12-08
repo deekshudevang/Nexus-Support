@@ -2,40 +2,41 @@ package com.meshlink.app.ui.broadcast
 
 import app.cash.turbine.test
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BroadcastViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
     private lateinit var nearbyRepo: NearbyRepository
     private lateinit var viewModel: BroadcastViewModel
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         nearbyRepo = mockk(relaxed = true)
-        viewModel = BroadcastViewModel(nearbyRepo)
+        viewModel = mainDispatcherRule.track { BroadcastViewModel(nearbyRepo) }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
@@ -69,7 +70,7 @@ class BroadcastViewModelTest {
     }
 
     @Test
-    fun `sendBroadcast succeeds when peers are connected`() = runTest {
+    fun `sendBroadcast succeeds when peers are connected`() = testScope.runTest {
         every { nearbyRepo.getConnectedPeers() } returns mapOf("ep-1" to "Peer 1")
 
         viewModel.state.test {

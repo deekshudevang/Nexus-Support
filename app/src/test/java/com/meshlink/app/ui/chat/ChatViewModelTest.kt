@@ -10,28 +10,30 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.mesh.battery.BatteryMonitor
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
 
     private lateinit var messageRepo: MessageRepository
     private lateinit var nearbyRepo: NearbyRepository
@@ -49,7 +51,6 @@ class ChatViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         messageRepo = mockk(relaxed = true)
         nearbyRepo = mockk(relaxed = true)
         deviceRepo = mockk(relaxed = true)
@@ -67,20 +68,22 @@ class ChatViewModelTest {
             mapOf("deviceId" to peerEndpoint, "deviceName" to peerName)
         )
 
-        viewModel = ChatViewModel(
-            savedStateHandle = savedStateHandle,
-            messageRepository = messageRepo,
-            nearbyRepository = nearbyRepo,
-            deviceRepository = deviceRepo,
-            handshakeManager = handshakeManager,
-            batteryMonitor = batteryMonitor,
-            localDeviceId = localDeviceId
-        )
+        viewModel = mainDispatcherRule.track {
+            ChatViewModel(
+                savedStateHandle = savedStateHandle,
+                messageRepository = messageRepo,
+                nearbyRepository = nearbyRepo,
+                deviceRepository = deviceRepo,
+                handshakeManager = handshakeManager,
+                batteryMonitor = batteryMonitor,
+                localDeviceId = localDeviceId
+            )
+        }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
@@ -98,7 +101,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `onSendClick clears input and routes packet`() = runTest {
+    fun `onSendClick clears input and routes packet`() = testScope.runTest {
         viewModel.onInputChanged("Bridge is impassable")
         viewModel.onSendClick()
 
@@ -118,7 +121,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `onSendSafeSignal routes predefined safe message`() = runTest {
+    fun `onSendSafeSignal routes predefined safe message`() = testScope.runTest {
         viewModel.onSendSafeSignal()
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -141,7 +144,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `onVerifyContactConfirmed marks device verified in repository`() = runTest {
+    fun `onVerifyContactConfirmed marks device verified in repository`() = testScope.runTest {
         viewModel.onVerifyContactConfirmed()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -149,7 +152,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `messages flow collects from messageRepository for peer conversation`() = runTest {
+    fun `messages flow collects from messageRepository for peer conversation`() = testScope.runTest {
         val testMessage = Message(
             id = "msg-99",
             senderId = peerDeviceId,
@@ -175,7 +178,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `timelineItems parses raw SOS JSON into typed Sos item and sorts deterministically`() = runTest {
+    fun `timelineItems parses raw SOS JSON into typed Sos item and sorts deterministically`() = testScope.runTest {
         val rawSosJson = """{"type":"SOS","uuid":"s-1","senderId":"$peerDeviceId","emergencyType":"MEDICAL","severity":5,"message":"Need trauma kit","latitude":28.6,"longitude":77.2}"""
         val msg2 = Message(
             id = "m-2",

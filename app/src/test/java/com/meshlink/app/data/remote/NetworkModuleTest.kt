@@ -137,4 +137,79 @@ class NetworkModuleTest {
             enforcePinning = true
         )
     }
+
+    @Test
+    fun `provideOkHttpClient fails closed on non-debug builds with placeholder SPKI pins`() {
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        val keyProvider = mockk<KeyProvider>(relaxed = true)
+        if (com.meshlink.app.data.BuildConfig.ENABLE_TLS_PINNING) {
+            val singleErr = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                NetworkModule.provideOkHttpClient(settingsRepository)
+            }
+            assertTrue(singleErr.message?.contains("placeholder", ignoreCase = true) == true)
+
+            val diErr = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                NetworkModule.provideOkHttpClient(settingsRepository, keyProvider)
+            }
+            assertTrue(diErr.message?.contains("placeholder", ignoreCase = true) == true)
+        } else {
+            assertTrue(com.meshlink.app.data.BuildConfig.DEBUG)
+            assertNotNull(NetworkModule.provideOkHttpClient(settingsRepository, keyProvider))
+        }
+    }
+
+    @Test
+    fun `createOkHttpClient is restricted to tests and unreachable from production code`() {
+        // Verify @Provides is only on provideOkHttpClient, never on test helper createOkHttpClient
+        val createMethods = NetworkModule::class.java.declaredMethods.filter { it.name == "createOkHttpClient" }
+        assertTrue("Expected createOkHttpClient method to exist", createMethods.isNotEmpty())
+        assertTrue(
+            "createOkHttpClient must never be a Dagger @Provides binding",
+            createMethods.none { it.isAnnotationPresent(dagger.Provides::class.java) }
+        )
+        val provideMethods = NetworkModule::class.java.declaredMethods.filter {
+            it.name == "provideOkHttpClient" && it.isAnnotationPresent(dagger.Provides::class.java)
+        }
+        assertEquals(1, provideMethods.size)
+
+        // Locate repository root regardless of whether test runner CWD is root or :app
+        var dir = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (!java.io.File(dir, "settings.gradle.kts").exists()) {
+            dir = dir.parentFile ?: break
+        }
+        assertTrue("Repo root must contain settings.gradle.kts", java.io.File(dir, "settings.gradle.kts").exists())
+
+        val prodMainDirs = listOf("app", "core/domain", "core/crypto", "core/data", "core/mesh")
+            .map { java.io.File(dir, "$it/src/main") }
+            .filter { it.exists() }
+        assertTrue(prodMainDirs.isNotEmpty())
+
+        val networkModuleFile = java.io.File(
+            dir,
+            "core/data/src/main/java/com/meshlink/app/data/remote/NetworkModule.kt"
+        )
+        assertTrue(networkModuleFile.exists())
+        val networkModuleSrc = networkModuleFile.readText()
+        assertTrue(
+            "createOkHttpClient must carry @VisibleForTesting(otherwise = NONE)",
+            networkModuleSrc.contains("@androidx.annotation.VisibleForTesting(otherwise = androidx.annotation.VisibleForTesting.NONE)")
+        )
+
+        val callersInProduction = prodMainDirs
+            .flatMap { root -> root.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.toList() }
+            .filter { file ->
+                val text = file.readText()
+                if (file.canonicalPath == networkModuleFile.canonicalPath) {
+                    // Only the single declaration itself may mention createOkHttpClient in NetworkModule.kt
+                    Regex("""\bcreateOkHttpClient\b""").findAll(text).count() > 1
+                } else {
+                    Regex("""\bcreateOkHttpClient\b""").containsMatchIn(text)
+                }
+            }
+        assertEquals(
+            "Production sources must never call createOkHttpClient: $callersInProduction",
+            emptyList<java.io.File>(),
+            callersInProduction
+        )
+    }
 }

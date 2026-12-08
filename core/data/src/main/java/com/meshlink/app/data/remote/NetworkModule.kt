@@ -62,20 +62,38 @@ object NetworkModule {
         )
 
     fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient =
-        createOkHttpClient(settingsRepository, keyProvider = null)
+        buildOkHttpClient(
+            settingsRepository = settingsRepository,
+            keyProvider = null,
+            certificatePinner = defaultCertificatePinner()
+        )
 
     @Provides
     @Singleton
     fun provideOkHttpClient(
         settingsRepository: SettingsRepository,
         keyProvider: KeyProvider
-    ): OkHttpClient = createOkHttpClient(settingsRepository, keyProvider = keyProvider)
+    ): OkHttpClient = buildOkHttpClient(
+        settingsRepository = settingsRepository,
+        keyProvider = keyProvider,
+        certificatePinner = defaultCertificatePinner()
+    )
 
-    @androidx.annotation.VisibleForTesting
+    @androidx.annotation.VisibleForTesting(otherwise = androidx.annotation.VisibleForTesting.NONE)
     fun createOkHttpClient(
         settingsRepository: SettingsRepository,
         keyProvider: KeyProvider? = null,
         certificatePinner: CertificatePinner? = defaultCertificatePinner()
+    ): OkHttpClient = buildOkHttpClient(
+        settingsRepository = settingsRepository,
+        keyProvider = keyProvider,
+        certificatePinner = certificatePinner
+    )
+
+    private fun buildOkHttpClient(
+        settingsRepository: SettingsRepository,
+        keyProvider: KeyProvider?,
+        certificatePinner: CertificatePinner?
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

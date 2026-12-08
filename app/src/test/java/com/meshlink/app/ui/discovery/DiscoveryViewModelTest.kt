@@ -4,26 +4,28 @@ import app.cash.turbine.test
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscoveryViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
+    private val testScope get() = mainDispatcherRule.testScope
     private lateinit var nearbyRepo: NearbyRepository
     private lateinit var viewModel: DiscoveryViewModel
 
@@ -32,22 +34,21 @@ class DiscoveryViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         nearbyRepo = mockk(relaxed = true)
 
         every { nearbyRepo.discoveredDevices } returns devicesFlow
         every { nearbyRepo.connectionStates } returns connectionStatesFlow
 
-        viewModel = DiscoveryViewModel(nearbyRepo)
+        viewModel = mainDispatcherRule.track { DiscoveryViewModel(nearbyRepo) }
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        mainDispatcherRule.clearViewModels()
     }
 
     @Test
-    fun `devices reflects discoveredDevices flow`() = runTest {
+    fun `devices reflects discoveredDevices flow`() = testScope.runTest {
         val device = DiscoveredDevice("endpoint-1", "Alpha Node")
         viewModel.devices.test {
             assertEquals(emptyList<DiscoveredDevice>(), awaitItem())
@@ -59,7 +60,7 @@ class DiscoveryViewModelTest {
     }
 
     @Test
-    fun `connectionStates reflects repository connection states`() = runTest {
+    fun `connectionStates reflects repository connection states`() = testScope.runTest {
         viewModel.connectionStates.test {
             assertEquals(emptyMap<String, ConnectionState>(), awaitItem())
 
@@ -70,7 +71,7 @@ class DiscoveryViewModelTest {
     }
 
     @Test
-    fun `onDeviceClick navigates immediately if already CONNECTED`() = runTest {
+    fun `onDeviceClick navigates immediately if already CONNECTED`() = testScope.runTest {
         val device = DiscoveredDevice("ep-1", "Rescue-Unit")
         connectionStatesFlow.value = mapOf("ep-1" to ConnectionState.CONNECTED)
 
@@ -86,7 +87,7 @@ class DiscoveryViewModelTest {
     }
 
     @Test
-    fun `onDeviceClick requests connection and navigates upon reaching CONNECTED`() = runTest {
+    fun `onDeviceClick requests connection and navigates upon reaching CONNECTED`() = testScope.runTest {
         val device = DiscoveredDevice("ep-2", "Medical-Tent")
         connectionStatesFlow.value = mapOf("ep-2" to ConnectionState.DISCONNECTED)
 
@@ -108,7 +109,7 @@ class DiscoveryViewModelTest {
     }
 
     @Test
-    fun `onDeviceClick does nothing if already CONNECTING`() = runTest {
+    fun `onDeviceClick does nothing if already CONNECTING`() = testScope.runTest {
         val device = DiscoveredDevice("ep-3", "Rover-1")
         connectionStatesFlow.value = mapOf("ep-3" to ConnectionState.CONNECTING)
 
@@ -123,13 +124,13 @@ class DiscoveryViewModelTest {
     }
 
     @Test
-    fun `onDisconnectClick delegates to repository`() = runTest {
+    fun `onDisconnectClick delegates to repository`() = testScope.runTest {
         viewModel.onDisconnectClick("ep-4")
         verify(exactly = 1) { nearbyRepo.disconnect("ep-4") }
     }
 
     @Test
-    fun `onDeviceClick does not leak coroutine collector after reaching CONNECTED`() = runTest {
+    fun `onDeviceClick does not leak coroutine collector after reaching CONNECTED`() = testScope.runTest {
         val device = DiscoveredDevice("ep-5", "Relay-Node")
         connectionStatesFlow.value = mapOf("ep-5" to ConnectionState.DISCONNECTED)
 
