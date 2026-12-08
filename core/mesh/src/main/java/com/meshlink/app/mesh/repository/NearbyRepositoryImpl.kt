@@ -294,6 +294,7 @@ class NearbyRepositoryImpl @Inject constructor(
                 _pendingConnections.update { list -> list.filterNot { it.endpointId == endpointId } }
                 nearbyClient.disconnectFromEndpoint(endpointId)
                 handshakeManager.clearSession(endpointId)
+                clearEndpointHandshakeState(endpointId)
                 disconnectedTimestamps[endpointId] = System.currentTimeMillis()
                 _connectionStates.update { it + (endpointId to ConnectionState.DISCONNECTED) }
                 refreshDiagnostics()
@@ -451,6 +452,7 @@ class NearbyRepositoryImpl @Inject constructor(
             _sasTokens.update { it - endpointId }
             meshLogger.logEvent("DISCONNECTED", "ep=$endpointId")
             handshakeManager.clearSession(endpointId)
+            clearEndpointHandshakeState(endpointId)
             val deviceId = endpointIdToDeviceId.remove(endpointId)
             if (deviceId != null) {
                 routingTable.removeRoutesFor(deviceId)
@@ -510,65 +512,41 @@ class NearbyRepositoryImpl @Inject constructor(
                 return
             }
 
-            // Zero-trust gate: reject all non-HANDSHAKE traffic unless ECDH session is active
-            val connState = _connectionStates.value[endpointId]
-            val sessionKey = sessionKeyStore.getSessionKey(endpointId)
-            if ((connState != ConnectionState.CONNECTED && connState != ConnectionState.AUTHENTICATED) || sessionKey == null) {
-                recordError(
-                    MeshErrorCode.UNAUTHENTICATED_PEER,
-                    "Rejected packet from unauthenticated node.",
-                    endpointId,
-                    "type=${packet.type}"
-                )
-                return
-            }
-
-            // Link-layer AES-256-GCM decryption for SOS, ACK, and encrypted beacon-key exchange packets
-            if (packet.type == MeshPacket.PacketType.STATUS_UPDATE && packet.content.startsWith("ENC1:")) {
-                val decryptedJson = packetDispatcher.decryptLinkPayload(endpointId, packet.content.removePrefix("ENC1:"), sessionKey) ?: return
-                try {
-                    val obj = org.json.JSONObject(decryptedJson)
-                    val secretB64 = obj.optString("beaconAuthSecret", "")
-                    if (secretB64.isNotBlank()) {
-                        val peerId = endpointIdToDeviceId[endpointId] ?: packet.senderId
-                        val peerName = obj.optString("displayName", "").ifBlank { peerId }
-                        val secretBytes = Base64.decode(secretB64, Base64.NO_WRAP)
-                        sosBeaconKeyStore.registerPeerBeaconSecret(peerId, peerName, secretBytes)
-                        Timber.i("Registered authenticated BLE beacon secret for peer=$peerId")
-                    }
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to parse encrypted beacon key exchange from $endpointId")
-                }
-                return
-            }
-
-            val effectivePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
-                val decryptedStr = packetDispatcher.decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
-                meshLogger.logEvent("DECRYPT_OK", "ep=$endpointId type=${packet.type} msgId=${packet.messageId}")
-                packet.copy(content = decryptedStr)
-            } else {
-                packet
-            }
-
-            when (effectivePacket.type) {
-                MeshPacket.PacketType.CHAT,
-                MeshPacket.PacketType.ROUTED_CHAT,
-                MeshPacket.PacketType.ACK,
-                MeshPacket.PacketType.BROADCAST,
-                MeshPacket.PacketType.SOS,
-                MeshPacket.PacketType.STATUS_UPDATE,
-                MeshPacket.PacketType.HEARTBEAT -> handleRoutedPacket(endpointId, effectivePacket)
-                MeshPacket.PacketType.LOCATION_SYNC -> {
-                    handleRoutedPacket(endpointId, effectivePacket)
-                    scope.launch {
-                        locationSyncManager.processIncomingSync(
-                            effectivePacket.content,
-                            endpointIdToDeviceId[endpointId]
+            // Zero-trust gate: reject all non-HANDSHAKE traffic unless ECDH session is active,
+            // EXCEPT while an endpoint is actively in HANDSHAKING where an asymmetric 1ms race
+            // can deliver the peer's ENC1 key exchange or immediate payload before our local
+            // HANDSHAKE coroutine finishes deriving the session key.
+            val activeSessionKey: javax.crypto.SecretKey = synchronized(preSessionLock) {
+                val connState = _connectionStates.value[endpointId]
+                val sessionKey = sessionKeyStore.getSessionKey(endpointId)
+                if ((connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) && sessionKey != null) {
+                    sessionKey
+                } else if (connState == ConnectionState.HANDSHAKING) {
+                    val queue = preSessionBuffers.getOrPut(endpointId) { ArrayDeque() }
+                    if (queue.size < maxPreSessionBufferSize) {
+                        queue.addLast(packet)
+                        meshLogger.logEvent("HANDSHAKE_BUFFER", "ep=$endpointId type=${packet.type} queued=${queue.size}")
+                    } else {
+                        recordError(
+                            MeshErrorCode.UNAUTHENTICATED_PEER,
+                            "Pre-session packet buffer full for handshaking peer.",
+                            endpointId,
+                            "type=${packet.type}"
                         )
                     }
+                    return
+                } else {
+                    recordError(
+                        MeshErrorCode.UNAUTHENTICATED_PEER,
+                        "Rejected packet from unauthenticated node.",
+                        endpointId,
+                        "type=${packet.type}"
+                    )
+                    return
                 }
-                MeshPacket.PacketType.HANDSHAKE -> Unit
             }
+
+            processAuthenticatedPacket(endpointId, packet, activeSessionKey)
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
@@ -578,6 +556,71 @@ class NearbyRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    private fun processAuthenticatedPacket(
+        endpointId: String,
+        packet: MeshPacket,
+        sessionKey: javax.crypto.SecretKey
+    ) {
+        // Link-layer AES-256-GCM decryption for SOS, ACK, and encrypted beacon-key exchange packets
+        if (packet.type == MeshPacket.PacketType.STATUS_UPDATE && packet.content.startsWith("ENC1:")) {
+            val decryptedJson = packetDispatcher.decryptLinkPayload(endpointId, packet.content.removePrefix("ENC1:"), sessionKey) ?: return
+            try {
+                val obj = org.json.JSONObject(decryptedJson)
+                val secretB64 = obj.optString("beaconAuthSecret", "")
+                if (secretB64.isNotBlank()) {
+                    val peerId = endpointIdToDeviceId[endpointId] ?: packet.senderId
+                    val peerName = obj.optString("displayName", "").ifBlank { peerId }
+                    val secretBytes = Base64.decode(secretB64, Base64.NO_WRAP)
+                    sosBeaconKeyStore.registerPeerBeaconSecret(peerId, peerName, secretBytes)
+                    Timber.i("Registered authenticated BLE beacon secret for peer=$peerId")
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to parse encrypted beacon key exchange from $endpointId")
+            }
+            handshakeCoordinator.onPeerSessionConfirmed(endpointId)
+            return
+        }
+
+        val effectivePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
+            val decryptedStr = packetDispatcher.decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
+            meshLogger.logEvent("DECRYPT_OK", "ep=$endpointId type=${packet.type} msgId=${packet.messageId}")
+            packet.copy(content = decryptedStr)
+        } else {
+            packet
+        }
+
+        when (effectivePacket.type) {
+            MeshPacket.PacketType.CHAT,
+            MeshPacket.PacketType.ROUTED_CHAT,
+            MeshPacket.PacketType.ACK,
+            MeshPacket.PacketType.BROADCAST,
+            MeshPacket.PacketType.SOS,
+            MeshPacket.PacketType.STATUS_UPDATE,
+            MeshPacket.PacketType.HEARTBEAT -> handleRoutedPacket(endpointId, effectivePacket)
+            MeshPacket.PacketType.LOCATION_SYNC -> {
+                handleRoutedPacket(endpointId, effectivePacket)
+                scope.launch {
+                    locationSyncManager.processIncomingSync(
+                        effectivePacket.content,
+                        endpointIdToDeviceId[endpointId]
+                    )
+                }
+            }
+            MeshPacket.PacketType.HANDSHAKE -> Unit
+        }
+    }
+
+    private fun clearEndpointHandshakeState(endpointId: String) {
+        synchronized(preSessionLock) {
+            preSessionBuffers.remove(endpointId)
+        }
+        handshakeCoordinator.clearPeerConfirmation(endpointId)
+    }
+
+    private val preSessionLock = Any()
+    private val preSessionBuffers = HashMap<String, ArrayDeque<MeshPacket>>()
+    private val maxPreSessionBufferSize = 32
 
     private val packetDispatcher = NearbyPacketDispatcher(
         nearbyClient = nearbyClient,
@@ -615,10 +658,21 @@ class NearbyRepositoryImpl @Inject constructor(
         scope = scope,
         cancelTimeout = { cancelTimeout(it) },
         markEndpointAuthenticated = { endpointId, peerId, sas ->
-            lastSeenTimestamps[endpointId] = System.currentTimeMillis()
-            endpointIdToDeviceId[endpointId] = peerId
-            _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
-            _sasTokens.update { it + (endpointId to sas) }
+            val buffered: List<MeshPacket>
+            val sessionKey = sessionKeyStore.getSessionKey(endpointId)
+            synchronized(preSessionLock) {
+                lastSeenTimestamps[endpointId] = System.currentTimeMillis()
+                endpointIdToDeviceId[endpointId] = peerId
+                _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
+                _sasTokens.update { it + (endpointId to sas) }
+                buffered = preSessionBuffers.remove(endpointId)?.toList().orEmpty()
+            }
+            if (sessionKey != null && buffered.isNotEmpty()) {
+                meshLogger.logEvent("HANDSHAKE_REPLAY", "ep=$endpointId count=${buffered.size}")
+                buffered.forEach { queuedPacket ->
+                    processAuthenticatedPacket(endpointId, queuedPacket, sessionKey)
+                }
+            }
         },
         displayNameForEndpoint = { endpointId ->
             nameToEndpointId.entries.firstOrNull { it.value == endpointId }?.key
@@ -1075,6 +1129,7 @@ class NearbyRepositoryImpl @Inject constructor(
         _sasTokens.update { it - endpointId }
         nearbyClient.disconnectFromEndpoint(endpointId)
         handshakeManager.clearSession(endpointId)
+        clearEndpointHandshakeState(endpointId)
         val deviceId = endpointIdToDeviceId.remove(endpointId)
         if (deviceId != null) {
             routingTable.removeRoutesFor(deviceId)
@@ -1256,6 +1311,10 @@ class NearbyRepositoryImpl @Inject constructor(
 
     override fun cleanup() {
         disconnectAll()
+        synchronized(preSessionLock) {
+            preSessionBuffers.clear()
+        }
+        handshakeCoordinator.clearAllConfirmations()
         scope.cancel()
     }
 }

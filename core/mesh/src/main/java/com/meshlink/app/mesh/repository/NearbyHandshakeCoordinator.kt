@@ -67,6 +67,28 @@ internal class NearbyHandshakeCoordinator(
         )
     }
 
+    private val confirmedEndpoints = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun clearPeerConfirmation(endpointId: String) {
+        confirmedEndpoints.remove(endpointId)
+    }
+
+    fun clearAllConfirmations() {
+        confirmedEndpoints.clear()
+    }
+
+    fun onPeerSessionConfirmed(endpointId: String) {
+        confirmedEndpoints.add(endpointId)
+        scope.launch(Dispatchers.IO) {
+            val confirmedPeers = getConnectedPeers().filterKeys { confirmedEndpoints.contains(it) }
+            if (confirmedPeers.isEmpty()) return@launch
+            val pending = meshRouter.flushPendingQueue(confirmedPeers)
+            pending.forEach { target -> dispatchToNearby(target) }
+            meshLogger.logEvent("SESSION_CONFIRMED_FLUSH", "ep=$endpointId flushed=${pending.size}")
+            refreshDiagnostics()
+        }
+    }
+
     fun handleHandshake(endpointId: String, packet: MeshPacket) {
         Timber.d("HANDSHAKE received from $endpointId (peerId=${packet.senderId})")
         scope.launch(Dispatchers.IO) {
@@ -93,10 +115,6 @@ internal class NearbyHandshakeCoordinator(
                         isVerified = existingDevice?.isVerified ?: false,
                     )
                 )
-
-                val peers = getConnectedPeers()
-                val pending = meshRouter.flushPendingQueue(peers)
-                pending.forEach { target -> dispatchToNearby(target) }
 
                 locationSyncManager.onPeerConnected(packet.senderId)
                 sessionKeyStore.getSessionKey(endpointId)?.let { sessionKey ->
@@ -125,7 +143,7 @@ internal class NearbyHandshakeCoordinator(
                         Timber.w(e, "Failed encrypting BLE beacon secret for ${packet.senderId}")
                     }
                 }
-                meshLogger.logEvent("HANDSHAKE_OK", "ep=$endpointId peer=${packet.senderId} sas=$sas flushed=${pending.size}")
+                meshLogger.logEvent("HANDSHAKE_OK", "ep=$endpointId peer=${packet.senderId} sas=$sas")
                 refreshDiagnostics()
             } else {
                 meshLogger.logEvent("HANDSHAKE_FAILED", "ep=$endpointId peer=${packet.senderId}")

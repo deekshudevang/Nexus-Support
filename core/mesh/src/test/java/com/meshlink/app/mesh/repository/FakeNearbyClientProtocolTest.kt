@@ -253,7 +253,7 @@ class FakeNearbyBus {
     }
 }
 
-private class TestKeyProvider : KeyProvider {
+internal class TestKeyProvider : KeyProvider {
     override val keyPair: KeyPair = KeyPairGenerator.getInstance("EC").apply {
         initialize(ECGenParameterSpec("secp256r1"))
     }.generateKeyPair()
