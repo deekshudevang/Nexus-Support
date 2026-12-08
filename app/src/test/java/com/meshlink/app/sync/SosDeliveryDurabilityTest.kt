@@ -156,7 +156,12 @@ class SosDeliveryDurabilityTest {
         }
         override suspend fun getTotalCount(): Int = readAll().size
         override suspend fun deleteOldest(count: Int) = synchronized(lock) {
-            val toDrop = readAll().sortedBy { it.timestamp }.take(count).map { it.uuid }.toSet()
+            val toDrop = readAll()
+                .filter { it.cloudSynced && it.status != "PENDING" && it.status != "SENT" }
+                .sortedBy { it.timestamp }
+                .take(count)
+                .map { it.uuid }
+                .toSet()
             writeAll(readAll().filterNot { it.uuid in toDrop })
         }
         override fun getActiveCount(): Flow<Int> =

@@ -371,6 +371,55 @@ class MeshRouterTest {
     }
 
     @Test
+    fun `enqueuePending filled with P10 SOS allows emergency overflow for new SOS and drops non-SOS`() = runTest {
+        val stored = mutableListOf<com.meshlink.app.domain.model.PendingMessage>()
+        for (i in 0 until 100) {
+            stored.add(
+                com.meshlink.app.domain.model.PendingMessage(
+                    id = "sos-existing-$i",
+                    packetJson = """{"messageId":"sos-msg-$i","senderId":"DEVICE_$i","receiverId":"*","content":"sos","timestamp":${1000L + i},"type":"SOS","priority":10}""",
+                    targetDeviceId = "*",
+                    enqueuedAt = 1000L + i,
+                    expiresAt = System.currentTimeMillis() + 60_000L,
+                    priority = 10
+                )
+            )
+        }
+        coEvery { pendingMessageRepository.getAllPending() } answers { stored.toList() }
+        coEvery { pendingMessageRepository.enqueue(any()) } answers {
+            stored.add(firstArg())
+            Unit
+        }
+        coEvery { pendingMessageRepository.remove(any()) } answers {
+            val id = firstArg<String>()
+            stored.removeAll { it.id == id }
+            Unit
+        }
+
+        // Regular low-priority chat must be dropped when queue is full of P10 SOS entries
+        val nonUrgentChat = MeshPacket(
+            senderId = "DEVICE_B",
+            receiverId = "DEST",
+            originId = "DEVICE_B",
+            finalDestId = "DEST",
+            content = "non-urgent chat",
+            timestamp = 2000L,
+            type = MeshPacket.PacketType.CHAT,
+            messageId = "low-chat-drop-1",
+            priority = 0
+        )
+        meshRouter.route("ep_in", nonUrgentChat, emptyMap())
+        assertEquals(100, stored.size)
+        assertTrue(stored.none { it.packetJson.contains("non-urgent chat") })
+
+        // New P10 SOS must overflow rather than evict an existing P10 SOS
+        meshRouter.buildSos("""{"uuid":"SOS-OVERFLOW-101","message":"Urgent overflow SOS"}""", emptyMap())
+        assertEquals(101, stored.size)
+        assertTrue("Oldest existing P10 SOS must remain", stored.any { it.id == "sos-existing-0" })
+        assertTrue("Incoming P10 SOS must also be queued", stored.any { it.packetJson.contains("SOS-OVERFLOW-101") })
+    }
+
+    @Test
     fun `simulated 3-hop chain relays SOS, avoids loops, and drops when maxHops reached`() = runTest {
         // Pure in-memory unit simulation (NOT hardware verified multi-hop)
         val routerB = MeshRouter(

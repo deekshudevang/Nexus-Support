@@ -213,4 +213,68 @@ class SosOutboxDurabilityTest {
             db.close()
         }
     }
+
+    @Test
+    fun `deleteOldest skips cloudSynced=0 and active PENDING or SENT rows`() = runTest {
+        val db = openDb()
+        try {
+            val dao = db.sosPacketDao()
+            val repo = SosRepositoryImpl(dao, localKeyProvider)
+
+            repo.enqueueSos(
+                SosPacketData(
+                    uuid = "sos-unsynced-oldest",
+                    senderId = "remote-peer",
+                    emergencyType = SosPacketData.EmergencyType.TRAPPED,
+                    severity = 5,
+                    timestamp = 100L,
+                    status = SosPacketData.SosStatus.RELAYED
+                )
+            )
+            repo.enqueueSos(
+                SosPacketData(
+                    uuid = "sos-active-pending",
+                    senderId = localKeyProvider.deviceId,
+                    emergencyType = SosPacketData.EmergencyType.MEDICAL,
+                    severity = 5,
+                    timestamp = 200L,
+                    status = SosPacketData.SosStatus.PENDING
+                )
+            )
+            dao.markCloudSynced("sos-active-pending")
+
+            repo.enqueueSos(
+                SosPacketData(
+                    uuid = "sos-active-sent",
+                    senderId = localKeyProvider.deviceId,
+                    emergencyType = SosPacketData.EmergencyType.FIRE,
+                    severity = 5,
+                    timestamp = 300L,
+                    status = SosPacketData.SosStatus.SENT
+                )
+            )
+            dao.markCloudSynced("sos-active-sent")
+
+            repo.enqueueSos(
+                SosPacketData(
+                    uuid = "sos-synced-delivered",
+                    senderId = "remote-peer",
+                    emergencyType = SosPacketData.EmergencyType.OTHER,
+                    severity = 3,
+                    timestamp = 400L,
+                    status = SosPacketData.SosStatus.DELIVERED
+                )
+            )
+            dao.markCloudSynced("sos-synced-delivered")
+
+            dao.deleteOldest(2)
+
+            assertNotNull("Unsynced row must not be deleted", dao.getByUuid("sos-unsynced-oldest"))
+            assertNotNull("Active PENDING row must not be deleted", dao.getByUuid("sos-active-pending"))
+            assertNotNull("Active SENT row must not be deleted", dao.getByUuid("sos-active-sent"))
+            assertEquals("Only synced terminal DELIVERED row should be eligible", null, dao.getByUuid("sos-synced-delivered"))
+        } finally {
+            db.close()
+        }
+    }
 }

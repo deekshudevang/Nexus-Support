@@ -45,8 +45,12 @@ class SosRepositoryImpl @Inject constructor(
         val count = sosPacketDao.getTotalCount()
         if (count >= MAX_SOS_CAPACITY) {
             val overflow = (count - MAX_SOS_CAPACITY) + 1
-            Timber.w("SosRepositoryImpl: queue capacity ($MAX_SOS_CAPACITY) reached; pruning $overflow oldest records")
+            Timber.w("SosRepositoryImpl: queue capacity ($MAX_SOS_CAPACITY) reached; pruning up to $overflow synced terminal records")
             sosPacketDao.deleteOldest(overflow)
+            val remaining = sosPacketDao.getTotalCount()
+            if (remaining >= MAX_SOS_CAPACITY) {
+                Timber.w("SosRepositoryImpl: capacity ($remaining/$MAX_SOS_CAPACITY) exceeded by protected unsynced/active SOS rows; allowing overflow")
+            }
         }
 
         sosPacketDao.insert(sos.toEntity())

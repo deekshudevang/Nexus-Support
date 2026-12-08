@@ -50,7 +50,12 @@ interface SosPacketDao {
     @Query("SELECT COUNT(*) FROM sos_packets")
     suspend fun getTotalCount(): Int
 
-    @Query("DELETE FROM sos_packets WHERE uuid IN (SELECT uuid FROM sos_packets ORDER BY timestamp ASC LIMIT :count)")
+    @Query(
+        "DELETE FROM sos_packets WHERE uuid IN (" +
+            "SELECT uuid FROM sos_packets " +
+            "WHERE cloudSynced = 1 AND status NOT IN ('PENDING', 'SENT') " +
+            "ORDER BY timestamp ASC LIMIT :count)"
+    )
     suspend fun deleteOldest(count: Int)
 
     @Query("SELECT COUNT(*) FROM sos_packets WHERE status = 'PENDING' OR status = 'RELAYED'")

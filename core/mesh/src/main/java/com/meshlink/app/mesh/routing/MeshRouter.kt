@@ -1038,13 +1038,17 @@ class MeshRouter(
             return
         }
         if (currentQueue.size >= MAX_PENDING_QUEUE_SIZE) {
-            // Evict lowest-priority (and oldest among ties) packet so P10 SOS is never crowded out.
+            // Evict lowest-priority (and oldest among ties) packet, but NEVER evict P10+ SOS entries:
+            // if the queue is full of P10+ SOS traffic and a new SOS arrives, allow emergency
+            // overflow rather than silently discarding another distress packet.
             val victim = currentQueue.minWithOrNull(
                 compareBy<PendingMessage> { it.priority }.thenBy { it.enqueuedAt }
             )
-            if (victim != null && victim.priority <= packet.priority) {
+            if (victim != null && victim.priority < 10 && victim.priority <= packet.priority) {
                 pendingMessageRepository.remove(victim.id)
                 Timber.w("MeshRouter: Pending queue at capacity ($MAX_PENDING_QUEUE_SIZE); evicted id=${victim.id} (prio=${victim.priority})")
+            } else if (packet.priority >= 10) {
+                Timber.w("MeshRouter: Pending queue full of protected P10+ SOS entries (${currentQueue.size}); allowing overflow for ${packet.messageId}")
             } else {
                 Timber.w("MeshRouter: Dropping low-priority packet ${packet.messageId} (prio=${packet.priority}); queue full of higher-priority traffic")
                 return

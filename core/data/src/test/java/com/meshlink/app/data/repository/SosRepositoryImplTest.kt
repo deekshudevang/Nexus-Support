@@ -91,16 +91,18 @@ class SosRepositoryImplTest {
     }
 
     @Test
-    fun enqueueSos_atCapacity_prunesOldestBeforeInsertion() = runTest {
-        // Enqueue MAX_SOS_CAPACITY items
+    fun enqueueSos_atCapacity_prunesOldestSyncedTerminalBeforeInsertion() = runTest {
+        // Enqueue MAX_SOS_CAPACITY synced terminal items
         for (i in 1..SosRepositoryImpl.MAX_SOS_CAPACITY) {
             val p = SosPacketData(
                 uuid = "sos-$i",
                 senderId = "local-node-1",
                 timestamp = i.toLong(),
-                emergencyType = SosPacketData.EmergencyType.OTHER
+                emergencyType = SosPacketData.EmergencyType.OTHER,
+                status = SosPacketData.SosStatus.DELIVERED
             )
             repository.enqueueSos(p)
+            sosPacketDao.markCloudSynced("sos-$i")
         }
 
         val totalBefore = sosPacketDao.getTotalCount()
@@ -116,14 +118,53 @@ class SosRepositoryImplTest {
         val enqueued = repository.enqueueSos(overflow)
         assertTrue(enqueued)
 
-        // Count stays capped at MAX_SOS_CAPACITY
+        // Count stays capped at MAX_SOS_CAPACITY because sos-1 was synced + DELIVERED
         val totalAfter = sosPacketDao.getTotalCount()
         assertEquals(SosRepositoryImpl.MAX_SOS_CAPACITY, totalAfter)
 
-        // Oldest item ("sos-1") was pruned
+        // Oldest synced terminal item ("sos-1") was pruned
         assertNull(repository.getSosByUuid("sos-1"))
         // New item exists
         assertNotNull(repository.getSosByUuid("sos-overflow"))
+    }
+
+    @Test
+    fun enqueueSos_atCapacityWithProtectedRows_allowsOverflowWithoutEviction() = runTest {
+        for (i in 1..SosRepositoryImpl.MAX_SOS_CAPACITY) {
+            val status = when {
+                i == 1 -> SosPacketData.SosStatus.RELAYED
+                i == 2 -> SosPacketData.SosStatus.PENDING
+                i == 3 -> SosPacketData.SosStatus.SENT
+                else -> SosPacketData.SosStatus.FAILED
+            }
+            val p = SosPacketData(
+                uuid = "sos-protected-$i",
+                senderId = if (i == 1) "remote-peer-1" else "local-node-1",
+                timestamp = i.toLong(),
+                emergencyType = SosPacketData.EmergencyType.TRAPPED,
+                status = status
+            )
+            repository.enqueueSos(p)
+            // Mark i==2 (PENDING) and i==3 (SENT) cloudSynced=true to prove status alone protects active rows
+            if (i == 2 || i == 3) {
+                sosPacketDao.markCloudSynced("sos-protected-$i")
+            }
+        }
+
+        val overflow = SosPacketData(
+            uuid = "sos-new-emergency",
+            senderId = "local-node-1",
+            timestamp = 99999L,
+            emergencyType = SosPacketData.EmergencyType.MEDICAL
+        )
+        assertTrue(repository.enqueueSos(overflow))
+
+        assertEquals(SosRepositoryImpl.MAX_SOS_CAPACITY + 1, sosPacketDao.getTotalCount())
+        assertNotNull("Unsynced RELAYED row must not be evicted", repository.getSosByUuid("sos-protected-1"))
+        assertNotNull("Active PENDING row must not be evicted", repository.getSosByUuid("sos-protected-2"))
+        assertNotNull("Active SENT row must not be evicted", repository.getSosByUuid("sos-protected-3"))
+        assertNotNull("Unsynced FAILED row must not be evicted", repository.getSosByUuid("sos-protected-4"))
+        assertNotNull("Overflow SOS must still be stored", repository.getSosByUuid("sos-new-emergency"))
     }
 
     @Test
