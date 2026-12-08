@@ -31,7 +31,7 @@ import com.meshlink.app.data.local.entity.SosPacketEntity
         AssignmentEntity::class,
         OfflineMapRegionEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -308,6 +308,18 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_offline_map_regions_status ON offline_map_regions (status)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_offline_map_regions_lastAccessedAt ON offline_map_regions (lastAccessedAt)")
+            }
+        }
+
+        /**
+         * v17 -> v18: additive nullable ACK stage timestamps (`hopAckAt`, `gatewayAckAt`, `responderAckAt`)
+         * on `sos_packets` to distinguish Queued, Hop-ACK, Gateway-ACK, and Responder-ACK lifecycle stages.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sos_packets ADD COLUMN hopAckAt INTEGER")
+                db.execSQL("ALTER TABLE sos_packets ADD COLUMN gatewayAckAt INTEGER")
+                db.execSQL("ALTER TABLE sos_packets ADD COLUMN responderAckAt INTEGER")
             }
         }
     }

@@ -19,6 +19,7 @@ import com.geeksville.mesh.MeshProtos
 import com.geeksville.mesh.Portnums
 import com.google.protobuf.ByteString
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.mesh.util.toMeshPacket
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +110,66 @@ fun MeshPacket.toMeshtasticProto(): MeshProtos.MeshPacket {
 
     protoBuilder.setDecoded(dataBuilder.build())
     return protoBuilder.build()
+}
+
+/**
+ * Decodes a received Meshtastic protobuf [MeshProtos.MeshPacket] back into a domain [MeshPacket],
+ * preserving SOS packet type and original SOS UUID when the payload carries structured SOS JSON
+ * instead of collapsing all LoRa frames into [MeshPacket.PacketType.ROUTED_CHAT].
+ */
+internal fun MeshProtos.MeshPacket.toDomainMeshPacket(): MeshPacket {
+    val rawPayload = if (hasDecoded()) decoded.payload.toStringUtf8() else ""
+    val rxTs = if (rxTime > 0) rxTime * 1000L else System.currentTimeMillis()
+    val fallbackDest = if (to == 0xFFFFFFFF.toInt()) MeshPacket.BROADCAST_DEST else to.toString()
+
+    // 1. Check if payload is already a serialized MeshPacket envelope
+    val envelope = rawPayload.toByteArray(Charsets.UTF_8).toMeshPacket()
+    if (envelope != null && envelope.messageId.isNotBlank()) {
+        return envelope
+    }
+
+    // 2. Check if payload is structured SosPacketData JSON (sent via sendSosViaLoRa)
+    val sosMeta = runCatching {
+        val obj = org.json.JSONObject(rawPayload.trim())
+        val uuid = obj.optString("uuid", "").trim()
+        val senderId = obj.optString("senderId", "").trim()
+        val emergencyType = obj.optString("emergencyType", "").trim()
+        if (uuid.isNotBlank() && senderId.isNotBlank() && emergencyType.isNotBlank()) {
+            Triple(uuid, senderId, obj.optInt("hopCount", 0))
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    if (sosMeta != null) {
+        return MeshPacket(
+            senderId = sosMeta.second,
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = rawPayload,
+            timestamp = rxTs,
+            type = MeshPacket.PacketType.SOS,
+            messageId = sosMeta.first,
+            originId = sosMeta.second,
+            finalDestId = MeshPacket.BROADCAST_DEST,
+            hopCount = sosMeta.third,
+            maxHops = hopLimit.takeIf { it > 0 } ?: 3,
+            priority = priority.takeIf { it > 0 } ?: 100
+        )
+    }
+
+    return MeshPacket(
+        senderId = from.toString(),
+        receiverId = to.toString(),
+        content = rawPayload,
+        timestamp = rxTs,
+        type = MeshPacket.PacketType.ROUTED_CHAT,
+        messageId = id.toString(),
+        originId = from.toString(),
+        finalDestId = fallbackDest,
+        hopCount = 0,
+        maxHops = hopLimit,
+        priority = priority
+    )
 }
 
 /**
@@ -353,21 +414,7 @@ class MeshtasticBleTransport(
             if (fromRadio.hasPacket()) {
                 val protoPacket = fromRadio.packet
                 _receivedPackets.tryEmit(protoPacket)
-
-                val domainPacket = MeshPacket(
-                    senderId = protoPacket.from.toString(),
-                    receiverId = protoPacket.to.toString(),
-                    content = if (protoPacket.hasDecoded()) protoPacket.decoded.payload.toStringUtf8() else "",
-                    timestamp = if (protoPacket.rxTime > 0) protoPacket.rxTime * 1000L else System.currentTimeMillis(),
-                    type = MeshPacket.PacketType.ROUTED_CHAT,
-                    messageId = protoPacket.id.toString(),
-                    originId = protoPacket.from.toString(),
-                    finalDestId = if (protoPacket.to == 0xFFFFFFFF.toInt()) MeshPacket.BROADCAST_DEST else protoPacket.to.toString(),
-                    hopCount = 0,
-                    maxHops = protoPacket.hopLimit,
-                    priority = protoPacket.priority
-                )
-                _incomingPackets.tryEmit(domainPacket)
+                _incomingPackets.tryEmit(protoPacket.toDomainMeshPacket())
             }
         } catch (e: Exception) {
             Timber.e(e, "Failed to parse Meshtastic FromRadio protobuf payload")

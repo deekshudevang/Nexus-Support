@@ -62,9 +62,19 @@ class SosRepositoryImpl @Inject constructor(
     }
 
     override suspend fun acknowledgeSos(uuid: String): Boolean {
-        val existing = sosPacketDao.getByUuid(uuid) ?: return false
-        sosPacketDao.updateStatus(uuid, SosPacketData.SosStatus.ACKNOWLEDGED.name)
-        return true
+        return recordHopAck(uuid, System.currentTimeMillis())
+    }
+
+    override suspend fun recordHopAck(uuid: String, timestampMs: Long): Boolean {
+        return sosPacketDao.recordHopAck(uuid, timestampMs) > 0
+    }
+
+    override suspend fun recordGatewayAck(uuid: String, timestampMs: Long): Boolean {
+        return sosPacketDao.recordGatewayAck(uuid, timestampMs) > 0
+    }
+
+    override suspend fun recordResponderAck(uuid: String, timestampMs: Long): Boolean {
+        return sosPacketDao.recordResponderAck(uuid, timestampMs) > 0
     }
 
     override suspend fun cancelSos(uuid: String) {

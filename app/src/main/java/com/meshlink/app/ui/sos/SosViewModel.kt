@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -97,12 +98,30 @@ class SosViewModel @Inject constructor(
         TRANSMITTING,
         DELIVERED,
         PEER_ACKNOWLEDGED,
+        GATEWAY_ACKNOWLEDGED,
+        RESPONDER_ACKNOWLEDGED,
         FAILED,
         EXPIRED
     }
 
     private val _deliveryStatus = MutableStateFlow(SosDeliveryState.IDLE)
     val deliveryStatus: StateFlow<SosDeliveryState> = _deliveryStatus
+
+    private val _activeSosRecord = MutableStateFlow<SosPacketData?>(null)
+    val activeSosRecord: StateFlow<SosPacketData?> = _activeSosRecord
+
+    val ackStage: StateFlow<SosPacketData.AckStage> = combine(_deliveryStatus, _activeSosRecord) { state, record ->
+        when {
+            state == SosDeliveryState.RESPONDER_ACKNOWLEDGED || record?.ackStage == SosPacketData.AckStage.RESPONDER_ACKED ->
+                SosPacketData.AckStage.RESPONDER_ACKED
+            state == SosDeliveryState.GATEWAY_ACKNOWLEDGED || state == SosDeliveryState.DELIVERED ||
+                record?.ackStage == SosPacketData.AckStage.GATEWAY_ACKED ->
+                SosPacketData.AckStage.GATEWAY_ACKED
+            state == SosDeliveryState.PEER_ACKNOWLEDGED || record?.ackStage == SosPacketData.AckStage.HOP_ACKED ->
+                SosPacketData.AckStage.HOP_ACKED
+            else -> SosPacketData.AckStage.QUEUED
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SosPacketData.AckStage.QUEUED)
 
     @Volatile private var activeSosMessageId: String? = null
     private var broadcastJob: Job? = null
@@ -124,15 +143,72 @@ class SosViewModel @Inject constructor(
                 } else if (packet.type == MeshPacket.PacketType.ACK) {
                     val activeId = activeSosMessageId
                     if (activeId != null && packet.content == activeId) {
-                        if (_deliveryStatus.value == SosDeliveryState.PEER_ACKNOWLEDGED) {
-                            Timber.d("SosViewModel: Duplicate peer ACK received for already-acknowledged SOS $activeId; ignoring")
+                        val current = _deliveryStatus.value
+                        if (current == SosDeliveryState.PEER_ACKNOWLEDGED ||
+                            current == SosDeliveryState.GATEWAY_ACKNOWLEDGED ||
+                            current == SosDeliveryState.RESPONDER_ACKNOWLEDGED
+                        ) {
+                            Timber.d("SosViewModel: Duplicate or late peer ACK received for $activeId (state=$current)")
                             return@collect
                         }
-                        Timber.i("SosViewModel: Received peer ACK for active SOS beacon $activeId")
+                        Timber.i("SosViewModel: Received peer Hop-ACK for active SOS beacon $activeId")
                         _deliveryStatus.value = SosDeliveryState.PEER_ACKNOWLEDGED
                         retryJob?.cancel()
                         retryJob = null
                         sosRepository.acknowledgeSos(activeId)
+                    }
+                }
+            }
+        }
+
+        // Observe durable SOS storage so background Hop-ACK (MeshRouter), Gateway-ACK, and
+        // Responder-ACK (GatewaySyncWorker) updates are reflected truthfully in real time.
+        viewModelScope.launch {
+            sosRepository.getAllSosPackets().collect { packets ->
+                val targetId = activeSosMessageId
+                val matched = if (targetId != null) {
+                    packets.firstOrNull { it.uuid == targetId }
+                } else {
+                    packets.firstOrNull {
+                        it.senderId == myDeviceId &&
+                            it.status != SosPacketData.SosStatus.CANCELLED &&
+                            it.status != SosPacketData.SosStatus.EXPIRED
+                    }
+                }
+                _activeSosRecord.value = matched
+                if (matched != null) {
+                    if (activeSosMessageId == null) {
+                        activeSosMessageId = matched.uuid
+                    }
+                    when (matched.ackStage) {
+                        SosPacketData.AckStage.RESPONDER_ACKED -> {
+                            if (_deliveryStatus.value != SosDeliveryState.RESPONDER_ACKNOWLEDGED) {
+                                _deliveryStatus.value = SosDeliveryState.RESPONDER_ACKNOWLEDGED
+                                retryJob?.cancel()
+                                retryJob = null
+                            }
+                        }
+                        SosPacketData.AckStage.GATEWAY_ACKED -> {
+                            if (_deliveryStatus.value != SosDeliveryState.RESPONDER_ACKNOWLEDGED &&
+                                _deliveryStatus.value != SosDeliveryState.GATEWAY_ACKNOWLEDGED
+                            ) {
+                                _deliveryStatus.value = SosDeliveryState.GATEWAY_ACKNOWLEDGED
+                                retryJob?.cancel()
+                                retryJob = null
+                            }
+                        }
+                        SosPacketData.AckStage.HOP_ACKED -> {
+                            if (_deliveryStatus.value == SosDeliveryState.IDLE ||
+                                _deliveryStatus.value == SosDeliveryState.PENDING ||
+                                _deliveryStatus.value == SosDeliveryState.TRANSMITTING ||
+                                _deliveryStatus.value == SosDeliveryState.FAILED
+                            ) {
+                                _deliveryStatus.value = SosDeliveryState.PEER_ACKNOWLEDGED
+                                retryJob?.cancel()
+                                retryJob = null
+                            }
+                        }
+                        SosPacketData.AckStage.QUEUED -> Unit
                     }
                 }
             }
@@ -202,6 +278,7 @@ class SosViewModel @Inject constructor(
         val currentId = activeSosMessageId
         _isBroadcasting.value = false
         _deliveryStatus.value = SosDeliveryState.IDLE
+        _activeSosRecord.value = null
         activeSosMessageId = null
         broadcastJob?.cancel()
         broadcastJob = null
@@ -368,8 +445,11 @@ class SosViewModel @Inject constructor(
                     Timber.e(t, "SosViewModel: broadcast attempt $attempt failed for ${packetData.uuid}")
                 }
 
-                // If ACK already arrived, exit immediately
-                if (_deliveryStatus.value == SosDeliveryState.PEER_ACKNOWLEDGED) {
+                // If Hop-ACK, Gateway-ACK, or Responder-ACK already arrived, exit immediately
+                if (_deliveryStatus.value == SosDeliveryState.PEER_ACKNOWLEDGED ||
+                    _deliveryStatus.value == SosDeliveryState.GATEWAY_ACKNOWLEDGED ||
+                    _deliveryStatus.value == SosDeliveryState.RESPONDER_ACKNOWLEDGED
+                ) {
                     break
                 }
 

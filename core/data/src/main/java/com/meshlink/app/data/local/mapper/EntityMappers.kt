@@ -67,7 +67,10 @@ fun com.meshlink.app.data.local.entity.SosPacketEntity.toDomain(): com.meshlink.
         message = message,
         timestamp = timestamp,
         hopCount = hopCount,
-        status = com.meshlink.app.domain.model.SosPacketData.SosStatus.fromString(status)
+        status = com.meshlink.app.domain.model.SosPacketData.SosStatus.fromString(status),
+        hopAckAt = hopAckAt,
+        gatewayAckAt = gatewayAckAt,
+        responderAckAt = responderAckAt
     )
 
 fun com.meshlink.app.domain.model.SosPacketData.toEntity(): com.meshlink.app.data.local.entity.SosPacketEntity =
@@ -82,6 +85,9 @@ fun com.meshlink.app.domain.model.SosPacketData.toEntity(): com.meshlink.app.dat
         message = message,
         timestamp = timestamp,
         hopCount = hopCount,
-        status = status.name
+        status = status.name,
+        hopAckAt = hopAckAt,
+        gatewayAckAt = gatewayAckAt,
+        responderAckAt = responderAckAt
     )
 

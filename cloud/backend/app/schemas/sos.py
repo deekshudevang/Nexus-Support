@@ -23,8 +23,18 @@ class SosReceipt(BaseModel):
     uuid: str
     status: str = "ACKNOWLEDGED"
     synced: bool = True
+    incident_status: Optional[str] = None
+    responder_ack_at: Optional[int] = None
+
+class SosAckUpdate(BaseModel):
+    uuid: str
+    incident_status: str
+    responder_status: Optional[str] = None
+    responder_ack_at: Optional[int] = None
 
 class SosSyncResponse(BaseModel):
     status: str = "success"
     synced_count: int
     receipts: List[SosReceipt] = []
+    downlinks: list = []
+    sos_acks: List[SosAckUpdate] = []

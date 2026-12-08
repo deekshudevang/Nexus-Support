@@ -387,7 +387,7 @@ async def sync_sos(
                         category=p.emergencyType.upper(),
                         priority=prio,
                         severity=p.severity,
-                        status="REPORTED" if p.status in ["PENDING", "ACTIVE", "ACKNOWLEDGED", "DELIVERED", "SENT"] else p.status,
+                        status="REPORTED" if p.status.upper() in ("PENDING", "ACTIVE", "ACKNOWLEDGED", "DELIVERED", "SENT", "RELAYED", "FAILED", "RESPONDED") else p.status.upper(),
                         organization_id=caller_org,
                         source="MESH_SOS",
                         origin_channel=origin_channel,
@@ -519,7 +519,30 @@ async def sync_sos(
 
                 count += 1
                 logger.info("DEMO FLOW: SOS ingested from sender %s (UUID: %s, type: %s, severity: %s)", p.senderId, p.uuid, p.emergencyType, p.severity)
-                receipts.append({"uuid": p.uuid, "status": "ACKNOWLEDGED", "synced": True})
+                matched_resp_asgn = (
+                    db.query(AssignmentModel)
+                    .filter(
+                        AssignmentModel.incident_id == inc.id,
+                        AssignmentModel.organization_id == caller_org,
+                        AssignmentModel.status.in_(("ACCEPTED", "EN_ROUTE", "ON_SCENE", "COMPLETED")),
+                    )
+                    .order_by(AssignmentModel.offered_at.desc())
+                    .first()
+                )
+                resp_ack_ts = None
+                if matched_resp_asgn is not None:
+                    resp_ack_ts = matched_resp_asgn.responded_at or inc.updated_at or now_sec
+                elif (inc.status or "").upper() in ("DISPATCHED", "ON_SCENE", "RESOLVED", "CLOSED"):
+                    resp_ack_ts = inc.updated_at or now_sec
+                receipt_item = {
+                    "uuid": p.uuid,
+                    "status": "ACKNOWLEDGED",
+                    "synced": True,
+                }
+                if resp_ack_ts is not None:
+                    receipt_item["incident_status"] = inc.status
+                    receipt_item["responder_ack_at"] = resp_ack_ts
+                receipts.append(receipt_item)
 
             raw_updates = x_assignment_updates or assignment_updates or x_ack_assignment_ids or ack_assignment_ids
             if raw_updates:
@@ -585,6 +608,43 @@ async def sync_sos(
                         "offered_at": a.offered_at,
                     })
 
+            sos_acks = []
+            if relevant_ids:
+                reported_incs = (
+                    db.query(IncidentModel)
+                    .filter(
+                        IncidentModel.organization_id == caller_org,
+                        IncidentModel.source == "MESH_SOS",
+                        (IncidentModel.reporter_contact.in_(relevant_ids)) | (IncidentModel.gateway_device_id.in_(relevant_ids)),
+                    )
+                    .order_by(IncidentModel.updated_at.desc())
+                    .limit(50)
+                    .all()
+                )
+                for rinc in reported_incs:
+                    ack_asgn = (
+                        db.query(AssignmentModel)
+                        .filter(
+                            AssignmentModel.incident_id == rinc.id,
+                            AssignmentModel.organization_id == caller_org,
+                            AssignmentModel.status.in_(("ACCEPTED", "EN_ROUTE", "ON_SCENE", "COMPLETED")),
+                        )
+                        .order_by(AssignmentModel.offered_at.desc())
+                        .first()
+                    )
+                    if ack_asgn is not None or (rinc.status or "").upper() in ("DISPATCHED", "ON_SCENE", "RESOLVED", "CLOSED"):
+                        ack_ts = (
+                            (ack_asgn.responded_at if ack_asgn is not None else None)
+                            or rinc.updated_at
+                            or now_sec
+                        )
+                        sos_acks.append({
+                            "uuid": rinc.id,
+                            "incident_status": rinc.status,
+                            "responder_status": ack_asgn.status if ack_asgn is not None else rinc.status,
+                            "responder_ack_at": ack_ts,
+                        })
+
             db.commit()
         except Exception as e:
             db.rollback()
@@ -601,7 +661,7 @@ async def sync_sos(
     with get_db() as outbox_db:
         process_outbox_batch(outbox_db)
 
-    return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list}
+    return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list, "sos_acks": sos_acks}
 
 
 @router.post("/api/v1/sync/assignments/{assignment_id}/ack")

@@ -173,13 +173,16 @@ internal class NearbySosCoordinator(
 
     fun sendSosViaLoRa(content: String) {
         scope.launch(Dispatchers.IO) {
+            val sosUuid = runCatching {
+                org.json.JSONObject(content).optString("uuid").takeIf { it.isNotBlank() }
+            }.getOrNull() ?: "lora-${UUID.randomUUID()}"
             val loraPacket = MeshPacket(
                 senderId = localDeviceId,
                 receiverId = MeshPacket.BROADCAST_DEST,
                 content = content,
                 timestamp = System.currentTimeMillis(),
                 type = MeshPacket.PacketType.SOS,
-                messageId = "lora-${UUID.randomUUID()}",
+                messageId = sosUuid,
                 originId = localDeviceId,
                 finalDestId = MeshPacket.BROADCAST_DEST,
                 hopCount = 0,

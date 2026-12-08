@@ -488,4 +488,63 @@ class SosViewModelTest {
             })
         }
     }
+
+    @Test
+    fun test_sos_distinguishes_hop_ack_gateway_ack_and_responder_ack_monotonically() = testScope.runTest {
+        val packetsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<SosPacketData>>(emptyList())
+        every { sosRepository.getAllSosPackets() } returns packetsFlow
+
+        val vm = createViewModel()
+        testScheduler.runCurrent()
+
+        vm.toggleSos()
+        testScheduler.runCurrent()
+
+        var enqueued: SosPacketData? = null
+        coVerify(atLeast = 1) {
+            sosRepository.enqueueSos(match {
+                enqueued = it
+                true
+            })
+        }
+        val baseSos = enqueued!!
+
+        // Step 1: Hop-ACK via durable DB flow -> PEER_ACKNOWLEDGED / HOP_ACKED
+        packetsFlow.value = listOf(baseSos.copy(status = SosPacketData.SosStatus.ACKNOWLEDGED, hopAckAt = 1000L))
+        testScheduler.runCurrent()
+        assertEquals(SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED, vm.deliveryStatus.value)
+        assertEquals(SosPacketData.AckStage.HOP_ACKED, vm.activeSosRecord.value?.ackStage)
+
+        // Step 2: Gateway-ACK via GatewaySyncWorker -> GATEWAY_ACKNOWLEDGED / GATEWAY_ACKED
+        packetsFlow.value = listOf(baseSos.copy(status = SosPacketData.SosStatus.DELIVERED, hopAckAt = 1000L, gatewayAckAt = 2000L))
+        testScheduler.runCurrent()
+        assertEquals(SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED, vm.deliveryStatus.value)
+        assertEquals(SosPacketData.AckStage.GATEWAY_ACKED, vm.activeSosRecord.value?.ackStage)
+
+        // Late mesh PacketType.ACK must NEVER downgrade GATEWAY_ACKNOWLEDGED back to PEER_ACKNOWLEDGED
+        incomingPacketsFlow.emit(
+            MeshPacket(
+                senderId = "peer-late",
+                receiverId = "test-device-id",
+                content = baseSos.uuid,
+                timestamp = 2500L,
+                type = MeshPacket.PacketType.ACK
+            )
+        )
+        testScheduler.runCurrent()
+        assertEquals(SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED, vm.deliveryStatus.value)
+
+        // Step 3: Responder-ACK via GatewaySyncWorker downlink -> RESPONDER_ACKNOWLEDGED
+        packetsFlow.value = listOf(
+            baseSos.copy(
+                status = SosPacketData.SosStatus.RESPONDED,
+                hopAckAt = 1000L,
+                gatewayAckAt = 2000L,
+                responderAckAt = 3000L
+            )
+        )
+        testScheduler.runCurrent()
+        assertEquals(SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED, vm.deliveryStatus.value)
+        assertEquals(SosPacketData.AckStage.RESPONDER_ACKED, vm.activeSosRecord.value?.ackStage)
+    }
 }

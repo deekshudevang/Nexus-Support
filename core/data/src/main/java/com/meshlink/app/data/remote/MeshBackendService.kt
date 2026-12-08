@@ -192,7 +192,16 @@ data class SosSyncPacketDto(
 data class SosSyncReceiptDto(
     val uuid: String,
     val status: String = "ACKNOWLEDGED",
-    val synced: Boolean = true
+    val synced: Boolean = true,
+    val incident_status: String? = null,
+    val responder_ack_at: Long? = null
+)
+
+data class SosAckUpdateDto(
+    val uuid: String,
+    val incident_status: String = "DISPATCHED",
+    val responder_status: String? = null,
+    val responder_ack_at: Long? = null
 )
 
 data class SosDownlinkAssignmentDto(
@@ -215,7 +224,8 @@ data class SosSyncResponseDto(
     val status: String = "success",
     val synced_count: Int = 0,
     val receipts: List<SosSyncReceiptDto> = emptyList(),
-    val downlinks: List<SosDownlinkAssignmentDto> = emptyList()
+    val downlinks: List<SosDownlinkAssignmentDto> = emptyList(),
+    val sos_acks: List<SosAckUpdateDto> = emptyList()
 )
 
 data class SyncResponse(

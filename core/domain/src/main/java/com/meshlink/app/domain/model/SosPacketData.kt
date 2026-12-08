@@ -20,7 +20,10 @@ data class SosPacketData(
     val timestamp: Long = System.currentTimeMillis(),
     val hopCount: Int = 0,
     val status: SosStatus = SosStatus.PENDING,
-    val beaconKey: String? = null
+    val beaconKey: String? = null,
+    val hopAckAt: Long? = null,
+    val gatewayAckAt: Long? = null,
+    val responderAckAt: Long? = null
 ) {
     enum class EmergencyType {
         MEDICAL, FIRE, FLOOD, EARTHQUAKE, SECURITY, TRAPPED, LOST, OTHER
@@ -44,7 +47,8 @@ data class SosPacketData(
                     "PENDING" -> PENDING
                     "SENT", "TRANSMITTING" -> SENT
                     "DELIVERED" -> DELIVERED
-                    "ACKNOWLEDGED", "RESPONDED", "PEER_ACKNOWLEDGED" -> ACKNOWLEDGED
+                    "ACKNOWLEDGED", "PEER_ACKNOWLEDGED" -> ACKNOWLEDGED
+                    "RESPONDED" -> RESPONDED
                     "FAILED" -> FAILED
                     "EXPIRED" -> EXPIRED
                     "CANCELLED", "CANCELED" -> CANCELLED
@@ -58,6 +62,21 @@ data class SosPacketData(
             }
         }
     }
+
+    enum class AckStage {
+        QUEUED,
+        HOP_ACKED,
+        GATEWAY_ACKED,
+        RESPONDER_ACKED
+    }
+
+    val ackStage: AckStage
+        get() = when {
+            responderAckAt != null || status == SosStatus.RESPONDED -> AckStage.RESPONDER_ACKED
+            gatewayAckAt != null || status == SosStatus.DELIVERED -> AckStage.GATEWAY_ACKED
+            hopAckAt != null || status == SosStatus.RELAYED || status == SosStatus.ACKNOWLEDGED -> AckStage.HOP_ACKED
+            else -> AckStage.QUEUED
+        }
 
     val hasValidLocation: Boolean
         get() = latitude != null && longitude != null &&

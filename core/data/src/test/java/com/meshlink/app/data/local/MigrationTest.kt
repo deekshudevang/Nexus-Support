@@ -448,6 +448,45 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    @Throws(IOException::class)
+    fun migrate17To18() {
+        helper.createDatabase(TEST_DB, 17).apply {
+            execSQL(
+                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, latitude, longitude, message, timestamp, hopCount, status, cloudSynced) " +
+                "VALUES ('sos17', 'node17', 'Alice', 'TRAPPED', 5, 12.97, 77.59, 'Floor 2', 1700000500, 1, 'SENT', 0)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB,
+            18,
+            true,
+            AppDatabase.MIGRATION_17_18
+        )
+
+        val cursor = db.query("SELECT uuid, status, hopAckAt, gatewayAckAt, responderAckAt FROM sos_packets WHERE uuid = 'sos17'")
+        assertTrue(cursor.moveToFirst())
+        assertEquals("sos17", cursor.getString(0))
+        assertEquals("SENT", cursor.getString(1))
+        assertTrue("New v18 hopAckAt column defaults to NULL", cursor.isNull(2))
+        assertTrue("New v18 gatewayAckAt column defaults to NULL", cursor.isNull(3))
+        assertTrue("New v18 responderAckAt column defaults to NULL", cursor.isNull(4))
+        cursor.close()
+
+        db.execSQL(
+            "UPDATE sos_packets SET hopAckAt = 1700000600, gatewayAckAt = 1700000700, responderAckAt = 1700000800 WHERE uuid = 'sos17'"
+        )
+        val updated = db.query("SELECT hopAckAt, gatewayAckAt, responderAckAt FROM sos_packets WHERE uuid = 'sos17'")
+        assertTrue(updated.moveToFirst())
+        assertEquals(1700000600L, updated.getLong(0))
+        assertEquals(1700000700L, updated.getLong(1))
+        assertEquals(1700000800L, updated.getLong(2))
+        updated.close()
+        db.close()
+    }
+
     /**
      * Verifies ADR-0007 failure-recovery policy: in production configuration
      * (where fallbackToDestructiveMigration is disabled), missing migrations

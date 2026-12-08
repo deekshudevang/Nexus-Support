@@ -780,6 +780,8 @@ class MeshRouter(
             PacketType.ACK -> {
                 // The content is the original messageId in plaintext
                 messageRepository.updateMessageStatus(packet.content, 2)
+                // F6b: Persist Hop-ACK durably on sos_packets even when SosViewModel is inactive
+                sosRepository?.recordHopAck(packet.content, clock())
                 // Clean up from pending message queue if it was an enqueued message / SOS
                 val allPending = pendingMessageRepository.getAllPending()
                 allPending.firstOrNull { it.packetJson.contains(packet.content) }?.let {

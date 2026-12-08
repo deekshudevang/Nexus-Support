@@ -336,7 +336,8 @@ class GatewaySyncWorker private constructor(
                     hopCount = packet.hopCount,
                     originChannel = if (isRelayed) "MESH_RELAY" else "DIRECT_CLOUD",
                     gatewayDeviceId = primaryDeviceId,
-                    meshAckAt = if (packet.status == "ACKNOWLEDGED" || packet.status == "DELIVERED") packet.timestamp else null
+                    meshAckAt = packet.hopAckAt
+                        ?: if (packet.status == "ACKNOWLEDGED" || packet.status == "DELIVERED" || packet.status == "RESPONDED") packet.timestamp else null
                 )
             }
 
@@ -349,16 +350,32 @@ class GatewaySyncWorker private constructor(
                 gatewayKey = effectiveKey.takeIf { it.isNotBlank() }
             )
 
-            // 3. Reconcile ONLY explicit receipts returned by backend
+            // 3. Reconcile explicit cloud Gateway-ACK receipts and optional Responder-ACK metadata
             var reconciledCount = 0
+            fun normalizeAckMs(rawTs: Long?): Long = when {
+                rawTs == null || rawTs <= 0L -> now
+                rawTs < 10_000_000_000L -> rawTs * 1000L
+                else -> rawTs
+            }
             for (receipt in response.receipts) {
                 if (receipt.uuid.isNotBlank() && receipt.synced) {
                     sosDao.markCloudSynced(receipt.uuid)
+                    sosDao.recordGatewayAck(receipt.uuid, now)
                     val matching = packetsToSync.find { it.uuid == receipt.uuid }
-                    if (matching != null && matching.status in setOf("PENDING", "SENT", "RELAYED", "FAILED")) {
+                    if (matching != null && matching.status in setOf("PENDING", "SENT", "RELAYED", "FAILED") && receipt.responder_ack_at == null) {
                         sosDao.updateStatus(receipt.uuid, "DELIVERED")
                     }
+                    if (receipt.responder_ack_at != null) {
+                        sosDao.recordResponderAck(receipt.uuid, normalizeAckMs(receipt.responder_ack_at))
+                    }
                     reconciledCount++
+                }
+            }
+
+            // 3b. Reconcile Responder-ACK updates for SOS alerts dispatched/accepted in command
+            for (ack in response.sos_acks) {
+                if (ack.uuid.isNotBlank()) {
+                    sosDao.recordResponderAck(ack.uuid, normalizeAckMs(ack.responder_ack_at))
                 }
             }
 

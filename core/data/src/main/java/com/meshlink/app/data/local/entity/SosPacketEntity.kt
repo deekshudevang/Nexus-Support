@@ -28,5 +28,8 @@ data class SosPacketEntity(
     @ColumnInfo(defaultValue = "PENDING")
     val status: String = "PENDING", // SosStatus.name
     @ColumnInfo(defaultValue = "0")
-    val cloudSynced: Boolean = false
+    val cloudSynced: Boolean = false,
+    val hopAckAt: Long? = null,
+    val gatewayAckAt: Long? = null,
+    val responderAckAt: Long? = null
 )

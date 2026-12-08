@@ -65,5 +65,53 @@ class MeshtasticProtoSerializationTest {
         assertTrue(proto.hasDecoded())
         assertEquals("EMERGENCY: FLOOD EVACUATION", proto.decoded.payload.toStringUtf8())
     }
+
+    @Test
+    fun `toDomainMeshPacket preserves SOS type and original SOS UUID instead of defaulting to ROUTED_CHAT`() {
+        val sosJson = """{"uuid":"sos-lora-uuid-42","senderId":"node-alpha","emergencyType":"TRAPPED","severity":5,"message":"Roof collapsed"}"""
+        val outbound = MeshPacket(
+            senderId = "node-alpha",
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = sosJson,
+            timestamp = 1726815600000L,
+            type = MeshPacket.PacketType.SOS,
+            messageId = "sos-lora-uuid-42",
+            originId = "node-alpha",
+            finalDestId = MeshPacket.BROADCAST_DEST,
+            hopCount = 0,
+            maxHops = 3,
+            priority = 100
+        )
+
+        val proto = outbound.toMeshtasticProto()
+        val decoded = proto.toDomainMeshPacket()
+
+        assertEquals(MeshPacket.PacketType.SOS, decoded.type)
+        assertEquals("sos-lora-uuid-42", decoded.messageId)
+        assertEquals("node-alpha", decoded.originId)
+        assertEquals(MeshPacket.BROADCAST_DEST, decoded.finalDestId)
+        assertEquals(sosJson, decoded.content)
+    }
+
+    @Test
+    fun `toDomainMeshPacket decodes plain text frames as ROUTED_CHAT`() {
+        val textPkt = MeshPacket(
+            senderId = "node-1",
+            receiverId = "node-2",
+            content = "Plain LoRa text check-in",
+            timestamp = 1726815600000L,
+            type = MeshPacket.PacketType.ROUTED_CHAT,
+            messageId = "9911",
+            originId = "node-1",
+            finalDestId = "node-2",
+            hopCount = 0,
+            maxHops = 3,
+            priority = 1
+        ).toMeshtasticProto()
+
+        val decoded = textPkt.toDomainMeshPacket()
+        assertEquals(MeshPacket.PacketType.ROUTED_CHAT, decoded.type)
+        assertEquals("Plain LoRa text check-in", decoded.content)
+    }
 }
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added / Fixed (Phase 1 — Task 1.5b ACK Stages & Room v18)
+- **Additive Room v17 → v18 Migration:** Added nullable `hopAckAt`, `gatewayAckAt`, and `responderAckAt` columns to `SosPacketEntity` (`AppDatabase.MIGRATION_17_18`, `DatabaseModule`, exported schema `core/data/schemas/.../18.json`) with `MigrationTest.migrate17To18` validation.
+- **4-Stage ACK Lifecycle & UI Distinction:** Exposed monotonic `SosPacketData.AckStage` (`QUEUED`, `HOP_ACKED`, `GATEWAY_ACKED`, `RESPONDER_ACKED`) and `SosDeliveryState.GATEWAY_ACKNOWLEDGED` / `RESPONDER_ACKNOWLEDGED` in `SosViewModel`, replacing ambiguous peer/cloud copy in `SosScreen` with a 4-stage `SosAckStageStepper` and stage-specific `ReceivedSosCard` badges (`SosViewModelTest`, `SosScreenAckStageUiTest`).
+- **F6b (`MeshRouter` Background Hop-ACK):** `MeshRouter.decryptAndPersist` now records `hopAckAt` and `ACKNOWLEDGED` directly via `sosRepository?.recordHopAck` when `PacketType.ACK` arrives without an active UI `SosViewModel` (`SosRadioFlapDurabilityTest`).
+- **F8b/c (Backend `RELAYED` Fix, Responder-ACK Downlink & LoRa SOS Decode):** Normalized `"RELAYED"`/`"FAILED"` statuses to `"REPORTED"` in `/api/v1/sync/sos` (preventing HTTP `409` on operator transitions), added `sos_acks` Responder-ACK downlink reconciliation across `gateway_sync.py` & `GatewaySyncWorker`, preserved SOS UUID in `NearbySosCoordinator.sendSosViaLoRa`, and decoded LoRa SOS JSON as `PacketType.SOS` instead of `ROUTED_CHAT` (`test_audit_phase2_pipeline.py`, `MeshtasticProtoSerializationTest`, `GatewaySyncWorkerTest`).
+
 ### Fixed (Phase 1 — Task 1.5a SOS Delivery Durability)
 - **F1 (`0495075`):** Guarded terminal SOS statuses (`DELIVERED`, `ACKNOWLEDGED`) atomically via `SosPacketDao.updateStatusIfNotTerminal`, included unsynced `FAILED` rows in `getActiveLocal` recovery and `SosViewModel` init, and allowed `GatewaySyncWorker` to promote `FAILED` -> `DELIVERED` upon cloud receipt (`SosOutboxDurabilityTest`, `SosDeliveryDurabilityTest`).
 - **F2 (`fe7869a`):** Deferred `NearbyHandshakeCoordinator` queue flushing until reciprocal encrypted `ENC1:` session confirmation (`onPeerSessionConfirmed`) and added a bounded (`32`) `ConnectionState.HANDSHAKING`-only pre-session replay buffer in `NearbyRepositoryImpl`, eliminating asymmetric `UNAUTHENTICATED_PEER` drops while preserving strict rejection of unauthenticated peers (`SosRadioFlapDurabilityTest`, verified 20 consecutive runs).

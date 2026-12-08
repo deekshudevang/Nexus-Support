@@ -238,6 +238,13 @@ class SosRadioFlapDurabilityTest {
         assertEquals(SosPacketData.SosStatus.RELAYED, deliveredOnB?.status)
         assertTrue(receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-flap-offline-001" })
 
+        // F6b: Background PacketType.ACK must persist hopAckAt and ACKNOWLEDGED on sos_packets
+        // even without SosViewModel active.
+        waitUntil { sosRepoA.getSosByUuid("sos-flap-offline-001")?.hopAckAt != null }
+        val ackedOnA = sosRepoA.getSosByUuid("sos-flap-offline-001")
+        assertNotNull("Background Hop-ACK must persist hopAckAt without UI ViewModel", ackedOnA?.hopAckAt)
+        assertEquals(SosPacketData.SosStatus.ACKNOWLEDGED, ackedOnA?.status)
+
         collectJob.cancel()
     }
 

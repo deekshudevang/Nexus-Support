@@ -1,10 +1,10 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 1 — Task 1.5a Complete (Next: Task 1.5b)  
+**Phase:** PHASE 1 — Task 1.5b Complete (Next: Task 1.1)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Task 1.5a SOS durability blockers F1/F2/F3/F5/F6a/F8a fixed and verified; F4/F6b/F7/F8b-c explicitly deferred per triage; next task: 1.5b ACK-stage UI & Room v18 migration)`
+**Classification:** `HOLD FOR PHASE 1–9 LAUNCH GATES (Task 1.5a + Task 1.5b complete: Room v18 ACK-stage schema/UI, background Hop-ACK persistence F6b, backend RELAYED normalization + Responder-ACK downlink F8b, and LoRa SOS UUID preservation F8c fixed and verified; next task: 1.1 Env allowlist, fail-closed staging/prod & Redis WS tickets)`
 
 ---
 
@@ -37,7 +37,7 @@
 | **F4** | Transient transfer failure `disconnect()` clearing `autoReconnectPeerNames` | `DEFERRED` | Phase 1 follow-up / Phase 8 | Keep existing reconnect teardown untouched during 1.5a |
 | **F5** | Outbox capacity pruning evicting unsynced/active SOS & P10 queue crowding | `FIXED` | `0d46fcb` | Protect `cloudSynced=0`, active `PENDING`/`SENT`, and P10+ SOS queue entries with overflow warning |
 | **F6a** | Premature `pending_messages` removal before `sendPayload` `onSuccess` | `FIXED` | `33990e9` | Remove targeted pending entries only in `onSuccess` via `confirmPendingDispatched` |
-| **F6b** | Peer receipt ACK dropped when `SosViewModel` inactive | `DEFERRED` | **Task 1.5b** | Deferred to Task `1.5b` Room v18 ACK-stage persistence |
+| **F6b** | Peer receipt ACK dropped when `SosViewModel` inactive | `FIXED` | **Task 1.5b** | `MeshRouter.decryptAndPersist` calls `sosRepository?.recordHopAck` in Room |
 | **F7** | 3s GPS window, boot recovery (`EXTRA_BOOT_RECOVERY`), BT OFF->ON beacon restart | `DEFERRED` | Phase 4 | Deferred to Phase 4 field lifecycle & reboot hardening |
 | **F8a** | `GatewaySyncWorker` attributing gateway ID to `packetsToSync.first().senderId` | `FIXED` | `027534a` | Use `keyProvider.deviceId` for `gatewayDeviceId` and `X-Device-Id` on relayed uploads |
-| **F8b/c** | Backend `RELAYED` (`409`), LoRa `uuid`/`ROUTED_CHAT`, responder-ACK downlink, v18 | `DEFERRED` | **Task 1.5b** | Coupled to Task `1.5b` ACK-stage schema & backend reconciliation |
+| **F8b/c** | Backend `RELAYED` (`409`), LoRa `uuid`/`ROUTED_CHAT`, responder-ACK downlink, v18 | `FIXED` | **Task 1.5b** | Backend `"RELAYED"` -> `"REPORTED"` fix, `sos_acks` Responder-ACK downlink, Room v18, and LoRa SOS/UUID fix |

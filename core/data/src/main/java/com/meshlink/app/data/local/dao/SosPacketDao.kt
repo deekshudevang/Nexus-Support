@@ -29,8 +29,37 @@ interface SosPacketDao {
     @Query("UPDATE sos_packets SET status = :status WHERE uuid = :uuid")
     suspend fun updateStatus(uuid: String, status: String)
 
-    @Query("UPDATE sos_packets SET status = :status WHERE uuid = :uuid AND status NOT IN ('DELIVERED', 'ACKNOWLEDGED')")
+    @Query("UPDATE sos_packets SET status = :status WHERE uuid = :uuid AND status NOT IN ('DELIVERED', 'ACKNOWLEDGED', 'RESPONDED')")
     suspend fun updateStatusIfNotTerminal(uuid: String, status: String)
+
+    @Query(
+        "UPDATE sos_packets SET " +
+            "hopAckAt = COALESCE(hopAckAt, :timestampMs), " +
+            "status = CASE WHEN status IN ('PENDING', 'SENT', 'FAILED') THEN 'ACKNOWLEDGED' ELSE status END " +
+            "WHERE uuid = :uuid"
+    )
+    suspend fun recordHopAck(uuid: String, timestampMs: Long): Int
+
+    @Query(
+        "UPDATE sos_packets SET " +
+            "gatewayAckAt = COALESCE(gatewayAckAt, :timestampMs), " +
+            "cloudSynced = 1, " +
+            "status = CASE WHEN status IN ('PENDING', 'SENT', 'RELAYED', 'FAILED', 'ACKNOWLEDGED') THEN 'DELIVERED' ELSE status END " +
+            "WHERE uuid = :uuid"
+    )
+    suspend fun recordGatewayAck(uuid: String, timestampMs: Long): Int
+
+    @Query(
+        "UPDATE sos_packets SET " +
+            "responderAckAt = COALESCE(responderAckAt, :timestampMs), " +
+            "cloudSynced = 1, " +
+            "status = CASE WHEN status NOT IN ('CANCELLED', 'EXPIRED') THEN 'RESPONDED' ELSE status END " +
+            "WHERE uuid = :uuid"
+    )
+    suspend fun recordResponderAck(uuid: String, timestampMs: Long): Int
+
+    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND responderAckAt IS NULL AND status NOT IN ('CANCELLED', 'EXPIRED')")
+    suspend fun getAwaitingResponderAck(senderId: String): List<SosPacketEntity>
 
     @Query("DELETE FROM sos_packets WHERE timestamp < :cutoffTimestamp")
     suspend fun deleteOlderThan(cutoffTimestamp: Long)
@@ -64,6 +93,6 @@ interface SosPacketDao {
     @Query("UPDATE sos_packets SET cloudSynced = 1 WHERE uuid = :uuid")
     suspend fun markCloudSynced(uuid: String)
 
-    @Query("SELECT COUNT(*) FROM sos_packets WHERE cloudSynced = 0 AND status != 'DELIVERED' AND status != 'CANCELLED' AND status != 'EXPIRED'")
+    @Query("SELECT COUNT(*) FROM sos_packets WHERE cloudSynced = 0 AND status != 'DELIVERED' AND status != 'RESPONDED' AND status != 'CANCELLED' AND status != 'EXPIRED'")
     fun getPendingCloudSyncCountFlow(): Flow<Int>
 }

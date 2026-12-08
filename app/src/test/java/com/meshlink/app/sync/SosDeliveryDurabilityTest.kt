@@ -127,7 +127,7 @@ class SosDeliveryDurabilityTest {
         override suspend fun updateStatusIfNotTerminal(uuid: String, status: String) = synchronized(lock) {
             writeAll(
                 readAll().map {
-                    if (it.uuid == uuid && it.status != "DELIVERED" && it.status != "ACKNOWLEDGED") {
+                    if (it.uuid == uuid && it.status != "DELIVERED" && it.status != "ACKNOWLEDGED" && it.status != "RESPONDED") {
                         it.copy(status = status)
                     } else {
                         it
@@ -169,9 +169,58 @@ class SosDeliveryDurabilityTest {
         override suspend fun markCloudSynced(uuid: String) = synchronized(lock) {
             writeAll(readAll().map { if (it.uuid == uuid) it.copy(cloudSynced = true) else it })
         }
+        override suspend fun recordHopAck(uuid: String, timestampMs: Long): Int = synchronized(lock) {
+            var count = 0
+            writeAll(
+                readAll().map {
+                    if (it.uuid == uuid) {
+                        count++
+                        it.copy(
+                            hopAckAt = it.hopAckAt ?: timestampMs,
+                            status = if (it.status in setOf("PENDING", "SENT", "FAILED")) "ACKNOWLEDGED" else it.status
+                        )
+                    } else it
+                }
+            )
+            count
+        }
+        override suspend fun recordGatewayAck(uuid: String, timestampMs: Long): Int = synchronized(lock) {
+            var count = 0
+            writeAll(
+                readAll().map {
+                    if (it.uuid == uuid) {
+                        count++
+                        it.copy(
+                            gatewayAckAt = it.gatewayAckAt ?: timestampMs,
+                            cloudSynced = true,
+                            status = if (it.status in setOf("PENDING", "SENT", "RELAYED", "FAILED", "ACKNOWLEDGED")) "DELIVERED" else it.status
+                        )
+                    } else it
+                }
+            )
+            count
+        }
+        override suspend fun recordResponderAck(uuid: String, timestampMs: Long): Int = synchronized(lock) {
+            var count = 0
+            writeAll(
+                readAll().map {
+                    if (it.uuid == uuid) {
+                        count++
+                        it.copy(
+                            responderAckAt = it.responderAckAt ?: timestampMs,
+                            cloudSynced = true,
+                            status = if (it.status != "CANCELLED" && it.status != "EXPIRED") "RESPONDED" else it.status
+                        )
+                    } else it
+                }
+            )
+            count
+        }
+        override suspend fun getAwaitingResponderAck(senderId: String): List<SosPacketEntity> =
+            readAll().filter { it.senderId == senderId && it.responderAckAt == null && it.status != "CANCELLED" && it.status != "EXPIRED" }
         override fun getPendingCloudSyncCountFlow(): Flow<Int> =
             stateFlow.map { list ->
-                list.count { !it.cloudSynced && it.status != "DELIVERED" && it.status != "CANCELLED" && it.status != "EXPIRED" }
+                list.count { !it.cloudSynced && it.status != "DELIVERED" && it.status != "RESPONDED" && it.status != "CANCELLED" && it.status != "EXPIRED" }
             }
     }
 

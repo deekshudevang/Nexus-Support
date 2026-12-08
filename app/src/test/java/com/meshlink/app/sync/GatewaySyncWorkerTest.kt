@@ -557,4 +557,46 @@ class GatewaySyncWorkerTest {
         assertTrue("gatewayDeviceId must be local keyProvider deviceId (not senderId): $body", body.contains(""""gatewayDeviceId":"gateway-node-99""""))
         assertTrue("Relayed peer packet must report MESH_RELAY: $body", body.contains(""""originChannel":"MESH_RELAY""""))
     }
+
+    @Test
+    fun `doWork reconciles gatewayAck on receipts and responderAck on sos_acks downlinks`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        mockWebServer = server
+
+        val backendService = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(MeshBackendService::class.java)
+
+        every { keyProvider.deviceId } returns "local-gw-01"
+        val unsyncedSos = SosPacketEntity(
+            uuid = "sos-gw-resp-1",
+            senderId = "local-gw-01",
+            emergencyType = "FIRE",
+            severity = 5,
+            message = "Need ladder truck",
+            timestamp = 1795846000L,
+            status = "ACKNOWLEDGED",
+            hopAckAt = 1795846005000L,
+            cloudSynced = false
+        )
+        coEvery { sosDao.getAllPacketsBlocking() } returns listOf(unsyncedSos)
+        every { workerParams.inputData } returns Data.Builder().putBoolean(GatewaySyncWorker.KEY_PULL_DOWNLINKS, true).build()
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-gw-resp-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[],"sos_acks":[{"uuid":"sos-prev-acked-2","incident_status":"DISPATCHED","responder_status":"ACCEPTED","responder_ack_at":1795846123}]}""")
+        )
+
+        val worker = createWorker(service = backendService)
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+
+        coVerify(exactly = 1) { sosDao.markCloudSynced("sos-gw-resp-1") }
+        coVerify(exactly = 1) { sosDao.recordGatewayAck("sos-gw-resp-1", any()) }
+        coVerify(exactly = 1) { sosDao.recordResponderAck("sos-prev-acked-2", 1795846123000L) }
+    }
 }

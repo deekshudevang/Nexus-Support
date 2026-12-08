@@ -277,4 +277,61 @@ class SosOutboxDurabilityTest {
             db.close()
         }
     }
+
+    @Test
+    fun `ACK stages progress monotonically from QUEUED to HOP_ACKED to GATEWAY_ACKED to RESPONDER_ACKED`() = runTest {
+        val db = openDb()
+        try {
+            val dao = db.sosPacketDao()
+            val repo = SosRepositoryImpl(dao, localKeyProvider)
+
+            val meshSos = SosPacketData(
+                uuid = "ack-stage-mesh-1",
+                senderId = localKeyProvider.deviceId,
+                emergencyType = SosPacketData.EmergencyType.MEDICAL,
+                severity = 5,
+                timestamp = 1_750_010_000L,
+                status = SosPacketData.SosStatus.PENDING
+            )
+            assertTrue(repo.enqueueSos(meshSos))
+            assertEquals(SosPacketData.AckStage.QUEUED, repo.getSosByUuid("ack-stage-mesh-1")?.ackStage)
+
+            // 1. Hop-ACK from mesh peer
+            assertTrue(repo.recordHopAck("ack-stage-mesh-1", 1_750_010_100L))
+            val hopAcked = repo.getSosByUuid("ack-stage-mesh-1")!!
+            assertEquals(SosPacketData.AckStage.HOP_ACKED, hopAcked.ackStage)
+            assertEquals(1_750_010_100L, hopAcked.hopAckAt)
+            assertEquals(null, hopAcked.gatewayAckAt)
+
+            // 2. Gateway-ACK from cloud receipt
+            assertTrue(repo.recordGatewayAck("ack-stage-mesh-1", 1_750_010_200L))
+            val gwAcked = repo.getSosByUuid("ack-stage-mesh-1")!!
+            assertEquals(SosPacketData.AckStage.GATEWAY_ACKED, gwAcked.ackStage)
+            assertEquals(1_750_010_100L, gwAcked.hopAckAt)
+            assertEquals(1_750_010_200L, gwAcked.gatewayAckAt)
+
+            // 3. Responder-ACK from command downlink
+            assertTrue(repo.recordResponderAck("ack-stage-mesh-1", 1_750_010_300L))
+            // Late Hop-ACK or Gateway-ACK must never downgrade RESPONDED or overwrite timestamps
+            repo.recordHopAck("ack-stage-mesh-1", 9_999L)
+            repo.recordGatewayAck("ack-stage-mesh-1", 9_999L)
+            val respAcked = repo.getSosByUuid("ack-stage-mesh-1")!!
+            assertEquals(SosPacketData.AckStage.RESPONDER_ACKED, respAcked.ackStage)
+            assertEquals(SosPacketData.SosStatus.RESPONDED, respAcked.status)
+            assertEquals(1_750_010_100L, respAcked.hopAckAt)
+            assertEquals(1_750_010_200L, respAcked.gatewayAckAt)
+            assertEquals(1_750_010_300L, respAcked.responderAckAt)
+
+            // Direct cellular Gateway-ACK without mesh Hop-ACK preserves hopAckAt = null
+            val directSos = meshSos.copy(uuid = "ack-stage-direct-2")
+            assertTrue(repo.enqueueSos(directSos))
+            assertTrue(repo.recordGatewayAck("ack-stage-direct-2", 1_750_010_400L))
+            val directGw = repo.getSosByUuid("ack-stage-direct-2")!!
+            assertEquals(SosPacketData.AckStage.GATEWAY_ACKED, directGw.ackStage)
+            assertEquals(null, directGw.hopAckAt)
+            assertEquals(1_750_010_400L, directGw.gatewayAckAt)
+        } finally {
+            db.close()
+        }
+    }
 }

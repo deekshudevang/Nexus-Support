@@ -87,6 +87,8 @@ fun SosScreen(
 ) {
     val isBroadcasting by viewModel.isBroadcasting.collectAsState()
     val deliveryStatus by viewModel.deliveryStatus.collectAsState()
+    val activeSosRecord by viewModel.activeSosRecord.collectAsState()
+    val ackStage by viewModel.ackStage.collectAsState()
     val gpsFixAvailable by viewModel.gpsFixAvailable.collectAsState()
     val activeUplink by viewModel.activeUplink.collectAsState()
     val incidentType by viewModel.incidentType.collectAsState()
@@ -150,23 +152,37 @@ fun SosScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = when (deliveryStatus) {
-                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "Delivery confirmed: Peer ACK received"
-                            SosViewModel.SosDeliveryState.DELIVERED -> "Relayed to mesh peer"
-                            SosViewModel.SosDeliveryState.TRANSMITTING -> "Broadcasting (awaiting peer ACK)"
-                            SosViewModel.SosDeliveryState.PENDING -> "Enqueued: pending dispatch"
-                            SosViewModel.SosDeliveryState.FAILED -> "Transmission failed (retries exhausted)"
+                            SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED -> "Responder-ACK: Responder confirmed dispatch"
+                            SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED,
+                            SosViewModel.SosDeliveryState.DELIVERED -> "Gateway-ACK: Received by cloud command"
+                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "Hop-ACK: Relayed by mesh peer (awaiting gateway)"
+                            SosViewModel.SosDeliveryState.TRANSMITTING -> "Broadcasting (awaiting hop-ACK)"
+                            SosViewModel.SosDeliveryState.PENDING -> "Enqueued: waiting for peer or gateway"
+                            SosViewModel.SosDeliveryState.FAILED -> "Transmission paused (queued in durable outbox)"
                             SosViewModel.SosDeliveryState.EXPIRED -> "Signal expired"
                             SosViewModel.SosDeliveryState.IDLE -> "Idle"
                         },
                         color = when (deliveryStatus) {
-                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED,
+                            SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED,
+                            SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED,
                             SosViewModel.SosDeliveryState.DELIVERED -> MaterialTheme.colorScheme.tertiary
+                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> MaterialTheme.colorScheme.primary
                             SosViewModel.SosDeliveryState.FAILED,
                             SosViewModel.SosDeliveryState.EXPIRED -> errorColor
                             else -> MaterialTheme.colorScheme.onSurface
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SosAckStageStepper(
+                        stage = ackStage,
+                        hopAcked = activeSosRecord?.hopAckAt != null || deliveryStatus == SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED,
+                        gatewayAcked = activeSosRecord?.gatewayAckAt != null ||
+                            deliveryStatus == SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED ||
+                            deliveryStatus == SosViewModel.SosDeliveryState.DELIVERED,
+                        responderAcked = activeSosRecord?.responderAckAt != null ||
+                            deliveryStatus == SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -561,8 +577,14 @@ private fun ReceivedSosCard(alert: SosPacketData) {
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                val stageLabel = when (alert.ackStage) {
+                    SosPacketData.AckStage.RESPONDER_ACKED -> "Responder-ACK"
+                    SosPacketData.AckStage.GATEWAY_ACKED -> "Gateway-ACK"
+                    SosPacketData.AckStage.HOP_ACKED -> "Hop-ACK (${alert.hopCount}h)"
+                    SosPacketData.AckStage.QUEUED -> if (alert.hopCount == 0) "Queued (Direct)" else "Queued (${alert.hopCount}h)"
+                }
                 Text(
-                    text = if (alert.hopCount == 0) "Direct" else "Relayed (${alert.hopCount} hops)",
+                    text = stageLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -756,6 +778,55 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = textColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun SosAckStageStepper(
+    stage: SosPacketData.AckStage,
+    hopAcked: Boolean,
+    gatewayAcked: Boolean,
+    responderAcked: Boolean
+) {
+    val activeColor = MaterialTheme.colorScheme.tertiary
+    val relayColor = MaterialTheme.colorScheme.primary
+    val pendingColor = MaterialTheme.colorScheme.outlineVariant
+    val steps = listOf(
+        Triple("Queued", true, relayColor),
+        Triple("Hop-ACK", hopAcked, if (hopAcked) relayColor else pendingColor),
+        Triple("Gateway-ACK", gatewayAcked, if (gatewayAcked) activeColor else pendingColor),
+        Triple("Responder-ACK", responderAcked, if (responderAcked) activeColor else pendingColor)
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "SOS delivery stage: ${stage.name.replace('_', ' ').lowercase()}"
+            },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        steps.forEach { (label, completed, dotColor) ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (completed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (completed) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

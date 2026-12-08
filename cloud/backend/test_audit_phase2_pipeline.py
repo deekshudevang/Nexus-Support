@@ -410,3 +410,92 @@ def test_missing_sos_ack_returns_404_and_android_contract_replay():
         assert body["status"] == "success"
         assert body["synced_count"] == 1
         assert body["receipts"] == [{"uuid": sos_uuid, "status": "ACKNOWLEDGED", "synced": True}]
+
+
+def test_relayed_sos_status_normalizes_to_reported_and_returns_responder_ack_downlink():
+    """F8b/c: RELAYED SOS creates REPORTED incident (no 409 on transition) and responder acceptance emits sos_acks."""
+    from app.models.responder import ResponderModel
+
+    org_id = f"org-relayed-{uuid.uuid4().hex[:6]}"
+    cmd_hdrs = _make_commander_headers(org_id)
+    sos_uuid = f"relayed-sos-{uuid.uuid4().hex[:8]}"
+    resp_id = f"resp-{uuid.uuid4().hex[:6]}"
+    now = int(time.time())
+
+    with SessionLocal() as db:
+        if not db.query(ResponderModel).filter(ResponderModel.id == resp_id).first():
+            db.add(
+                ResponderModel(
+                    id=resp_id,
+                    callsign="ALPHA-9",
+                    responder_type="SAR",
+                    availability="AVAILABLE",
+                    device_id="resp-dev-9",
+                    organization_id=org_id,
+                    created_at=now,
+                )
+            )
+            db.commit()
+
+    with TestClient(app) as client:
+        r_sync = client.post(
+            "/api/v1/sync/sos",
+            json=[{
+                "uuid": sos_uuid,
+                "senderId": "victim-node-1",
+                "senderName": "Victim 1",
+                "emergencyType": "TRAPPED",
+                "severity": 5,
+                "latitude": 12.97,
+                "longitude": 77.59,
+                "gpsFixAvailable": True,
+                "message": "Relayed from deadzone",
+                "timestamp": now,
+                "status": "RELAYED",
+                "hopCount": 1,
+                "originChannel": "MESH_RELAY",
+                "gatewayDeviceId": "gateway-node-1",
+            }],
+            headers=_gw_headers(org_id, "gateway-node-1"),
+        )
+        assert r_sync.status_code == 200
+
+        with SessionLocal() as db:
+            inc = db.query(IncidentModel).filter(IncidentModel.id == sos_uuid).first()
+            assert inc is not None
+            assert inc.status == "REPORTED"
+
+        # Transition incident cleanly without 409
+        r_triage = client.post(
+            f"/api/v1/incidents/{sos_uuid}/transition",
+            json={"new_status": "TRIAGED"},
+            headers=cmd_hdrs,
+        )
+        assert r_triage.status_code == 200, r_triage.text
+
+        # Assign responder & accept -> next /sync/sos call returns sos_acks for the reporter/gateway
+        r_assign = client.post(
+            f"/api/v1/incidents/{sos_uuid}/assignments",
+            json={"responder_id": resp_id},
+            headers=cmd_hdrs,
+        )
+        assert r_assign.status_code in (200, 201), r_assign.text
+        asgn_id = r_assign.json()["id"]
+
+        r_accept = client.post(
+            f"/api/v1/sync/assignments/{asgn_id}/status",
+            json={"status": "ACCEPTED", "device_id": "resp-dev-9"},
+            headers=_gw_headers(org_id, "resp-dev-9"),
+        )
+        assert r_accept.status_code == 200, r_accept.text
+
+        r_poll = client.post(
+            "/api/v1/sync/sos",
+            json=[],
+            headers=_gw_headers(org_id, "victim-node-1"),
+        )
+        assert r_poll.status_code == 200
+        sos_acks = {item["uuid"]: item for item in r_poll.json()["sos_acks"]}
+        assert sos_uuid in sos_acks
+        assert sos_acks[sos_uuid]["responder_status"] == "ACCEPTED"
+        assert sos_acks[sos_uuid]["responder_ack_at"] is not None

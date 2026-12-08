@@ -34,6 +34,15 @@ interface SosRepository {
     /** Marks an active SOS packet as acknowledged by peer / mesh gateway. */
     suspend fun acknowledgeSos(uuid: String): Boolean
 
+    /** Records an authenticated mesh peer Hop-ACK timestamp and promotes pending status if non-terminal. */
+    suspend fun recordHopAck(uuid: String, timestampMs: Long = System.currentTimeMillis()): Boolean
+
+    /** Records cloud server Gateway-ACK ingestion timestamp (`cloudSynced = 1`). */
+    suspend fun recordGatewayAck(uuid: String, timestampMs: Long = System.currentTimeMillis()): Boolean
+
+    /** Records responder command-level acknowledgment (`Responder-ACK`). */
+    suspend fun recordResponderAck(uuid: String, timestampMs: Long = System.currentTimeMillis()): Boolean
+
     /** Cancels an active local SOS broadcast. */
     suspend fun cancelSos(uuid: String)
 
