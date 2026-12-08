@@ -420,6 +420,9 @@ def test_relayed_sos_status_normalizes_to_reported_and_returns_responder_ack_dow
     cmd_hdrs = _make_commander_headers(org_id)
     sos_uuid = f"relayed-sos-{uuid.uuid4().hex[:8]}"
     resp_id = f"resp-{uuid.uuid4().hex[:6]}"
+    gw_dev = f"gw-rel-{uuid.uuid4().hex[:6]}"
+    victim_dev = f"victim-rel-{uuid.uuid4().hex[:6]}"
+    resp_dev = f"resp-dev-{uuid.uuid4().hex[:6]}"
     now = int(time.time())
 
     with SessionLocal() as db:
@@ -427,10 +430,10 @@ def test_relayed_sos_status_normalizes_to_reported_and_returns_responder_ack_dow
             db.add(
                 ResponderModel(
                     id=resp_id,
-                    callsign="ALPHA-9",
+                    callsign=f"ALPHA-{uuid.uuid4().hex[:4]}",
                     responder_type="SAR",
                     availability="AVAILABLE",
-                    device_id="resp-dev-9",
+                    device_id=resp_dev,
                     organization_id=org_id,
                     created_at=now,
                 )
@@ -442,7 +445,7 @@ def test_relayed_sos_status_normalizes_to_reported_and_returns_responder_ack_dow
             "/api/v1/sync/sos",
             json=[{
                 "uuid": sos_uuid,
-                "senderId": "victim-node-1",
+                "senderId": victim_dev,
                 "senderName": "Victim 1",
                 "emergencyType": "TRAPPED",
                 "severity": 5,
@@ -454,11 +457,11 @@ def test_relayed_sos_status_normalizes_to_reported_and_returns_responder_ack_dow
                 "status": "RELAYED",
                 "hopCount": 1,
                 "originChannel": "MESH_RELAY",
-                "gatewayDeviceId": "gateway-node-1",
+                "gatewayDeviceId": gw_dev,
             }],
-            headers=_gw_headers(org_id, "gateway-node-1"),
+            headers=_gw_headers(org_id, gw_dev),
         )
-        assert r_sync.status_code == 200
+        assert r_sync.status_code == 200, r_sync.text
 
         with SessionLocal() as db:
             inc = db.query(IncidentModel).filter(IncidentModel.id == sos_uuid).first()
@@ -484,17 +487,17 @@ def test_relayed_sos_status_normalizes_to_reported_and_returns_responder_ack_dow
 
         r_accept = client.post(
             f"/api/v1/sync/assignments/{asgn_id}/status",
-            json={"status": "ACCEPTED", "device_id": "resp-dev-9"},
-            headers=_gw_headers(org_id, "resp-dev-9"),
+            json={"status": "ACCEPTED", "device_id": resp_dev},
+            headers=_gw_headers(org_id, resp_dev),
         )
         assert r_accept.status_code == 200, r_accept.text
 
         r_poll = client.post(
             "/api/v1/sync/sos",
             json=[],
-            headers=_gw_headers(org_id, "victim-node-1"),
+            headers=_gw_headers(org_id, victim_dev),
         )
-        assert r_poll.status_code == 200
+        assert r_poll.status_code == 200, r_poll.text
         sos_acks = {item["uuid"]: item for item in r_poll.json()["sos_acks"]}
         assert sos_uuid in sos_acks
         assert sos_acks[sos_uuid]["responder_status"] == "ACCEPTED"
