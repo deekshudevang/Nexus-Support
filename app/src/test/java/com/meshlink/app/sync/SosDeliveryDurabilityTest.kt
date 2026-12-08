@@ -491,4 +491,45 @@ class SosDeliveryDurabilityTest {
             assertTrue(entity.cloudSynced)
             assertEquals("DELIVERED", entity.status)
         }
+
+    @Test
+    fun `relayed SOS synced by gateway uses gateway keyProvider deviceId instead of victim senderId`() = runTest {
+        val storeFile = tempFolder.newFile("durability_relayed_attr.json")
+        val dao = FileBackedSosPacketDao(storeFile)
+        val sosRepo = SosRepositoryImpl(dao, keyProvider)
+
+        val relayedUuid = "sos-relayed-gateway-attr-001"
+        val victimSenderId = "remote-victim-07"
+        assertTrue(
+            sosRepo.enqueueSos(
+                SosPacketData(
+                    uuid = relayedUuid,
+                    senderId = victimSenderId,
+                    senderName = "Remote Victim",
+                    emergencyType = SosPacketData.EmergencyType.MEDICAL,
+                    severity = 5,
+                    latitude = 12.9716,
+                    longitude = 77.5946,
+                    message = "Relayed across mesh",
+                    timestamp = 1_750_003_000L,
+                    hopCount = 1,
+                    status = SosPacketData.SosStatus.RELAYED
+                )
+            )
+        )
+
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"receipts":[{"uuid":"$relayedUuid","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+        )
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(dao).doWork())
+        val req = mockWebServer.takeRequest()
+        assertEquals(testDeviceId, req.getHeader("X-Device-Id"))
+        val body = req.body.readUtf8()
+        assertTrue(body.contains(""""senderId":"$victimSenderId""""))
+        assertTrue(body.contains(""""gatewayDeviceId":"$testDeviceId""""))
+        assertTrue("gatewayDeviceId must differ from victim senderId", testDeviceId != victimSenderId)
+    }
 }

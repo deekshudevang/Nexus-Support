@@ -312,9 +312,8 @@ class GatewaySyncWorker private constructor(
                 return@withContext Result.success()
             }
 
-            val primaryDeviceId = packetsToSync.firstOrNull()?.senderId?.takeIf { it.isNotBlank() }
+            val primaryDeviceId = keyProvider.deviceId.takeIf { it.isNotBlank() }
                 ?: inputData.getString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
-                ?: allPackets.firstOrNull { it.senderId.isNotBlank() }?.senderId
                 ?: runCatching {
                     Settings.Secure.getString(applicationContext.contentResolver, Settings.Secure.ANDROID_ID)
                 }.getOrNull()?.takeIf { it.isNotBlank() }

@@ -508,4 +508,53 @@ class GatewaySyncWorkerTest {
         assertTrue(body.contains("peer-dev-02"))
         assertTrue(body.contains("Relay Node Beta"))
     }
+
+    @Test
+    fun `doWork attributes relayed peer SOS gatewayDeviceId and X-Device-Id to keyProvider deviceId rather than senderId`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        mockWebServer = server
+
+        val backendService = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(MeshBackendService::class.java)
+
+        every { keyProvider.deviceId } returns "gateway-node-99"
+        val relayedSos = SosPacketEntity(
+            uuid = "sos-relayed-attr-1",
+            senderId = "trapped-peer-42",
+            senderName = "Trapped Citizen",
+            emergencyType = "TRAPPED",
+            severity = 5,
+            latitude = 12.9716,
+            longitude = 77.5946,
+            message = "Need extraction",
+            timestamp = 1795846000L,
+            status = "RELAYED",
+            hopCount = 0,
+            cloudSynced = false
+        )
+        coEvery { sosDao.getAllPacketsBlocking() } returns listOf(relayedSos)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-relayed-attr-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+        )
+
+        val worker = createWorker(service = backendService)
+        val result = worker.doWork()
+        assertEquals(ListenableWorker.Result.success(), result)
+
+        val recorded = server.takeRequest()
+        assertEquals("/api/v1/sync/sos", recorded.path)
+        assertEquals("gateway-node-99", recorded.getHeader("X-Device-Id"))
+        val body = recorded.body.readUtf8()
+        assertTrue("Original senderId must be preserved: $body", body.contains(""""senderId":"trapped-peer-42""""))
+        assertTrue("gatewayDeviceId must be local keyProvider deviceId (not senderId): $body", body.contains(""""gatewayDeviceId":"gateway-node-99""""))
+        assertTrue("Relayed peer packet must report MESH_RELAY: $body", body.contains(""""originChannel":"MESH_RELAY""""))
+    }
 }
