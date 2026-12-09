@@ -8,18 +8,19 @@ import androidx.compose.ui.graphics.Color
 import com.meshlink.app.domain.model.ThemeMode
 
 private val MeshLinkDarkColorScheme = darkColorScheme(
-    primary             = Primary,
-    onPrimary           = TextOnPrimary,
+    // WCAG AA (>= 4.5:1) high-contrast foreground tokens on dark slate surfaces AND with paired on* colors
+    primary             = Color(0xFF60A5FA),
+    onPrimary           = Color(0xFF0B1220),
     primaryContainer    = PrimaryContainer,
     onPrimaryContainer  = TextPrimary,
 
-    secondary           = Secondary,
-    onSecondary         = TextOnPrimaryWhite,
+    secondary           = Color(0xFF38BDF8),
+    onSecondary         = Color(0xFF082032),
     secondaryContainer  = SecondaryContainer,
     onSecondaryContainer= TextPrimary,
 
-    tertiary            = Tertiary,
-    onTertiary          = TextOnPrimaryWhite,
+    tertiary            = Color(0xFF4ADE80),
+    onTertiary          = Color(0xFF052E16),
     tertiaryContainer   = TertiaryContainer,
     onTertiaryContainer = TextPrimary,
 
@@ -33,8 +34,8 @@ private val MeshLinkDarkColorScheme = darkColorScheme(
     outline             = Outline,
     outlineVariant      = OutlineVariant,
 
-    error               = StatusError,
-    onError             = TextOnPrimaryWhite,
+    error               = Color(0xFFF87171),
+    onError             = Color(0xFF450A0A),
     errorContainer      = EmergencyRedContainer,
     onErrorContainer    = TextPrimary,
 

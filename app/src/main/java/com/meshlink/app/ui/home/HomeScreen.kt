@@ -242,7 +242,7 @@ private fun BroadcastChannelRow(conversation: Conversation, onClick: () -> Unit)
                         shape = RoundedCornerShape(4.dp),
                         color = MaterialTheme.colorScheme.error
                     ) {
-                        Text(stringResource(R.string.nav_sos), color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.nav_sos), color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -492,25 +492,25 @@ private fun BroadcastToAllButton(onClick: () -> Unit) {
             Icon(
                 Icons.Default.WifiTethering,
                 contentDescription = null,
-                tint     = Color.White,
+                tint     = MaterialTheme.colorScheme.onSecondary,
                 modifier = Modifier.size(24.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text       = stringResource(R.string.home_broadcast_to_all),
                     style      = MaterialTheme.typography.titleSmall,
-                    color      = Color.White,
+                    color      = MaterialTheme.colorScheme.onSecondary,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text  = stringResource(R.string.home_alert_all_range),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f)
                 )
             }
             Text(
                 text       = "›",
-                color      = Color.White,
+                color      = MaterialTheme.colorScheme.onSecondary,
                 fontSize   = 24.sp,
                 fontWeight = FontWeight.Light
             )
@@ -574,7 +574,7 @@ private fun ActiveChannelRow(
                             shape = RoundedCornerShape(4.dp),
                             color = MaterialTheme.colorScheme.error
                         ) {
-                            Text(stringResource(R.string.nav_sos), color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.nav_sos), color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
                         }
                     }
                 }

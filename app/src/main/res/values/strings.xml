@@ -566,4 +566,7 @@
     <string name="sos_beacon_title">%1$s • %2$s (sev %3$d)</string>
     <string name="sos_beacon_reason">Reason: %1$s</string>
     <string name="sos_beacon_hash_meta">Hash %1$s • %2$s • %3$s</string>
+    <string name="admin_db_connected_cd">Cloud database connected</string>
+    <string name="admin_db_disconnected_cd">Cloud database disconnected</string>
+    <string name="disc_peer_icon_cd">Nearby mesh peer</string>
 </resources>

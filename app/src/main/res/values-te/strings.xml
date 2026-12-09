@@ -566,4 +566,7 @@
     <string name="sos_beacon_title">%1$s • %2$s (తీవ్రత %3$d)</string>
     <string name="sos_beacon_reason">కారణం: %1$s</string>
     <string name="sos_beacon_hash_meta">హ్యాష్ %1$s • %2$s • %3$s</string>
+    <string name="admin_db_connected_cd">క్లౌడ్ డేటాబేస్ కనెక్ట్ చేయబడింది</string>
+    <string name="admin_db_disconnected_cd">క్లౌడ్ డేటాబేస్ డిస్‌కనెక్ట్ అయింది</string>
+    <string name="disc_peer_icon_cd">సమీప మెష్ పీర్</string>
 </resources>

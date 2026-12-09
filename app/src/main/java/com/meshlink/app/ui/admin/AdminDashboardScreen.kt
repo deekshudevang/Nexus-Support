@@ -249,7 +249,13 @@ fun AdminDashboardScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(
                                     imageVector = if (uiState.health?.database_status == "ok") Icons.Default.CloudDone else Icons.Default.CloudOff,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (uiState.health?.database_status == "ok") {
+                                            R.string.admin_db_connected_cd
+                                        } else {
+                                            R.string.admin_db_disconnected_cd
+                                        }
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(stringResource(R.string.admin_system_health), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)

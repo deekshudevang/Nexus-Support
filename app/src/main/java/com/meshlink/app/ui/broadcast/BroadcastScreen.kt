@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -345,7 +347,8 @@ private fun BroadcastSendButton(
     val contentColor by animateColorAsState(
         targetValue = when {
             !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            else -> Color.White
+            isSent -> MaterialTheme.colorScheme.onPrimary
+            else -> MaterialTheme.colorScheme.onError
         },
         label = "contentColor"
     )
@@ -359,8 +362,9 @@ private fun BroadcastSendButton(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .clickable(enabled = enabled && !isSending && !isSent, onClick = onClick),
+                .clickable(enabled = enabled && !isSending && !isSent, role = Role.Button, onClick = onClick),
             shape = RoundedCornerShape(16.dp),
             color = containerColor
         ) {

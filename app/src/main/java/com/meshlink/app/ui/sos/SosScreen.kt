@@ -737,6 +737,11 @@ private fun SosInteractiveButton(
     val errorColor = MaterialTheme.colorScheme.error
     val primaryColor = MaterialTheme.colorScheme.primary
     val mainColor = if (isBroadcasting) errorColor else primaryColor
+    val mainContentColor = if (isBroadcasting) {
+        MaterialTheme.colorScheme.onError
+    } else {
+        MaterialTheme.colorScheme.onPrimary
+    }
 
     val holdBtnCd = stringResource(if (isBroadcasting) R.string.sos_cancel_sos_cd else R.string.sos_hold_send_cd)
     val holdActionLabel = stringResource(if (isBroadcasting) R.string.sos_stop_broadcast_label else R.string.sos_send_alert_label)
@@ -758,7 +763,7 @@ private fun SosInteractiveButton(
                 .scale(scale)
                 .clip(CircleShape)
                 .background(mainColor)
-                .border(3.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                .border(3.dp, mainContentColor.copy(alpha = 0.25f), CircleShape)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
@@ -786,7 +791,7 @@ private fun SosInteractiveButton(
                 if (isBroadcasting) {
                     Text(
                         text = stringResource(R.string.common_cancel_upper),
-                        color = Color.White,
+                        color = mainContentColor,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         lineHeight = 28.sp
@@ -794,7 +799,7 @@ private fun SosInteractiveButton(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.sos_hold_to_stop),
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = mainContentColor.copy(alpha = 0.9f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 1.sp
@@ -802,7 +807,7 @@ private fun SosInteractiveButton(
                 } else {
                     Text(
                         text = stringResource(R.string.nav_sos),
-                        color = Color.White,
+                        color = mainContentColor,
                         fontSize = 52.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp,
@@ -811,7 +816,7 @@ private fun SosInteractiveButton(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.sos_hold_to_send),
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = mainContentColor.copy(alpha = 0.9f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 1.sp
@@ -829,7 +834,7 @@ private fun SosInteractiveButton(
             CircularProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.size(212.dp),
-                color = Color.White,
+                color = mainContentColor,
                 strokeWidth = 5.dp,
                 trackColor = Color.Transparent
             )

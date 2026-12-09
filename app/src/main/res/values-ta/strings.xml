@@ -566,4 +566,7 @@
     <string name="sos_beacon_title">%1$s • %2$s (தீவிரம் %3$d)</string>
     <string name="sos_beacon_reason">காரணம்: %1$s</string>
     <string name="sos_beacon_hash_meta">ஹாஷ் %1$s • %2$s • %3$s</string>
+    <string name="admin_db_connected_cd">கிளவுட் தரவுத்தளம் இணைக்கப்பட்டுள்ளது</string>
+    <string name="admin_db_disconnected_cd">கிளவுட் தரவுத்தளம் துண்டிக்கப்பட்டது</string>
+    <string name="disc_peer_icon_cd">அருகிலுள்ள மெஷ் பயனர்</string>
 </resources>

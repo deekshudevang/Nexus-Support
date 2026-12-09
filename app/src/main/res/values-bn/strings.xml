@@ -566,4 +566,7 @@
     <string name="sos_beacon_title">%1$s • %2$s (তীব্রতা %3$d)</string>
     <string name="sos_beacon_reason">কারণ: %1$s</string>
     <string name="sos_beacon_hash_meta">হ্যাশ %1$s • %2$s • %3$s</string>
+    <string name="admin_db_connected_cd">ক্লাউড ডেটাবেস সংযুক্ত</string>
+    <string name="admin_db_disconnected_cd">ক্লাউড ডেটাবেস বিচ্ছিন্ন</string>
+    <string name="disc_peer_icon_cd">নিকটবর্তী মেশ পিয়ার</string>
 </resources>
