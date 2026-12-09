@@ -30,6 +30,7 @@ import com.meshlink.app.mesh.transport.MeshtasticTransport
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosNonceGenerator
 import com.meshlink.app.mesh.util.toBytes
+import com.meshlink.app.mesh.util.toJsonBytes
 import com.meshlink.app.mesh.util.toMeshPacket
 import io.mockk.every
 import io.mockk.mockk
@@ -426,7 +427,7 @@ class SosRadioFlapDurabilityTest {
         pendingRepoA.enqueue(
             com.meshlink.app.domain.model.PendingMessage(
                 id = "pend-f6a-targeted-1",
-                packetJson = targetedPacket.toBytes().decodeToString(),
+                packetJson = targetedPacket.toJsonBytes().decodeToString(),
                 targetDeviceId = keyProviderB.deviceId,
                 enqueuedAt = nowMs,
                 expiresAt = nowMs + 60_000L,

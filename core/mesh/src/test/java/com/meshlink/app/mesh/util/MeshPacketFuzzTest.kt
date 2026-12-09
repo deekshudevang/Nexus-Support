@@ -62,6 +62,10 @@ class MeshPacketFuzzTest {
             assertTrue(decoded.routeHistory.size <= MAX_ROUTE_HOPS)
             assertEquals(packet.routeHistory.take(MAX_ROUTE_HOPS), decoded.routeHistory)
             assertEquals(packet.senderName, decoded.senderName)
+
+            val jsonDecoded = packet.toJsonBytes().toMeshPacket()
+            assertNotNull("JSON v0 compat packet iter=$iter must deserialize cleanly", jsonDecoded)
+            assertEquals(packet.messageId, jsonDecoded!!.messageId)
         }
     }
 

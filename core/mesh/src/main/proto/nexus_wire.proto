@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package nexus.wire.v1;
+
+option java_package = "com.meshlink.app.mesh.wire";
+option java_outer_classname = "NexusWireProtos";
+option optimize_for = LITE_RUNTIME;
+
+enum WirePacketType {
+  WIRE_PACKET_UNSPECIFIED = 0;
+  WIRE_CHAT = 1;
+  WIRE_HANDSHAKE = 2;
+  WIRE_ROUTED_CHAT = 3;
+  WIRE_ACK = 4;
+  WIRE_BROADCAST = 5;
+  WIRE_SOS = 6;
+  WIRE_HEARTBEAT = 7;
+  WIRE_LOCATION_SYNC = 8;
+  WIRE_STATUS_UPDATE = 9;
+}
+
+enum WireSosEmergencyType {
+  WIRE_EMERGENCY_OTHER = 0;
+  WIRE_EMERGENCY_MEDICAL = 1;
+  WIRE_EMERGENCY_FIRE = 2;
+  WIRE_EMERGENCY_FLOOD = 3;
+  WIRE_EMERGENCY_EARTHQUAKE = 4;
+  WIRE_EMERGENCY_SECURITY = 5;
+  WIRE_EMERGENCY_TRAPPED = 6;
+  WIRE_EMERGENCY_LOST = 7;
+}
+
+enum WireSosStatus {
+  WIRE_SOS_PENDING = 0;
+  WIRE_SOS_SENT = 1;
+  WIRE_SOS_DELIVERED = 2;
+  WIRE_SOS_ACKNOWLEDGED = 3;
+  WIRE_SOS_FAILED = 4;
+  WIRE_SOS_EXPIRED = 5;
+  WIRE_SOS_CANCELLED = 6;
+  WIRE_SOS_RELAYED = 7;
+  WIRE_SOS_RESPONDED = 8;
+}
+
+enum WireContentEncoding {
+  WIRE_ENCODING_UTF8_TEXT = 0;
+  WIRE_ENCODING_COMPACT_SOS_PROTO = 1;
+  WIRE_ENCODING_AES_GCM_COMPACT_SOS = 2;
+  WIRE_ENCODING_AES_GCM_RAW = 3;
+  WIRE_ENCODING_ECIES_RAW = 4;
+}
+
+message CompactSosPayload {
+  bytes uuid_bytes = 1;
+  string uuid_text = 2;
+  string sender_id = 3;
+  string sender_name = 4;
+  WireSosEmergencyType emergency_type = 5;
+  uint32 severity = 6;
+  bool has_location = 7;
+  sint32 latitude_e7 = 8;
+  sint32 longitude_e7 = 9;
+  string message = 10;
+  uint64 timestamp_ms = 11;
+  uint32 hop_count = 12;
+  WireSosStatus status = 13;
+  string beacon_key = 14;
+}
+
+message NexusWirePacket {
+  WirePacketType type = 1;
+  bytes message_id_bytes = 2;
+  string message_id_text = 3;
+  string sender_id = 4;
+  string receiver_id = 5;
+  string origin_id = 6;
+  string final_dest_id = 7;
+  uint64 timestamp_ms = 8;
+  uint32 hop_count = 9;
+  // Encoded as (maxHops + 1) when != default 7; 0 means default 7.
+  uint32 max_hops_stored = 10;
+  sint32 priority = 11;
+  repeated string route_history = 12;
+  string sender_name = 13;
+  WireContentEncoding content_encoding = 14;
+  bytes raw_content = 15;
+}
