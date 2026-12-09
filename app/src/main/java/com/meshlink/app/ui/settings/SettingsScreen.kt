@@ -1,7 +1,9 @@
 package com.meshlink.app.ui.settings
 
 import com.meshlink.app.BuildConfig
+import com.meshlink.app.R
 import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
+import androidx.compose.ui.res.stringResource
 import com.meshlink.app.ui.components.KeystoreDegradationBanner
 import com.meshlink.app.ui.components.NexusCard
 
@@ -50,10 +52,10 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("App Settings", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -71,7 +73,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Hardware Integration",
+                text = stringResource(R.string.settings_hw_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -87,12 +89,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Wi-Fi Mesh (Google Nearby)",
+                            text = stringResource(R.string.settings_wifi_mesh),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Use device Wi-Fi/Bluetooth to route packets to nearby phones.",
+                            text = stringResource(R.string.settings_wifi_mesh_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -114,12 +116,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "LoRa Mesh (Meshtastic)",
+                            text = stringResource(R.string.settings_lora_mesh),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Use Bluetooth to forward packets through an external Meshtastic LoRa radio.",
+                            text = stringResource(R.string.settings_lora_mesh_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -134,7 +136,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Battery & Network",
+                text = stringResource(R.string.settings_battery_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -150,12 +152,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Battery Optimization",
+                            text = stringResource(R.string.settings_battery_opt),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Pause network scanning when battery is critically low.",
+                            text = stringResource(R.string.settings_battery_opt_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -176,12 +178,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Pause Mesh & Location Scanning",
+                            text = stringResource(R.string.settings_pause_mesh),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Master toggle to pause all background network discovery and location tracking.",
+                            text = stringResource(R.string.settings_pause_mesh_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -196,7 +198,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Offline Maps & Regions",
+                text = stringResource(R.string.settings_offline_maps_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -210,12 +212,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "20 km Local Area Maps",
+                            text = stringResource(R.string.settings_20km_maps),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Configure download radius (5-30 km), Wi-Fi only, auto-download, and cached storage.",
+                            text = stringResource(R.string.settings_20km_maps_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -224,7 +226,7 @@ fun SettingsScreen(
                         onClick = onOfflineMapsClick,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Manage")
+                        Text(stringResource(R.string.settings_manage))
                     }
                 }
             }
@@ -233,7 +235,7 @@ fun SettingsScreen(
 
             val themeMode by viewModel.themeMode.collectAsState()
             Text(
-                text = "Display & Contrast Theme",
+                text = stringResource(R.string.settings_theme_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -241,7 +243,7 @@ fun SettingsScreen(
             NexusCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Choose a theme suited to ambient visibility. Sunlight mode enforces high-contrast outdoors legibility.",
+                        text = stringResource(R.string.settings_theme_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -252,9 +254,9 @@ fun SettingsScreen(
                         com.meshlink.app.domain.model.ThemeMode.entries.forEach { mode ->
                             val selected = themeMode == mode
                             val label = when (mode) {
-                                com.meshlink.app.domain.model.ThemeMode.DARK -> "Dark"
-                                com.meshlink.app.domain.model.ThemeMode.LIGHT -> "Light"
-                                com.meshlink.app.domain.model.ThemeMode.SUNLIGHT -> "Sunlight"
+                                com.meshlink.app.domain.model.ThemeMode.DARK -> stringResource(R.string.settings_theme_dark)
+                                com.meshlink.app.domain.model.ThemeMode.LIGHT -> stringResource(R.string.settings_theme_light)
+                                com.meshlink.app.domain.model.ThemeMode.SUNLIGHT -> stringResource(R.string.settings_theme_sunlight)
                             }
                             if (selected) {
                                 Button(
@@ -282,7 +284,7 @@ fun SettingsScreen(
             val aiState by viewModel.aiState.collectAsState()
 
             Text(
-                text = "Offline AI Assistant",
+                text = stringResource(R.string.settings_ai_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -299,12 +301,12 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable Offline AI",
+                                text = stringResource(R.string.settings_ai_enable),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Status: ${aiState.name} (Strictly on-device, 0 network use)",
+                                text = stringResource(R.string.settings_ai_status_desc, aiState.name),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -328,10 +330,10 @@ fun SettingsScreen(
                     if (pendingHash != null) {
                         AlertDialog(
                             onDismissRequest = { viewModel.cancelPendingModelHash() },
-                            title = { Text("Confirm Model Integrity", fontWeight = FontWeight.Bold) },
+                            title = { Text(stringResource(R.string.settings_model_verify_title), fontWeight = FontWeight.Bold) },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Computed SHA-256 Checksum:")
+                                    Text(stringResource(R.string.settings_checksum_label))
                                     Text(
                                         text = pendingHash!!,
                                         style = MaterialTheme.typography.bodySmall,
@@ -339,7 +341,7 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Verify this checksum against the official model provider before loading into memory.",
+                                        text = stringResource(R.string.settings_checksum_hint),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -347,12 +349,12 @@ fun SettingsScreen(
                             },
                             confirmButton = {
                                 Button(onClick = { viewModel.confirmPendingModelHash() }) {
-                                    Text("Confirm & Load")
+                                    Text(stringResource(R.string.settings_confirm_load))
                                 }
                             },
                             dismissButton = {
                                 TextButton(onClick = { viewModel.cancelPendingModelHash() }) {
-                                    Text("Reject")
+                                    Text(stringResource(R.string.disc_reject))
                                 }
                             }
                         )
@@ -372,7 +374,13 @@ fun SettingsScreen(
                         val p = dlProgress!!
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Downloading ${p.modelId}: ${p.percent}% (${p.bytesDownloaded / 1024} KB / ${p.totalBytes / 1024} KB)",
+                                text = stringResource(
+                                    R.string.settings_downloading_pct,
+                                    p.modelId,
+                                    p.percent,
+                                    p.bytesDownloaded / 1024,
+                                    p.totalBytes / 1024
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -396,7 +404,11 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "${curated.sizeBytes / (1024 * 1024)} MB • SHA-256: ${curated.sha256Checksum.take(10)}...",
+                                    text = stringResource(
+                                        R.string.settings_model_meta,
+                                        curated.sizeBytes / (1024 * 1024),
+                                        curated.sha256Checksum.take(10)
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontFamily = FontFamily.Monospace
@@ -407,7 +419,7 @@ fun SettingsScreen(
                                 enabled = dlProgress == null,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("Download")
+                                Text(stringResource(R.string.common_download))
                             }
                         }
                     }
@@ -429,7 +441,7 @@ fun SettingsScreen(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Import Model (SAF)", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.settings_import_saf), style = MaterialTheme.typography.labelMedium)
                         }
 
                         OutlinedButton(
@@ -437,7 +449,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
-                            Text("Clear AI Data", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.settings_clear_ai), style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
@@ -448,7 +460,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                         ) {
-                            Text("Rollback to Previous Model", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.settings_rollback_model), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -459,7 +471,7 @@ fun SettingsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text("EMERGENCY AI KILL SWITCH", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
+                            Text(stringResource(R.string.settings_ai_kill_switch), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
                         }
                     }
                 }
@@ -468,7 +480,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Privacy & Diagnostics",
+                text = stringResource(R.string.settings_privacy_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -484,12 +496,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Crash & Diagnostic Reporting",
+                            text = stringResource(R.string.settings_crash_reporting),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Opt-in anonymous error reports to help diagnose crashes. Disabled by default to protect offline privacy and battery.",
+                            text = stringResource(R.string.settings_crash_reporting_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -514,7 +526,7 @@ fun SettingsScreen(
             var showGatewayKey by remember { mutableStateOf(false) }
 
             Text(
-                text = "Cloud Gateway Connectivity",
+                text = stringResource(R.string.settings_gateway_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -530,8 +542,8 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = urlInput,
                         onValueChange = { urlInput = it },
-                        label = { Text("Backend Base URL") },
-                        placeholder = { Text("http://192.168.1.4:8000/ or https://api.meshlink.app/") },
+                        label = { Text(stringResource(R.string.settings_backend_url)) },
+                        placeholder = { Text(stringResource(R.string.settings_backend_url_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -539,14 +551,16 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = keyInput,
                         onValueChange = { keyInput = it },
-                        label = { Text("Gateway API Key (Encrypted at rest)") },
+                        label = { Text(stringResource(R.string.settings_gateway_key_label)) },
                         singleLine = true,
                         visualTransformation = if (showGatewayKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showGatewayKey = !showGatewayKey }) {
                                 Icon(
                                     imageVector = if (showGatewayKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = if (showGatewayKey) "Hide gateway key" else "Show gateway key"
+                                    contentDescription = stringResource(
+                                        if (showGatewayKey) R.string.settings_hide_key else R.string.settings_show_key
+                                    )
                                 )
                             }
                         },
@@ -563,7 +577,13 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text(
-                                text = if (connectionTestState is ConnectionTestState.Testing) "Testing..." else "Test Connection",
+                                text = stringResource(
+                                    if (connectionTestState is ConnectionTestState.Testing) {
+                                        R.string.settings_testing
+                                    } else {
+                                        R.string.settings_test_connection
+                                    }
+                                ),
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -574,20 +594,20 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sync Now", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.settings_sync_now), fontWeight = FontWeight.SemiBold)
                         }
                     }
 
                     when (val state = connectionTestState) {
                         is ConnectionTestState.Success -> {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = "Connected", tint = MaterialTheme.colorScheme.tertiary)
+                                Icon(Icons.Filled.CheckCircle, contentDescription = stringResource(R.string.settings_connected), tint = MaterialTheme.colorScheme.tertiary)
                                 Text(state.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                         is ConnectionTestState.Error -> {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Filled.ErrorOutline, contentDescription = "Connection Error", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Filled.ErrorOutline, contentDescription = stringResource(R.string.settings_conn_error), tint = MaterialTheme.colorScheme.error)
                                 Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -597,22 +617,23 @@ fun SettingsScreen(
                     HorizontalDivider()
 
                     val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
-                    val lastSuccessLabel = syncTelemetry.lastSyncSuccessMs?.let { formatter.format(Date(it)) } ?: "Never"
-                    val lastAttemptLabel = syncTelemetry.lastSyncAttemptMs?.let { formatter.format(Date(it)) } ?: "Never"
+                    val neverLabel = stringResource(R.string.common_never)
+                    val lastSuccessLabel = syncTelemetry.lastSyncSuccessMs?.let { formatter.format(Date(it)) } ?: neverLabel
+                    val lastAttemptLabel = syncTelemetry.lastSyncAttemptMs?.let { formatter.format(Date(it)) } ?: neverLabel
 
                     Text(
-                        text = "Pending SOS uploads: $pendingSosCount",
+                        text = stringResource(R.string.settings_pending_sos, pendingSosCount),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Last successful sync: $lastSuccessLabel • Last attempt: $lastAttemptLabel",
+                        text = stringResource(R.string.settings_last_sync, lastSuccessLabel, lastAttemptLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (!syncTelemetry.lastError.isNullOrBlank()) {
                         Text(
-                            text = "Last sync error: ${syncTelemetry.lastError}",
+                            text = stringResource(R.string.settings_last_sync_error, syncTelemetry.lastError.orEmpty()),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -626,12 +647,12 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("Open Command & Admin Console", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_open_admin), fontWeight = FontWeight.Bold)
             }
 
             val keystoreStatus by KeystoreSecurityMonitor.status.collectAsState()
             Text(
-                text = "Keystore & Storage Security",
+                text = stringResource(R.string.settings_keystore_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -646,11 +667,11 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             Icons.Filled.CheckCircle,
-                            contentDescription = "Hardware Keystore Active",
+                            contentDescription = stringResource(R.string.settings_hw_keystore_cd),
                             tint = MaterialTheme.colorScheme.tertiary
                         )
                         Text(
-                            text = "Hardware AndroidKeyStore active for Tink AEAD and database passphrase.",
+                            text = stringResource(R.string.settings_hw_keystore_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -662,7 +683,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Debug Diagnostics",
+                    text = stringResource(R.string.settings_debug_section),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -673,7 +694,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                 ) {
-                    Text("View Diagnostics Dashboard", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_view_diag), fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -683,7 +704,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("View QA Debug Dashboard", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
+                    Text(stringResource(R.string.settings_view_qa), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onError)
                 }
             }
         }

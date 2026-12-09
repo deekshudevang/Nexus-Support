@@ -27,10 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.meshlink.app.R
 import com.meshlink.app.ui.chat.rememberAnimationsEnabled
 
 enum class ConnectivityBannerState {
@@ -49,12 +51,13 @@ fun ConnectionStatusChip(
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val label = when (state) {
-        ConnectivityBannerState.OFFLINE_MESH -> "Offline Mesh (0 peers)"
-        ConnectivityBannerState.MESH_READY -> "Mesh Ready ($connectedPeers)"
-        ConnectivityBannerState.GATEWAY_ONLINE -> "Gateway Online"
-        ConnectivityBannerState.SYNCING -> "Syncing..."
-        ConnectivityBannerState.ERROR -> "Sync Error"
+        ConnectivityBannerState.OFFLINE_MESH -> stringResource(R.string.status_offline_mesh)
+        ConnectivityBannerState.MESH_READY -> stringResource(R.string.status_mesh_ready, connectedPeers)
+        ConnectivityBannerState.GATEWAY_ONLINE -> stringResource(R.string.status_gateway_online)
+        ConnectivityBannerState.SYNCING -> stringResource(R.string.status_syncing)
+        ConnectivityBannerState.ERROR -> stringResource(R.string.status_sync_error)
     }
+    val statusSemantics = stringResource(R.string.status_connection_cd, label)
     val icon: ImageVector = when (state) {
         ConnectivityBannerState.OFFLINE_MESH -> Icons.Default.CloudOff
         ConnectivityBannerState.MESH_READY -> Icons.Default.Sensors
@@ -77,7 +80,7 @@ fun ConnectionStatusChip(
         modifier = modifier
             .defaultMinSize(minHeight = 32.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Connection status: $label"
+                contentDescription = statusSemantics
             }
     ) {
         if (animationsEnabled) {

@@ -48,11 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.meshlink.app.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meshlink.app.data.remote.IncidentStatusChainDto
 import com.meshlink.app.data.remote.ResponderDto
@@ -88,15 +90,15 @@ fun AdminDashboardScreen(
                 title = {
                     Column {
                         Text(
-                            text = "COMMAND & ADMIN CONSOLE",
+                            text = stringResource(R.string.admin_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (uiState.isAuthenticated) {
-                                "Cloud Connected (${uiState.operatorRole ?: "operator"})"
+                                stringResource(R.string.admin_cloud_connected, uiState.operatorRole ?: "operator")
                             } else {
-                                "Offline Local Queue Mode"
+                                stringResource(R.string.admin_offline_queue_mode)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -108,7 +110,7 @@ fun AdminDashboardScreen(
                         onClick = onNavigateBack,
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
@@ -117,7 +119,7 @@ fun AdminDashboardScreen(
                             onClick = { viewModel.refreshCloudData() },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Admin Data")
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.admin_refresh_cd))
                         }
                     }
                 },
@@ -139,26 +141,26 @@ fun AdminDashboardScreen(
                     NexusCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Operator Cloud Sign-In",
+                                text = stringResource(R.string.admin_signin_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Sign in to load live multi-device incidents, dispatch responders, and inspect system health. Local SOS packets stay visible offline.",
+                                text = stringResource(R.string.admin_signin_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             OutlinedTextField(
                                 value = usernameInput,
                                 onValueChange = { usernameInput = it },
-                                label = { Text("Username") },
+                                label = { Text(stringResource(R.string.admin_username_label)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = secretInput,
                                 onValueChange = { secretInput = it },
-                                label = { Text("Operator Token or Password") },
+                                label = { Text(stringResource(R.string.admin_token_label)) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
@@ -170,7 +172,10 @@ fun AdminDashboardScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text(if (uiState.isLoading) "CONNECTING..." else "CONNECT COMMAND CONSOLE", fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(if (uiState.isLoading) R.string.admin_connecting else R.string.admin_connect_btn),
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             if (uiState.hasSavedSession) {
                                 OutlinedButton(
@@ -186,7 +191,7 @@ fun AdminDashboardScreen(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("UNLOCK ENCRYPTED SESSION (${uiState.savedSessionUsername ?: "operator"})")
+                                    Text(stringResource(R.string.admin_unlock_session, uiState.savedSessionUsername ?: "operator"))
                                 }
                             }
                         }
@@ -247,14 +252,14 @@ fun AdminDashboardScreen(
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
-                                Text("SYSTEM HEALTH", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.admin_system_health), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             }
                             if (uiState.isAuthenticated) {
                                 OutlinedButton(
                                     onClick = { viewModel.signOut() },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("SIGN OUT")
+                                    Text(stringResource(R.string.admin_sign_out))
                                 }
                             }
                         }
@@ -262,25 +267,35 @@ fun AdminDashboardScreen(
                         val h = uiState.health
                         if (h != null) {
                             Text(
-                                text = "Backend: ${h.backend_status.uppercase()} | DB: ${h.database_status.uppercase()} | WS Clients: ${h.websocket_subscribers}",
+                                text = stringResource(
+                                    R.string.admin_health_line1,
+                                    h.backend_status.uppercase(),
+                                    h.database_status.uppercase(),
+                                    h.websocket_subscribers
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
-                                text = "Outbox Queue: ${h.outbox_queue_size} | Devices: ${h.devices.size} | Local Pending Sync: $pendingLocalCount",
+                                text = stringResource(
+                                    R.string.admin_health_line2,
+                                    h.outbox_queue_size,
+                                    h.devices.size,
+                                    pendingLocalCount
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             h.last_error?.let { lastErr ->
                                 Text(
-                                    text = "Last Error (${lastErr.source}): ${lastErr.message}",
+                                    text = stringResource(R.string.admin_last_error, lastErr.source, lastErr.message),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
                         } else {
                             Text(
-                                text = "Local Store-&-Forward Queue: $pendingLocalCount unsynced SOS packets",
+                                text = stringResource(R.string.admin_local_queue, pendingLocalCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -311,7 +326,7 @@ fun AdminDashboardScreen(
                 AdminDashboardTab.QUEUE -> {
                     item {
                         Text(
-                            text = "INCIDENT QUEUE (${incidents.size})",
+                            text = stringResource(R.string.admin_incident_queue, incidents.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -322,8 +337,8 @@ fun AdminDashboardScreen(
                         item {
                             EmptyStateView(
                                 icon = Icons.Default.Info,
-                                title = "No Incidents Recorded",
-                                message = "Distress signals synced to cloud or stored locally via mesh will appear here."
+                                title = stringResource(R.string.admin_no_incidents_title),
+                                message = stringResource(R.string.admin_no_incidents_msg)
                             )
                         }
                     } else {
@@ -352,7 +367,7 @@ fun AdminDashboardScreen(
                 AdminDashboardTab.DEVICES -> {
                     item {
                         Text(
-                            text = "ENROLLED DEVICES (${uiState.devices.size})",
+                            text = stringResource(R.string.admin_enrolled_devices, uiState.devices.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -362,8 +377,8 @@ fun AdminDashboardScreen(
                         item {
                             EmptyStateView(
                                 icon = Icons.Default.Info,
-                                title = "No Enrolled Devices",
-                                message = "Enrolled ECDSA field nodes and relays appear here once registered."
+                                title = stringResource(R.string.admin_no_devices_title),
+                                message = stringResource(R.string.admin_no_devices_msg)
                             )
                         }
                     } else {
@@ -384,7 +399,7 @@ fun AdminDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "CONSOLE ACCOUNTS (${uiState.users.size})",
+                                text = stringResource(R.string.admin_console_accounts, uiState.users.size),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -393,7 +408,7 @@ fun AdminDashboardScreen(
                                 onClick = { showCreateUserDialog = true },
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("NEW USER")
+                                Text(stringResource(R.string.admin_new_user))
                             }
                         }
                     }
@@ -401,8 +416,8 @@ fun AdminDashboardScreen(
                         item {
                             EmptyStateView(
                                 icon = Icons.Default.Info,
-                                title = "No Organization Users Visible",
-                                message = "Requires operator role with user management permissions."
+                                title = stringResource(R.string.admin_no_users_title),
+                                message = stringResource(R.string.admin_no_users_msg)
                             )
                         }
                     } else {
@@ -426,7 +441,7 @@ fun AdminDashboardScreen(
                             OutlinedTextField(
                                 value = auditFilterInput,
                                 onValueChange = { auditFilterInput = it },
-                                label = { Text("Event type filter (e.g. SOS_RECEIVED)") },
+                                label = { Text(stringResource(R.string.admin_audit_filter_label)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -434,7 +449,7 @@ fun AdminDashboardScreen(
                                 onClick = { viewModel.loadAuditLogs(auditFilterInput) },
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("FILTER")
+                                Text(stringResource(R.string.admin_filter_upper))
                             }
                         }
                     }
@@ -442,8 +457,8 @@ fun AdminDashboardScreen(
                         item {
                             EmptyStateView(
                                 icon = Icons.Default.Info,
-                                title = "No Audit Entries",
-                                message = "Tenant-scoped security and dispatch audit logs appear here."
+                                title = stringResource(R.string.admin_no_audit_title),
+                                message = stringResource(R.string.admin_no_audit_msg)
                             )
                         }
                     } else {
@@ -478,14 +493,14 @@ fun AdminDashboardScreen(
     if (closeTarget != null) {
         AlertDialog(
             onDismissRequest = { closeTargetIncidentId = null },
-            title = { Text("Close Incident (${closeTarget.take(8)})", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.admin_close_incident_title, closeTarget.take(8)), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter commander resolution notes before closing.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.admin_close_incident_desc), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = closeNotesInput,
                         onValueChange = { closeNotesInput = it },
-                        label = { Text("Resolution notes") },
+                        label = { Text(stringResource(R.string.admin_resolution_notes)) },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -501,7 +516,7 @@ fun AdminDashboardScreen(
                     enabled = closeNotesInput.trim().length >= 2,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("CLOSE INCIDENT")
+                    Text(stringResource(R.string.admin_close_incident_btn))
                 }
             },
             dismissButton = {
@@ -509,7 +524,7 @@ fun AdminDashboardScreen(
                     onClick = { closeTargetIncidentId = null },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("CANCEL")
+                    Text(stringResource(R.string.common_cancel_upper))
                 }
             }
         )
@@ -556,7 +571,7 @@ private fun AdminIncidentCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = sevColor, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "${incident.emergencyType} (SEV ${incident.severity})",
+                        text = stringResource(R.string.admin_incident_sev, incident.emergencyType, incident.severity),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = sevColor
@@ -571,12 +586,18 @@ private fun AdminIncidentCard(
             }
 
             Text(
-                text = incident.message.ifBlank { "Distress signal without message" },
+                text = incident.message.ifBlank { stringResource(R.string.admin_distress_no_msg) },
                 style = MaterialTheme.typography.bodyMedium
             )
 
             Text(
-                text = "From: ${incident.senderName} | ${incident.originChannel} (Hop ${incident.hopCount}) | ${timeFormatter.format(Date(normalizedMs))}",
+                text = stringResource(
+                    R.string.admin_incident_meta,
+                    incident.senderName,
+                    incident.originChannel,
+                    incident.hopCount,
+                    timeFormatter.format(Date(normalizedMs))
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontFamily = FontFamily.Monospace
@@ -598,7 +619,7 @@ private fun AdminIncidentCard(
                     onClick = onToggleChain,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text(if (isChainExpanded) "HIDE CHAIN" else "STATUS CHAIN")
+                    Text(stringResource(if (isChainExpanded) R.string.admin_hide_chain else R.string.admin_status_chain))
                 }
 
                 if (canCloudDispatch) {
@@ -606,14 +627,22 @@ private fun AdminIncidentCard(
                         onClick = onOpenAssignDialog,
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(if (incident.status in setOf("DISPATCHED", "ON_SCENE", "EN_ROUTE", "ACKNOWLEDGED")) "REASSIGN" else "ASSIGN")
+                        Text(
+                            stringResource(
+                                if (incident.status in setOf("DISPATCHED", "ON_SCENE", "EN_ROUTE", "ACKNOWLEDGED")) {
+                                    R.string.admin_reassign
+                                } else {
+                                    R.string.admin_assign
+                                }
+                            )
+                        )
                     }
                     Button(
                         onClick = onEscalate,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("ESCALATE")
+                        Text(stringResource(R.string.admin_escalate))
                     }
                 }
             }
@@ -623,7 +652,7 @@ private fun AdminIncidentCard(
                     onClick = onOpenCloseDialog,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("CLOSE WITH NOTES")
+                    Text(stringResource(R.string.admin_close_with_notes))
                 }
             }
 
@@ -631,22 +660,26 @@ private fun AdminIncidentCard(
                 HorizontalDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "LIFECYCLE STATUS CHAIN",
+                        text = stringResource(R.string.admin_lifecycle_chain),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    val pendingLabel = stringResource(R.string.common_pending)
                     chain.steps.forEach { step ->
                         val stepTs = step.timestamp?.let {
                             val ms = if (it < 1_000_000_000_000L) it * 1000 else it
                             timeFormatter.format(Date(ms))
-                        } ?: "Pending"
+                        } ?: pendingLabel
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${if (step.completed) "[OK]" else "[..]"} ${step.label}",
+                                text = stringResource(
+                                    if (step.completed) R.string.admin_chain_step_ok else R.string.admin_chain_step_pending,
+                                    step.label
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = if (step.completed) FontWeight.Bold else FontWeight.Normal
                             )
@@ -676,7 +709,10 @@ private fun ResponderPickerDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (isReassign) "Reassign Responder (${incidentId.take(8)})" else "Assign Responder (${incidentId.take(8)})",
+                text = stringResource(
+                    if (isReassign) R.string.admin_reassign_responder_title else R.string.admin_assign_responder_title,
+                    incidentId.take(8)
+                ),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -690,7 +726,7 @@ private fun ResponderPickerDialog(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(r.callsign, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.width(8.dp))
-                            Text("${r.responder_type} (${r.availability})")
+                            Text(stringResource(R.string.admin_responder_entry, r.responder_type, r.availability))
                         }
                     }
                 }
@@ -701,7 +737,7 @@ private fun ResponderPickerDialog(
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("CANCEL")
+                Text(stringResource(R.string.common_cancel_upper))
             }
         }
     )

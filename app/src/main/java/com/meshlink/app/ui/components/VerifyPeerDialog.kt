@@ -45,12 +45,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.meshlink.app.R
 import com.meshlink.app.crypto.session.HandshakeManager
 
 /**
@@ -77,6 +79,7 @@ fun VerifyPeerDialog(
     var enteredCode by remember(peerId) { mutableStateOf("") }
     var mismatchError by remember(peerId) { mutableStateOf<String?>(null) }
     var copiedNotice by remember(peerId) { mutableStateOf(false) }
+    val mismatchErrorText = stringResource(R.string.verify_mismatch_error)
 
     val formattedSas = remember(sasCode) {
         val clean = sasCode.filter { it.isDigit() }
@@ -94,7 +97,7 @@ fun VerifyPeerDialog(
         },
         title = {
             Text(
-                text = "Verify Peer Identity",
+                text = stringResource(R.string.verify_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -126,7 +129,7 @@ fun VerifyPeerDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Unverified peer: $peerName (${peerId.take(10)}). Compare QR or 6-digit code in person before trusting identity.",
+                            text = stringResource(R.string.verify_banner_msg, peerName, peerId.take(10)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -134,6 +137,7 @@ fun VerifyPeerDialog(
                 }
 
                 // Scannable QR Code with crisp white quiet zone
+                val qrCd = stringResource(R.string.verify_qr_cd, peerName)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color.White,
@@ -143,7 +147,7 @@ fun VerifyPeerDialog(
                         modifier = Modifier
                             .padding(12.dp)
                             .semantics {
-                                contentDescription = "QR verification code for $peerName"
+                                contentDescription = qrCd
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -178,7 +182,7 @@ fun VerifyPeerDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "6-DIGIT SAS SECURITY CODE",
+                            text = stringResource(R.string.verify_sas_heading),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
@@ -192,7 +196,7 @@ fun VerifyPeerDialog(
                         )
                         if (keyFingerprint.isNotBlank()) {
                             Text(
-                                text = "Key Fingerprint: $keyFingerprint",
+                                text = stringResource(R.string.verify_key_fingerprint, keyFingerprint),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,17 +204,21 @@ fun VerifyPeerDialog(
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
+                        val clipLabel = stringResource(R.string.verify_clipboard_label)
                         OutlinedButton(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("MeshLink SAS QR", qrPayload))
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(clipLabel, qrPayload))
                                 copiedNotice = true
                             },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (copiedNotice) "Copied Verification URI" else "Copy QR / SAS Code")
+                            Text(
+                                if (copiedNotice) stringResource(R.string.verify_copied_uri)
+                                else stringResource(R.string.verify_copy_code)
+                            )
                         }
                     }
                 }
@@ -221,8 +229,8 @@ fun VerifyPeerDialog(
                         enteredCode = it
                         mismatchError = null
                     },
-                    label = { Text("Enter 6-digit SAS or paste QR (optional)") },
-                    placeholder = { Text("e.g. $formattedSas") },
+                    label = { Text(stringResource(R.string.verify_input_label)) },
+                    placeholder = { Text(stringResource(R.string.verify_input_placeholder, formattedSas)) },
                     isError = mismatchError != null,
                     supportingText = mismatchError?.let { msg -> { Text(msg, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,
@@ -241,7 +249,7 @@ fun VerifyPeerDialog(
                             expectedFingerprint = keyFingerprint
                         )
                     ) {
-                        mismatchError = "Code does not match peer SAS or key fingerprint"
+                        mismatchError = mismatchErrorText
                     } else {
                         onConfirmVerified()
                     }
@@ -250,7 +258,7 @@ fun VerifyPeerDialog(
             ) {
                 Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Confirm Match & Verify")
+                Text(stringResource(R.string.verify_confirm_btn))
             }
         },
         dismissButton = {
@@ -258,7 +266,7 @@ fun VerifyPeerDialog(
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
         containerColor = MaterialTheme.colorScheme.surface,

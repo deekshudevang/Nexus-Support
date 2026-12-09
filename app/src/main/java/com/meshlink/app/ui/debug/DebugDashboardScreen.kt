@@ -8,8 +8,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.VectorClock
 import kotlinx.coroutines.flow.collectLatest
 
@@ -25,10 +27,10 @@ fun DebugDashboardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Mesh Debug Dashboard") },
+                title = { Text(stringResource(R.string.debug_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -48,10 +50,10 @@ fun DebugDashboardScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Processed Events Cache Size", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.debug_cache_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "$processedCount events deduplicated",
+                        text = stringResource(R.string.debug_events_dedup, processedCount),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
@@ -60,11 +62,11 @@ fun DebugDashboardScreen(
             
             Spacer(modifier = Modifier.height(24.dp))
             
-            Text("Current VectorClock Matrix", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.debug_vector_clock), style = MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(8.dp))
             
             if (vectorClocks.isEmpty()) {
-                Text("No clock states known yet.")
+                Text(stringResource(R.string.debug_no_clocks))
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -92,7 +94,7 @@ fun VectorClockItem(clock: VectorClock) {
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                text = "Seq: ${clock.sequenceNumber}",
+                text = stringResource(R.string.debug_seq, clock.sequenceNumber),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )

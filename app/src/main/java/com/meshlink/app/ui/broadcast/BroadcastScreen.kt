@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import com.meshlink.app.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,7 +107,7 @@ fun BroadcastScreen(
                     }
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        text = "Global Broadcast",
+                        text = stringResource(R.string.broadcast_title),
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Black,
@@ -113,7 +115,7 @@ fun BroadcastScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Message every node in the mesh network.\nUse only for critical alerts.",
+                        text = stringResource(R.string.broadcast_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -125,7 +127,7 @@ fun BroadcastScreen(
             Spacer(Modifier.height(40.dp))
 
             Text(
-                text = "MESSAGE CONTENT",
+                text = stringResource(R.string.broadcast_section),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
                 fontWeight = FontWeight.Bold,
@@ -154,11 +156,12 @@ fun BroadcastScreen(
                 ) {
                     if (state.message.isEmpty()) {
                         Text(
-                            text = "Type your broadcast message...",
+                            text = stringResource(R.string.broadcast_placeholder),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                     }
+                    val inputCd = stringResource(R.string.broadcast_input_cd)
                     BasicTextField(
                         value = state.message,
                         onValueChange = viewModel::onMessageChanged,
@@ -173,18 +176,19 @@ fun BroadcastScreen(
                         maxLines = 8,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = "Broadcast message input" }
+                            .semantics { contentDescription = inputCd }
                     )
                 }
             }
 
             state.error?.let { error ->
                 Spacer(Modifier.height(8.dp))
+                val errCd = stringResource(R.string.broadcast_error_cd, error)
                 Text(
                     text = error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Error: $error" }
+                    modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = errCd }
                 )
             }
 
@@ -206,7 +210,7 @@ fun BroadcastScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "${state.message.length} / 250",
+                    text = stringResource(R.string.broadcast_char_count, state.message.length),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium
@@ -256,7 +260,7 @@ private fun BroadcastTopBar(onBackClick: () -> Unit) {
         IconButton(onClick = onBackClick) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = stringResource(R.string.common_back),
                 tint = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -298,20 +302,20 @@ private fun SuccessCard() {
         ) {
             Icon(
                 Icons.Default.CheckCircle,
-                contentDescription = "Success",
+                contentDescription = stringResource(R.string.broadcast_success_cd),
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(36.dp)
             )
             Column {
                 Text(
-                    text = "Broadcast Delivered",
+                    text = stringResource(R.string.broadcast_delivered),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Network nodes have received your alert.",
+                    text = stringResource(R.string.broadcast_delivered_desc),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                 )
@@ -376,7 +380,7 @@ private fun BroadcastSendButton(
                         )
                         Spacer(Modifier.size(12.dp))
                         Text(
-                            text = "TRANSMITTING...",
+                            text = stringResource(R.string.broadcast_transmitting),
                             style = MaterialTheme.typography.titleMedium,
                             color = contentColor,
                             fontWeight = FontWeight.Black,
@@ -392,7 +396,7 @@ private fun BroadcastSendButton(
                         )
                         Spacer(Modifier.size(12.dp))
                         Text(
-                            text = "TRANSMISSION COMPLETE",
+                            text = stringResource(R.string.broadcast_complete),
                             style = MaterialTheme.typography.titleMedium,
                             color = contentColor,
                             fontWeight = FontWeight.Black,
@@ -408,7 +412,7 @@ private fun BroadcastSendButton(
                         )
                         Spacer(Modifier.size(12.dp))
                         Text(
-                            text = "SEND BROADCAST",
+                            text = stringResource(R.string.broadcast_send),
                             style = MaterialTheme.typography.titleMedium,
                             color = contentColor,
                             fontWeight = FontWeight.Black,

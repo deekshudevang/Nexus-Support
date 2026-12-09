@@ -59,21 +59,24 @@ val bottomNavItems = listOf(
         route          = Screen.Home.route,
         label          = "CHATS",
         selectedIcon   = Icons.Filled.Forum,
-        unselectedIcon = Icons.Outlined.Forum
+        unselectedIcon = Icons.Outlined.Forum,
+        labelRes       = com.meshlink.app.R.string.nav_chats
     ),
     BottomNavItem(
         screen         = Screen.Discovery,
         route          = Screen.Discovery.route,
         label          = "DISCOVER",
         selectedIcon   = Icons.Filled.WifiTethering,
-        unselectedIcon = Icons.Outlined.WifiTethering
+        unselectedIcon = Icons.Outlined.WifiTethering,
+        labelRes       = com.meshlink.app.R.string.nav_discover
     ),
     BottomNavItem(
         screen         = Screen.Map,
         route          = Screen.Map.route,
         label          = "MAP",
         selectedIcon   = Icons.Filled.Map,
-        unselectedIcon = Icons.Outlined.Map
+        unselectedIcon = Icons.Outlined.Map,
+        labelRes       = com.meshlink.app.R.string.nav_map
     ),
     BottomNavItem(
         screen         = Screen.AiAssistant,
@@ -89,7 +92,8 @@ val bottomNavItems = listOf(
         label          = "SOS",
         selectedIcon   = Icons.Filled.Warning,
         unselectedIcon = Icons.Filled.Warning,
-        isSos          = true
+        isSos          = true,
+        labelRes       = com.meshlink.app.R.string.nav_sos
     )
 )
 

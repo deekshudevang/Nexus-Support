@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.meshlink.app.R
 import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
 import com.meshlink.app.domain.map.MapBoundingBox
 import com.meshlink.app.domain.map.MapGridSnapper
@@ -164,17 +166,17 @@ fun MeshMapScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Mesh Topology Map", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.mesh_map_title), fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 actions = {
                     IconButton(onClick = onNavigateToDownloads) {
-                        Icon(Icons.Default.Download, contentDescription = "Offline Maps")
+                        Icon(Icons.Default.Download, contentDescription = stringResource(R.string.map_offline_title))
                     }
                     IconButton(onClick = { showFilterModal = true }) {
-                        Icon(Icons.Default.FilterList, contentDescription = "Filter")
+                        Icon(Icons.Default.FilterList, contentDescription = stringResource(R.string.common_filter))
                     }
                 }
             )
@@ -370,9 +372,9 @@ fun MeshMapScreen(
                             )
                             marker.title = node.name
                             marker.snippet = if (node.isDirect) {
-                                "Direct | Battery: ${node.batteryLevel}%"
+                                mapView.context.getString(R.string.mesh_map_direct_battery, node.batteryLevel)
                             } else {
-                                "${node.hopCount} Hops | Battery: ${node.batteryLevel}%"
+                                mapView.context.getString(R.string.mesh_map_hops_battery, node.hopCount, node.batteryLevel)
                             }
                             marker.setOnMarkerClickListener { _, _ ->
                                 selectedNode = node
@@ -420,7 +422,7 @@ fun MeshMapScreen(
 
                     if (!hasLocationPermission) {
                         MapWarningBanner(
-                            text = "Location permission needed for live GPS dot",
+                            text = stringResource(R.string.mesh_map_location_perm),
                             actionLabel = null,
                             onAction = null
                         )
@@ -461,6 +463,7 @@ fun MeshMapScreen(
                 }
 
                 // My Location FAB (48dp+ touch target)
+                val centerMapCd = stringResource(R.string.mesh_map_center_cd)
                 FloatingActionButton(
                     onClick = {
                         val overlay = mapViewRef?.tag as? MyLocationNewOverlay
@@ -476,11 +479,11 @@ fun MeshMapScreen(
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .semantics { contentDescription = "Center map on my location" },
+                        .semantics { contentDescription = centerMapCd },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
-                    Icon(Icons.Default.MyLocation, contentDescription = "My Location")
+                    Icon(Icons.Default.MyLocation, contentDescription = stringResource(R.string.mesh_map_my_location_cd))
                 }
 
                 // OpenStreetMap attribution pill (required ODbL)
@@ -499,7 +502,7 @@ fun MeshMapScreen(
                     elevation = 4.dp
                 ) {
                     MetricBadge(
-                        text = "Peers: ${uiState.nodes.size}",
+                        text = stringResource(R.string.mesh_map_peers_count, uiState.nodes.size),
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -507,9 +510,16 @@ fun MeshMapScreen(
                     if (uiState.nodes.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val gpsAvailLabel = stringResource(R.string.mesh_map_gps_avail)
+                            val noGpsLabel = stringResource(R.string.mesh_map_no_gps)
                             uiState.nodes.take(8).forEach { node ->
                                 val dotColor = Color(peerColors[node.id] ?: PEER_HUMAN_PALETTE.first())
                                 val hasGps = isValidCoordinate(node.latitude, node.longitude)
+                                val inspectCd = stringResource(
+                                    R.string.mesh_map_inspect_peer_cd,
+                                    node.name,
+                                    if (hasGps) gpsAvailLabel else noGpsLabel
+                                )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -525,7 +535,7 @@ fun MeshMapScreen(
                                             selectedNode = node
                                         }
                                         .semantics {
-                                            contentDescription = "Inspect peer ${node.name}, ${if (hasGps) "GPS available" else "No GPS"}"
+                                            contentDescription = inspectCd
                                         }
                                 ) {
                                     Box(
@@ -537,7 +547,7 @@ fun MeshMapScreen(
                                             )
                                     )
                                     Text(
-                                        text = if (hasGps) node.name else "${node.name} (No GPS)",
+                                        text = if (hasGps) node.name else stringResource(R.string.mesh_map_peer_no_gps, node.name),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -546,7 +556,7 @@ fun MeshMapScreen(
                             }
                             if (uiState.nodes.size > 8) {
                                 Text(
-                                    text = "and ${uiState.nodes.size - 8} more...",
+                                    text = stringResource(R.string.mesh_map_more_peers, uiState.nodes.size - 8),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -557,7 +567,7 @@ fun MeshMapScreen(
                     if (uiState.pendingMessagesCount > 0) {
                         Spacer(modifier = Modifier.height(12.dp))
                         MetricBadge(
-                            text = "Pending: ${uiState.pendingMessagesCount}",
+                            text = stringResource(R.string.mesh_map_pending_count, uiState.pendingMessagesCount),
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -579,14 +589,14 @@ fun MeshMapScreen(
                         .padding(24.dp)
                 ) {
                     Text(
-                        text = "Topology Filter",
+                        text = stringResource(R.string.mesh_map_topo_filter),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                     Text(
-                        text = "Displaying nodes up to ${uiState.currentHopLimit} RF hops away.",
+                        text = stringResource(R.string.mesh_map_hop_limit_desc, uiState.currentHopLimit),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 16.dp)
@@ -627,7 +637,7 @@ fun MeshMapScreen(
                                 .background(activePeerColor, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = "Peer", tint = Color.White)
+                            Icon(Icons.Default.Person, contentDescription = stringResource(R.string.diag_peer_fallback), tint = Color.White)
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
@@ -637,7 +647,11 @@ fun MeshMapScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (activeNode.isDirect) "Direct Connection" else "${activeNode.hopCount} Hops Away",
+                                text = if (activeNode.isDirect) {
+                                    stringResource(R.string.mesh_map_direct_conn)
+                                } else {
+                                    stringResource(R.string.mesh_map_hops_away, activeNode.hopCount)
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (activeNode.isDirect) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -647,25 +661,25 @@ fun MeshMapScreen(
                     
                     NexusCard(elevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.mesh_map_details), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(8.dp))
                             
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Battery Level:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.mesh_map_battery_level), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${activeNode.batteryLevel}%", fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Last Seen:", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Just now", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.mesh_map_last_seen), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.mesh_map_just_now), fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Coordinates:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.mesh_map_coordinates), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val coordText = if (isValidCoordinate(activeNode.latitude, activeNode.longitude)) {
                                     "${String.format(Locale.US, "%.4f", activeNode.latitude)}, ${String.format(Locale.US, "%.4f", activeNode.longitude)}"
                                 } else {
-                                    "Awaiting GPS fix"
+                                    stringResource(R.string.mesh_map_awaiting_gps)
                                 }
                                 Text(coordText, fontWeight = FontWeight.Bold)
                             }
@@ -713,31 +727,32 @@ internal fun MapTileStatusChip(
 ) {
     val (label, icon, borderColor, contentColor) = when {
         downloadProgressPct != null -> Quadruple(
-            "Downloading $downloadProgressPct%",
+            stringResource(R.string.mesh_map_pill_downloading, downloadProgressPct),
             Icons.Default.Download,
             MaterialTheme.colorScheme.primary,
             MaterialTheme.colorScheme.primary
         )
         offlineMapCount > 0 -> Quadruple(
-            "Offline map ready ($offlineMapCount)",
+            stringResource(R.string.mesh_map_pill_ready, offlineMapCount),
             Icons.Default.OfflinePin,
             MaterialTheme.colorScheme.tertiary,
             MaterialTheme.colorScheme.tertiary
         )
         hasNetwork -> Quadruple(
-            "Using online tiles",
+            stringResource(R.string.mesh_map_pill_online),
             Icons.Default.Public,
             MaterialTheme.colorScheme.outline,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
         else -> Quadruple(
-            "No map for this area",
+            stringResource(R.string.mesh_map_pill_none),
             Icons.Default.CloudOff,
             MaterialTheme.colorScheme.error,
             MaterialTheme.colorScheme.error
         )
     }
 
+    val mapPillCd = stringResource(R.string.mesh_map_pill_cd, label)
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -745,7 +760,7 @@ internal fun MapTileStatusChip(
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "Map status: $label. Tap to manage offline maps." }
+            .semantics { contentDescription = mapPillCd }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -785,7 +800,7 @@ internal fun OutsideDownloadedAreaBanner(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "Outside your downloaded map",
+                text = stringResource(R.string.mesh_map_outside_downloaded),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -795,13 +810,13 @@ internal fun OutsideDownloadedAreaBanner(
                 onClick = onRecenter,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("Re-center")
+                Text(stringResource(R.string.mesh_map_recenter))
             }
             TextButton(
                 onClick = onDownloadArea,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("Download")
+                Text(stringResource(R.string.common_download))
             }
         }
     }
@@ -844,14 +859,15 @@ internal fun MapWarningBanner(
 
 @Composable
 internal fun OsmAttributionBadge(modifier: Modifier = Modifier) {
+    val osmCd = stringResource(R.string.mesh_map_osm_cd)
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.semantics { contentDescription = "Map data copyright OpenStreetMap contributors" }
+        modifier = modifier.semantics { contentDescription = osmCd }
     ) {
         Text(
-            text = "© OpenStreetMap contributors",
+            text = stringResource(R.string.mesh_map_osm_text),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

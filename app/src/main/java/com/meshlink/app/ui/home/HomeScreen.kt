@@ -36,12 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.R
 import com.meshlink.app.ui.components.MeshAvatar
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -78,7 +80,7 @@ fun HomeScreen(
 
         LazyColumn(modifier = Modifier.weight(1f)) {
             item {
-                SectionLabel("BROADCAST CHANNEL")
+                SectionLabel(stringResource(R.string.home_broadcast_section))
                 if (conversations.isNotEmpty()) {
                     val broadcast = conversations.first()
                     BroadcastChannelRow(
@@ -104,14 +106,14 @@ fun HomeScreen(
             item { AssignmentsBannerButton(onClick = onAssignmentsClick) }
             item { AdminConsoleBannerButton(onClick = onAdminDashboardClick) }
             item { BroadcastToAllButton(onClick = onBroadcastClick) }
-            item { SectionLabel("ACTIVE CHANNELS") }
+            item { SectionLabel(stringResource(R.string.home_active_channels)) }
 
             if (conversations.isEmpty()) {
                 item {
                     EmptyStateView(
                         icon = Icons.Default.Info,
-                        title = "No active channels",
-                        message = "Connected peers will appear here when they send messages.",
+                        title = stringResource(R.string.home_no_channels_title),
+                        message = stringResource(R.string.home_no_channels_msg),
                         modifier = Modifier.padding(top = 16.dp)
                     )
                 }
@@ -158,11 +160,11 @@ private fun ChatListHeader(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         val (headerColor, headerText) = when (networkState) {
-            MeshNetworkState.SECURE_ACTIVE -> MaterialTheme.colorScheme.primary to "SECURE MESH"
-            MeshNetworkState.CONNECTED -> MaterialTheme.colorScheme.primary to "MESH ACTIVE"
-            MeshNetworkState.CONNECTING -> MaterialTheme.colorScheme.secondary to "CONNECTING"
-            MeshNetworkState.SCANNING -> MaterialTheme.colorScheme.onSurfaceVariant to "SCANNING"
-            MeshNetworkState.PAUSED -> Color.Gray to "MESH PAUSED"
+            MeshNetworkState.SECURE_ACTIVE -> MaterialTheme.colorScheme.primary to stringResource(R.string.home_mesh_secure_active)
+            MeshNetworkState.CONNECTED -> MaterialTheme.colorScheme.primary to stringResource(R.string.home_mesh_active)
+            MeshNetworkState.CONNECTING -> MaterialTheme.colorScheme.secondary to stringResource(R.string.home_mesh_connecting)
+            MeshNetworkState.SCANNING -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.home_mesh_scanning)
+            MeshNetworkState.PAUSED -> Color.Gray to stringResource(R.string.home_mesh_paused)
         }
 
         Row(
@@ -192,7 +194,7 @@ private fun ChatListHeader(
             IconButton(onClick = onSettingsClick) {
                 Icon(
                     Icons.Default.Edit,
-                    contentDescription = "Edit profile",
+                    contentDescription = stringResource(R.string.home_edit_profile_cd),
                     tint     = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
@@ -240,7 +242,7 @@ private fun BroadcastChannelRow(conversation: Conversation, onClick: () -> Unit)
                         shape = RoundedCornerShape(4.dp),
                         color = MaterialTheme.colorScheme.error
                     ) {
-                        Text("SOS", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.nav_sos), color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -272,8 +274,8 @@ private fun EmptyBroadcastRow() {
     ) {
         EmptyStateView(
             icon = Icons.Default.Info,
-            title = "No Broadcasts",
-            message = "Global network alerts will appear here."
+            title = stringResource(R.string.home_no_broadcasts_title),
+            message = stringResource(R.string.home_no_broadcasts_msg)
         )
     }
 }
@@ -292,14 +294,14 @@ private fun NetworkStatusSection(
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Text(
-            text          = "NETWORK STATUS",
+            text          = stringResource(R.string.home_network_status),
             style         = MaterialTheme.typography.labelLarge,
             color         = MaterialTheme.colorScheme.onSurfaceVariant,
             letterSpacing = 1.sp
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text       = "$peerCount PEERS",
+            text       = stringResource(R.string.home_peers_upper, peerCount),
             style      = MaterialTheme.typography.displayMedium,
             color      = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.ExtraBold
@@ -310,11 +312,11 @@ private fun NetworkStatusSection(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val (statusColor, statusText) = when (networkState) {
-                MeshNetworkState.SECURE_ACTIVE -> MaterialTheme.colorScheme.tertiary to "SECURE MESH ACTIVE"
-                MeshNetworkState.CONNECTED -> MaterialTheme.colorScheme.primary to "MESH CONNECTED"
-                MeshNetworkState.CONNECTING -> MaterialTheme.colorScheme.secondary to "CONNECTING..."
-                MeshNetworkState.SCANNING -> MaterialTheme.colorScheme.onSurfaceVariant to "SCANNING FOR PEERS"
-                MeshNetworkState.PAUSED -> Color.Gray to "OFFLINE (PAUSED)"
+                MeshNetworkState.SECURE_ACTIVE -> MaterialTheme.colorScheme.tertiary to stringResource(R.string.home_status_secure_active)
+                MeshNetworkState.CONNECTED -> MaterialTheme.colorScheme.primary to stringResource(R.string.home_status_connected)
+                MeshNetworkState.CONNECTING -> MaterialTheme.colorScheme.secondary to stringResource(R.string.home_status_connecting)
+                MeshNetworkState.SCANNING -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.home_status_scanning)
+                MeshNetworkState.PAUSED -> Color.Gray to stringResource(R.string.home_status_paused)
             }
             Box(
                 modifier = Modifier
@@ -344,7 +346,7 @@ private fun NetworkStatusSection(
                         .background(MaterialTheme.colorScheme.secondary)
                 )
                 Text(
-                    text       = "$pendingCount PENDING (STORE & FORWARD)",
+                    text       = stringResource(R.string.home_pending_store_forward, pendingCount),
                     style      = MaterialTheme.typography.labelLarge,
                     color      = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.Bold,
@@ -372,19 +374,19 @@ private fun NetworkStatusSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Scanning Paused",
+                                text = stringResource(R.string.home_scanning_paused_title),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Battery is critically low.",
+                                text = stringResource(R.string.home_battery_low_msg),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
                         androidx.compose.material3.TextButton(onClick = onResumeClick) {
-                            Text("RESUME", color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(stringResource(R.string.home_resume), color = MaterialTheme.colorScheme.onErrorContainer)
                         }
                     }
                 }
@@ -417,13 +419,13 @@ private fun AssignmentsBannerButton(onClick: () -> Unit) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "FIELD DISPATCHES",
+                    text = stringResource(R.string.home_field_dispatches),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Review emergency incident orders & update field status",
+                    text = stringResource(R.string.home_field_dispatches_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
@@ -456,13 +458,13 @@ private fun AdminConsoleBannerButton(onClick: () -> Unit) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "COMMAND ADMIN CONSOLE",
+                    text = stringResource(R.string.home_admin_console),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Incident queue, status chains, dispatch & system health",
+                    text = stringResource(R.string.home_admin_console_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
@@ -495,13 +497,13 @@ private fun BroadcastToAllButton(onClick: () -> Unit) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text       = "Broadcast to All",
+                    text       = stringResource(R.string.home_broadcast_to_all),
                     style      = MaterialTheme.typography.titleSmall,
                     color      = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text  = "Alert all nodes in range",
+                    text  = stringResource(R.string.home_alert_all_range),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f)
                 )
@@ -572,7 +574,7 @@ private fun ActiveChannelRow(
                             shape = RoundedCornerShape(4.dp),
                             color = MaterialTheme.colorScheme.error
                         ) {
-                            Text("SOS", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.nav_sos), color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -582,7 +584,7 @@ private fun ActiveChannelRow(
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            text     = "OFFLINE",
+                            text     = stringResource(R.string.common_offline),
                             style    = MaterialTheme.typography.labelSmall,
                             color    = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

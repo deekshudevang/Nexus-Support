@@ -11,9 +11,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.EmergencyGuide
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,10 +38,10 @@ fun EmergencyGuideScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Emergency Guides") },
+                    title = { Text(stringResource(R.string.guide_title)) },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                         }
                     }
                 )
@@ -49,7 +51,7 @@ fun EmergencyGuideScreen(
                     onClick = onNavigateToAi,
                     containerColor = MaterialTheme.colorScheme.primary
                 ) {
-                    Icon(Icons.Default.Mic, "AI Assistant")
+                    Icon(Icons.Default.Mic, stringResource(R.string.guide_ai_assistant_cd))
                 }
             }
         ) { padding ->
@@ -64,8 +66,8 @@ fun EmergencyGuideScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    placeholder = { Text("Search guides (e.g. CPR, Fire)...") },
-                    leadingIcon = { Icon(Icons.Default.Search, "Search") },
+                    placeholder = { Text(stringResource(R.string.guide_search_placeholder)) },
+                    leadingIcon = { Icon(Icons.Default.Search, stringResource(R.string.guide_search_cd)) },
                     singleLine = true
                 )
 
@@ -111,7 +113,7 @@ fun GuideCard(guide: EmergencyGuide, onClick: () -> Unit) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${guide.steps.size} steps",
+                    text = stringResource(R.string.guide_step_count, guide.steps.size),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -132,7 +134,7 @@ fun GuideDetailScreen(
                 title = { Text(guide.title) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 }
             )
@@ -155,9 +157,9 @@ fun GuideDetailScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Warning, contentDescription = "Warning")
+                                Icon(Icons.Default.Warning, contentDescription = stringResource(R.string.common_warning))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Critical Warnings", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.guide_critical_warnings), fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             guide.warnings.forEach { warning ->
@@ -169,7 +171,7 @@ fun GuideDetailScreen(
             }
 
             item {
-                Text("Step-by-Step Instructions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.guide_step_instructions), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(16.dp))
             }
 

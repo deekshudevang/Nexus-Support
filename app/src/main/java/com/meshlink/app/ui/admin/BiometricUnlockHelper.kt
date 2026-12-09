@@ -7,6 +7,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
+import com.meshlink.app.R
 
 /**
  * Uses platform [BiometricPrompt] / [KeyguardManager] on Android 9+ to gate saved admin token
@@ -30,8 +31,8 @@ object BiometricUnlockHelper {
     @Suppress("DEPRECATION")
     fun authenticateIfEnrolled(
         context: Context,
-        title: String = "Unlock Command Console Session",
-        subtitle: String = "Verify identity to decrypt saved operator session",
+        title: String = context.getString(R.string.biometric_title),
+        subtitle: String = context.getString(R.string.biometric_subtitle),
         onAuthenticated: () -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -54,8 +55,8 @@ object BiometricUnlockHelper {
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setDeviceCredentialAllowed(true)
         } else {
-            builder.setNegativeButton("Cancel", executor) { _, _ ->
-                onError("Biometric unlock cancelled")
+            builder.setNegativeButton(context.getString(R.string.common_cancel), executor) { _, _ ->
+                onError(context.getString(R.string.biometric_cancelled))
             }
         }
 
@@ -68,7 +69,7 @@ object BiometricUnlockHelper {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                    onError(errString?.toString() ?: "Biometric authentication failed")
+                    onError(errString?.toString() ?: context.getString(R.string.biometric_failed))
                 }
             },
         )

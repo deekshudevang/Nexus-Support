@@ -12,12 +12,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.meshlink.app.R
 
 /**
  * Avatar showing the first 1–2 initials of [name] on a deterministic
@@ -31,13 +33,14 @@ fun MeshAvatar(
 ) {
     val initials = remember(name) { extractInitials(name) }
     val bgColor  = remember(name) { avatarColor(name) }
+    val avatarDesc = stringResource(R.string.avatar_content_desc, name)
 
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
-            .semantics { contentDescription = "Avatar for $name" },
+            .semantics { contentDescription = avatarDesc },
         contentAlignment = Alignment.Center
     ) {
         Text(

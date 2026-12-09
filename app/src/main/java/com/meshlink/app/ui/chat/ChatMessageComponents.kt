@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.meshlink.app.BuildConfig
+import com.meshlink.app.R
 import com.meshlink.app.domain.message.ChatListItem
 import com.meshlink.app.domain.message.DeliveryState
 import com.meshlink.app.domain.message.MessageUiModel
@@ -177,12 +179,13 @@ fun DateHeaderPill(label: String) {
 
 @Composable
 fun UnreadDividerBar(count: Int) {
+    val unreadCd = stringResource(R.string.chat_unread_cd, count)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$count unread messages"
+                contentDescription = unreadCd
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -193,7 +196,7 @@ fun UnreadDividerBar(count: Int) {
             color = MaterialTheme.colorScheme.primaryContainer
         ) {
             Text(
-                text = "$count Unread",
+                text = stringResource(R.string.chat_unread_pill, count),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -274,12 +277,18 @@ private fun ChatBubbleCard(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
+    val dir = if (model.isOutgoing) {
+        stringResource(R.string.chat_dir_sent)
+    } else {
+        stringResource(R.string.chat_dir_received_from, model.senderName.ifBlank { model.senderId })
+    }
+    val bubbleCd = stringResource(R.string.chat_msg_cd, dir, timeText, model.text, model.deliveryState.name.lowercase())
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {
-                val dir = if (model.isOutgoing) "Sent" else "Received from ${model.senderName.ifBlank { model.senderId }}"
-                contentDescription = "$dir at $timeText: ${model.text}. Status ${model.deliveryState.name.lowercase()}"
+                contentDescription = bubbleCd
             },
         horizontalAlignment = align
     ) {
@@ -308,12 +317,12 @@ private fun ChatBubbleCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Campaign,
-                            contentDescription = "Broadcast",
+                            contentDescription = stringResource(R.string.chat_broadcast_cd),
                             tint = contentColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "BROADCAST",
+                            text = stringResource(R.string.chat_broadcast_upper),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = contentColor
@@ -345,7 +354,11 @@ private fun ChatBubbleCard(
                     onRetryClick = onRetryClick
                 )
             } else {
-                val hopText = if (model.routeHistory.isEmpty()) "Direct" else "Relayed (${model.routeHistory.size} hops)"
+                val hopText = if (model.routeHistory.isEmpty()) {
+                    stringResource(R.string.chat_direct)
+                } else {
+                    stringResource(R.string.chat_relayed_hops, model.routeHistory.size)
+                }
                 Text(
                     text = hopText,
                     style = MaterialTheme.typography.labelSmall,
@@ -363,11 +376,11 @@ private fun DeliveryStatusIndicator(
     onRetryClick: () -> Unit
 ) {
     val label = when (state) {
-        DeliveryState.QUEUED -> "Queued"
-        DeliveryState.SENT -> "Sent"
-        DeliveryState.DELIVERED -> "Delivered"
-        DeliveryState.ACKNOWLEDGED -> "Acknowledged"
-        DeliveryState.FAILED -> "Failed"
+        DeliveryState.QUEUED -> stringResource(R.string.chat_state_queued)
+        DeliveryState.SENT -> stringResource(R.string.chat_dir_sent)
+        DeliveryState.DELIVERED -> stringResource(R.string.chat_delivered)
+        DeliveryState.ACKNOWLEDGED -> stringResource(R.string.chat_state_acknowledged)
+        DeliveryState.FAILED -> stringResource(R.string.chat_state_failed)
     }
     val icon = when (state) {
         DeliveryState.QUEUED -> Icons.Default.AccessTime
@@ -418,7 +431,7 @@ private fun DeliveryStatusIndicator(
         )
         if (state == DeliveryState.FAILED) {
             Text(
-                text = "Retry",
+                text = stringResource(R.string.common_retry),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.error,
@@ -444,9 +457,9 @@ private fun SosMessageCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val severityLabel = when {
-        model.severity >= 8 -> "CRITICAL"
-        model.severity >= 5 -> "URGENT"
-        else -> "ALERT"
+        model.severity >= 8 -> stringResource(R.string.chat_sev_critical)
+        model.severity >= 5 -> stringResource(R.string.chat_sev_urgent)
+        else -> stringResource(R.string.chat_sev_alert)
     }
     val categoryIcon: ImageVector = when (model.emergencyType) {
         SosPacketData.EmergencyType.MEDICAL -> Icons.Default.Favorite
@@ -470,6 +483,14 @@ private fun SosMessageCard(
         1.0f
     }
 
+    val sosCd = stringResource(
+        R.string.chat_sos_cd,
+        model.emergencyType.name,
+        model.severity,
+        model.senderName.ifBlank { model.senderId },
+        model.message,
+        model.formattedLocation()
+    )
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
@@ -478,7 +499,7 @@ private fun SosMessageCard(
             .fillMaxWidth()
             .animateContentSize()
             .semantics(mergeDescendants = true) {
-                contentDescription = "SOS ${model.emergencyType.name} severity ${model.severity}, from ${model.senderName.ifBlank { model.senderId }}, ${model.message}, location ${model.formattedLocation()}"
+                contentDescription = sosCd
             }
     ) {
         Column(
@@ -506,7 +527,7 @@ private fun SosMessageCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "SOS • ${model.emergencyType.name} • $severityLabel (${model.severity})",
+                            text = stringResource(R.string.chat_sos_header, model.emergencyType.name, severityLabel, model.severity),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onError
@@ -526,7 +547,7 @@ private fun SosMessageCard(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
                     ) {
                         Text(
-                            text = "UNVERIFIED PEER",
+                            text = stringResource(R.string.chat_unverified_upper),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onErrorContainer,
@@ -545,7 +566,7 @@ private fun SosMessageCard(
                 )
             } else {
                 Text(
-                    text = "Distress signal triggered without voice or text note.",
+                    text = stringResource(R.string.chat_sos_empty_msg),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -567,13 +588,17 @@ private fun SosMessageCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Default.Route, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     Text(
-                        text = if (model.hopCount == 0) "Direct peer" else "Relayed (${model.hopCount} hops)",
+                        text = if (model.hopCount == 0) {
+                            stringResource(R.string.chat_direct_peer)
+                        } else {
+                            stringResource(R.string.chat_relayed_hops, model.hopCount)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Text(
-                    text = "Status: ${model.sosStatus.name}",
+                    text = stringResource(R.string.chat_sos_status, model.sosStatus.name),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
@@ -601,7 +626,7 @@ private fun SosMessageCard(
                     ) {
                         Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open on Map", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.chat_open_on_map), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (onAcknowledgeClick != null && !model.isOutgoing) {
@@ -611,14 +636,14 @@ private fun SosMessageCard(
                     ) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Acknowledge")
+                        Text(stringResource(R.string.chat_acknowledge))
                     }
                 }
                 OutlinedButton(
                     onClick = { expanded = !expanded },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text(if (expanded) "Hide Path" else "Delivery Chain")
+                    Text(stringResource(if (expanded) R.string.chat_hide_path else R.string.chat_delivery_chain))
                 }
             }
 
@@ -629,10 +654,11 @@ private fun SosMessageCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val path = if (model.routeHistory.isEmpty()) "Direct link" else model.routeHistory.joinToString(" -> ") { it.take(8) }
-                        Text("Origin: ${model.senderName.ifBlank { model.senderId.take(12) }}", style = MaterialTheme.typography.labelSmall)
-                        Text("Mesh Path: $path", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                        Text("Delivery: ${model.deliveryState.name} • SOS State: ${model.sosStatus.name}", style = MaterialTheme.typography.labelSmall)
+                        val directLinkLabel = stringResource(R.string.chat_direct_link)
+                        val path = if (model.routeHistory.isEmpty()) directLinkLabel else model.routeHistory.joinToString(" -> ") { it.take(8) }
+                        Text(stringResource(R.string.chat_origin, model.senderName.ifBlank { model.senderId.take(12) }), style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.chat_mesh_path, path), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                        Text(stringResource(R.string.chat_delivery_details, model.deliveryState.name, model.sosStatus.name), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -659,7 +685,7 @@ private fun AckCompactRow(model: MessageUiModel.Ack, timeText: String) {
             ) {
                 Icon(Icons.Default.DoneAll, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                 Text(
-                    text = "${model.previewText()} • $timeText",
+                    text = stringResource(R.string.chat_pair_dot, model.previewText(), timeText),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -693,7 +719,7 @@ private fun SystemEventBanner(model: MessageUiModel.System, timeText: String) {
             ) {
                 Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
                 Text(
-                    text = "${model.title}: ${model.detail} ($timeText)",
+                    text = stringResource(R.string.chat_status_event, model.title, model.detail, timeText),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -723,19 +749,20 @@ private fun LocationShareCard(
                 Text(model.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
+                val sharedLocationLabel = stringResource(R.string.chat_shared_location)
                 Text(
-                    text = "Points: ${model.pointCount} • $timeText",
+                    text = stringResource(R.string.chat_location_points, model.pointCount, timeText),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (model.hasValidCoordinates && model.latitude != null && model.longitude != null) {
                     OutlinedButton(
-                        onClick = { onOpenMapClick(model.latitude!!, model.longitude!!, model.senderName.ifBlank { "Shared Location" }) },
+                        onClick = { onOpenMapClick(model.latitude!!, model.longitude!!, model.senderName.ifBlank { sharedLocationLabel }) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open on Map")
+                        Text(stringResource(R.string.chat_open_on_map))
                     }
                 }
             }
@@ -762,8 +789,9 @@ private fun AssignmentMessageCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    val unitFallback = stringResource(R.string.chat_assignment_unit)
                     Text(
-                        text = "${model.title} (${model.callsign ?: "Unit"})",
+                        text = stringResource(R.string.chat_assignment_title, model.title, model.callsign ?: unitFallback),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -784,13 +812,14 @@ private fun AssignmentMessageCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Priority P${model.priority} • $timeText", style = MaterialTheme.typography.labelSmall)
+                val assignFallback = stringResource(R.string.chat_assignment_fallback)
+                Text(stringResource(R.string.chat_assignment_priority, model.priority, timeText), style = MaterialTheme.typography.labelSmall)
                 if (model.latitude != null && model.longitude != null) {
                     OutlinedButton(
-                        onClick = { onOpenMapClick(model.latitude!!, model.longitude!!, model.callsign ?: "Assignment") },
+                        onClick = { onOpenMapClick(model.latitude!!, model.longitude!!, model.callsign ?: assignFallback) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("View Site")
+                        Text(stringResource(R.string.chat_view_site))
                     }
                 }
             }
@@ -813,7 +842,7 @@ private fun UnknownMessageCard(model: MessageUiModel.Unknown, timeText: String) 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Text(
-                    text = "${model.fallbackMessage} • $timeText",
+                    text = stringResource(R.string.chat_pair_dot, model.fallbackMessage, timeText),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -823,7 +852,7 @@ private fun UnknownMessageCard(model: MessageUiModel.Unknown, timeText: String) 
                     onClick = { showDebug = !showDebug },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text(if (showDebug) "Hide Debug Details" else "Debug Details")
+                    Text(stringResource(if (showDebug) R.string.chat_hide_debug else R.string.chat_show_debug))
                 }
                 if (showDebug) {
                     Text(

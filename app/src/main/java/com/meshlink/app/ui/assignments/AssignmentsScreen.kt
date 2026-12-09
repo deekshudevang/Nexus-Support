@@ -16,11 +16,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.AssignmentData
 import com.meshlink.app.ui.components.EmptyStateView
 import com.meshlink.app.ui.components.NexusButton
@@ -40,12 +42,12 @@ fun AssignmentsScreen(
                 title = {
                     Column {
                         Text(
-                            text = "FIELD DISPATCH ASSIGNMENTS",
+                            text = stringResource(R.string.assign_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${assignments.size} assignments on record",
+                            text = stringResource(R.string.assign_count, assignments.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -55,7 +57,7 @@ fun AssignmentsScreen(
                     IconButton(onClick = onNavigateBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.common_back)
                         )
                     }
                 },
@@ -74,8 +76,8 @@ fun AssignmentsScreen(
             ) {
                 EmptyStateView(
                     icon = Icons.AutoMirrored.Filled.Assignment,
-                    title = "No Active Dispatches",
-                    message = "When command center dispatches an emergency assignment, it will appear here with telemetry."
+                    title = stringResource(R.string.assign_empty_title),
+                    message = stringResource(R.string.assign_empty_msg)
                 )
             }
         } else {
@@ -114,7 +116,7 @@ fun AssignmentCard(
             ) {
                 StatusBadge(status = assignment.status)
                 Text(
-                    text = "ROLE: ${assignment.role}",
+                    text = stringResource(R.string.assign_role, assignment.role),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
@@ -125,7 +127,7 @@ fun AssignmentCard(
 
             // Title / Notes
             Text(
-                text = assignment.notes.ifBlank { "Emergency Incident #${assignment.incidentId.take(8)}" },
+                text = assignment.notes.ifBlank { stringResource(R.string.assign_fallback_title, assignment.incidentId.take(8)) },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -149,7 +151,7 @@ fun AssignmentCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SEV ${assignment.severity}/10",
+                    text = stringResource(R.string.assign_sev, assignment.severity),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = if (assignment.severity >= 7) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -183,7 +185,7 @@ fun AssignmentCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NexusButton(
-                            text = "ACCEPT",
+                            text = stringResource(R.string.assign_accept),
                             onClick = onAccept,
                             modifier = Modifier.weight(1f),
                             containerColor = MaterialTheme.colorScheme.primary
@@ -192,27 +194,27 @@ fun AssignmentCard(
                             onClick = { onTransition("DECLINED") },
                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text("DECLINE")
+                            Text(stringResource(R.string.assign_decline))
                         }
                     }
                 }
                 "ACCEPTED" -> {
                     NexusButton(
-                        text = "MARK EN ROUTE",
+                        text = stringResource(R.string.assign_mark_en_route),
                         onClick = { onTransition("EN_ROUTE") },
                         containerColor = MaterialTheme.colorScheme.primary
                     )
                 }
                 "EN_ROUTE" -> {
                     NexusButton(
-                        text = "ARRIVED ON SCENE",
+                        text = stringResource(R.string.assign_arrived),
                         onClick = { onTransition("ON_SCENE") },
                         containerColor = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 "ON_SCENE" -> {
                     NexusButton(
-                        text = "MARK COMPLETED",
+                        text = stringResource(R.string.assign_mark_completed),
                         onClick = { onTransition("COMPLETED") },
                         containerColor = MaterialTheme.colorScheme.tertiary
                     )
@@ -227,7 +229,7 @@ fun AssignmentCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Assignment Completed",
+                            text = stringResource(R.string.assign_completed),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                             fontWeight = FontWeight.Medium

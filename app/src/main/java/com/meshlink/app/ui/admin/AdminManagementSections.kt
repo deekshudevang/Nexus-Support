@@ -36,12 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.meshlink.app.R
 import com.meshlink.app.data.remote.AdminUserDto
 import com.meshlink.app.data.remote.AuditLogDto
 import com.meshlink.app.data.remote.DeviceSummaryDto
@@ -67,6 +69,7 @@ internal fun IncidentMapPreviewBox(
     val gridLineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
     val pinColor = MaterialTheme.colorScheme.error
 
+    val mapPreviewCd = stringResource(R.string.admin_map_preview_cd, label, coordsText, snappedCell)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -81,7 +84,7 @@ internal fun IncidentMapPreviewBox(
             )
             .padding(8.dp)
             .semantics {
-                contentDescription = "Offline map coordinate preview for $label at $coordsText in grid $snappedCell"
+                contentDescription = mapPreviewCd
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -108,7 +111,7 @@ internal fun IncidentMapPreviewBox(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp), tint = pinColor)
                 Text(
-                    text = "INCIDENT FIX PREVIEW",
+                    text = stringResource(R.string.admin_incident_fix_preview),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -120,7 +123,7 @@ internal fun IncidentMapPreviewBox(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Map Cell: $snappedCell",
+                text = stringResource(R.string.admin_map_cell, snappedCell),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontFamily = FontFamily.Monospace
@@ -135,10 +138,11 @@ internal fun DeviceManagementCard(
     onUpdateStatus: (String) -> Unit
 ) {
     val formatter = remember { SimpleDateFormat("MMM dd HH:mm", Locale.getDefault()) }
+    val neverLabel = stringResource(R.string.common_never)
     val lastSeenLabel = device.last_seen_at?.let {
         val ms = if (it < 1_000_000_000_000L) it * 1000 else it
         formatter.format(Date(ms))
-    } ?: "Never"
+    } ?: neverLabel
     val isRevoked = device.status.equals("REVOKED", ignoreCase = true)
 
     NexusCard(modifier = Modifier.fillMaxWidth()) {
@@ -156,7 +160,7 @@ internal fun DeviceManagementCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Role: ${device.role} | Last seen: $lastSeenLabel",
+                        text = stringResource(R.string.admin_device_role_seen, device.role, lastSeenLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -183,7 +187,7 @@ internal fun DeviceManagementCard(
                         onClick = { onUpdateStatus("ACTIVE") },
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("REACTIVATE DEVICE")
+                        Text(stringResource(R.string.admin_reactivate_device))
                     }
                 } else {
                     Button(
@@ -191,7 +195,7 @@ internal fun DeviceManagementCard(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("REVOKE DEVICE")
+                        Text(stringResource(R.string.admin_revoke_device))
                     }
                 }
             }
@@ -215,8 +219,11 @@ internal fun UserManagementCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(user.username, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    val activeText = stringResource(
+                        if (user.is_active) R.string.admin_user_active else R.string.admin_user_suspended
+                    )
                     Text(
-                        text = "${user.role.uppercase()} | ${if (user.is_active) "ACTIVE" else "SUSPENDED"}",
+                        text = stringResource(R.string.admin_user_role_status, user.role.uppercase(), activeText),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -226,7 +233,7 @@ internal fun UserManagementCard(
                     onClick = { onToggleActive(!user.is_active) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text(if (user.is_active) "SUSPEND" else "ACTIVATE")
+                    Text(stringResource(if (user.is_active) R.string.admin_suspend else R.string.admin_activate))
                 }
             }
             Row(
@@ -270,7 +277,12 @@ internal fun AuditLogRowCard(log: AuditLogDto) {
                 )
             }
             Text(
-                text = "Actor: ${log.actor_id ?: "-"} | Target: ${log.target_type ?: "-"}:${log.target_id ?: "-"}",
+                text = stringResource(
+                    R.string.admin_audit_actor_target,
+                    log.actor_id ?: "-",
+                    log.target_type ?: "-",
+                    log.target_id ?: "-"
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace
             )
@@ -291,27 +303,27 @@ internal fun CreateAdminUserDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Console Account", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.admin_create_account_title), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username (>= 3 chars)") },
+                    label = { Text(stringResource(R.string.admin_username_min)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email (optional)") },
+                    label = { Text(stringResource(R.string.admin_email_optional)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password (>= 6 chars)") },
+                    label = { Text(stringResource(R.string.admin_password_min)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -336,7 +348,7 @@ internal fun CreateAdminUserDialog(
                 enabled = username.trim().length >= 3 && password.length >= 6,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("CREATE")
+                Text(stringResource(R.string.admin_create_upper))
             }
         },
         dismissButton = {
@@ -344,7 +356,7 @@ internal fun CreateAdminUserDialog(
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("CANCEL")
+                Text(stringResource(R.string.common_cancel_upper))
             }
         }
     )

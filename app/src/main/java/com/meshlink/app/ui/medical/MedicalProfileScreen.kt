@@ -43,12 +43,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.EmergencyContact
 import com.meshlink.app.ui.theme.EmergencyGreen
 import com.meshlink.app.ui.theme.EmergencyRed
@@ -85,7 +87,7 @@ fun MedicalProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 item {
-                    SectionLabel("FULL IDENTITY")
+                    SectionLabel(stringResource(R.string.med_section_identity))
                     IdentityCard(
                         name     = state.fullName,
                         onChange = viewModel::onNameChanged
@@ -93,7 +95,7 @@ fun MedicalProfileScreen(
                 }
 
                 item {
-                    SectionLabel("BLOOD GROUP")
+                    SectionLabel(stringResource(R.string.med_section_blood))
                     BloodGroupGrid(
                         selected   = state.bloodGroup,
                         onSelected = viewModel::onBloodGroupSelected
@@ -105,21 +107,21 @@ fun MedicalProfileScreen(
                 }
 
                 item {
-                    SectionLabel("CRITICAL ALLERGIES")
+                    SectionLabel(stringResource(R.string.med_section_allergies))
                     ProfileInputField(
                         value       = state.allergies,
                         onChange    = viewModel::onAllergiesChanged,
-                        placeholder = "e.g. Penicillin, Peanuts, Latex…",
+                        placeholder = stringResource(R.string.med_allergies_hint),
                         minLines    = 2
                     )
                 }
 
                 item {
-                    SectionLabel("CURRENT MEDICATIONS")
+                    SectionLabel(stringResource(R.string.med_section_meds))
                     ProfileInputField(
                         value       = state.medications,
                         onChange    = viewModel::onMedicationsChanged,
-                        placeholder = "List dosage if known…",
+                        placeholder = stringResource(R.string.med_meds_hint),
                         minLines    = 2
                     )
                 }
@@ -134,7 +136,7 @@ fun MedicalProfileScreen(
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
                         Text(
-                            text  = "EMERGENCY CONTACTS",
+                            text  = stringResource(R.string.med_section_contacts),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -147,12 +149,12 @@ fun MedicalProfileScreen(
                         ) {
                             Icon(
                                 Icons.Default.AddCircleOutline,
-                                contentDescription = "Add contact",
+                                contentDescription = stringResource(R.string.med_add_contact_cd),
                                 tint     = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text  = "Add Contact",
+                                text  = stringResource(R.string.med_add_contact),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -190,12 +192,12 @@ private fun MedicalTopBar(onBackClick: () -> Unit) {
         IconButton(onClick = onBackClick) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = stringResource(R.string.common_back),
                 tint = MaterialTheme.colorScheme.primary
             )
         }
         Text(
-            text       = "Medical Profile",
+            text       = stringResource(R.string.med_title),
             style      = MaterialTheme.typography.titleLarge,
             color      = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
@@ -203,7 +205,7 @@ private fun MedicalTopBar(onBackClick: () -> Unit) {
         IconButton(onClick = { }) {
             Icon(
                 Icons.Default.Settings,
-                contentDescription = "Settings",
+                contentDescription = stringResource(R.string.common_settings),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -241,7 +243,7 @@ private fun IdentityCard(name: String, onChange: (String) -> Unit) {
             ) {
                 if (name.isEmpty()) {
                     Text(
-                        text  = "Your full name",
+                        text  = stringResource(R.string.med_full_name_label),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -270,7 +272,7 @@ private fun IdentityCard(name: String, onChange: (String) -> Unit) {
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text  = "Ensure this matches your official identification for responders.",
+                    text  = stringResource(R.string.med_official_id_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -352,13 +354,13 @@ private fun MeshReadyCard() {
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text       = "Mesh Ready",
+                    text       = stringResource(R.string.med_mesh_ready),
                     style      = MaterialTheme.typography.titleMedium,
                     color      = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text  = "Your medical data is encrypted and stored locally. It will only be shared during active SOS signals.",
+                    text  = stringResource(R.string.med_encryption_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                 )
@@ -447,7 +449,7 @@ private fun ContactRow(contact: EmergencyContact) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text  = "${contact.relation} • ${contact.phone}",
+                    text  = stringResource(R.string.med_contact_meta, contact.relation, contact.phone),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -456,7 +458,7 @@ private fun ContactRow(contact: EmergencyContact) {
             // Drag handle
             Icon(
                 Icons.Default.Menu,
-                contentDescription = "Reorder",
+                contentDescription = stringResource(R.string.med_reorder_cd),
                 tint     = TextMuted,
                 modifier = Modifier.size(20.dp)
             )
@@ -474,7 +476,7 @@ private fun SaveProfileButton(isSaved: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         NexusButton(
-            text = if (isSaved) "Profile Saved ✓" else "Save Profile",
+            text = stringResource(if (isSaved) R.string.med_profile_saved else R.string.med_save_profile),
             onClick = onClick,
             containerColor = if (isSaved) EmergencyGreen else EmergencyRed
         )

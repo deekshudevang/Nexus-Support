@@ -53,6 +53,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+import com.meshlink.app.R
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -199,17 +201,17 @@ fun DiscoveryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Peers in range",
+                        text = stringResource(R.string.disc_peers_in_range),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = when {
-                            isAdvertising && isDiscovering -> "Advertising & Discovering"
-                            isAdvertising -> "Advertising"
-                            isDiscovering -> "Discovering"
-                            else -> "Idle"
+                            isAdvertising && isDiscovering -> stringResource(R.string.disc_state_both)
+                            isAdvertising -> stringResource(R.string.disc_state_adv)
+                            isDiscovering -> stringResource(R.string.disc_state_disc)
+                            else -> stringResource(R.string.disc_state_idle)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isAdvertising || isDiscovering) {
@@ -241,11 +243,9 @@ fun DiscoveryScreen(
                                 )
                             }
                             Text(
-                                text = if (isDiscovering) {
-                                    "Scanning for Nearby peers..."
-                                } else {
-                                    "Tap Discover on Device B while Device A is Advertising."
-                                },
+                                text = stringResource(
+                                    if (isDiscovering) R.string.disc_empty_scanning else R.string.disc_empty_hint
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -259,9 +259,11 @@ fun DiscoveryScreen(
                     val failure = endpointFailures[device.endpointId]
                     val sasToken = sasTokens[device.endpointId]
 
+                    val requestingLabel = stringResource(R.string.disc_status_requesting)
+                    val failedLabel = stringResource(R.string.disc_status_failed)
                     val displayStatus = when {
-                        isRequesting && rawState == ConnectionState.CONNECTING -> "REQUESTING"
-                        rawState == ConnectionState.DISCONNECTED && failure != null -> "FAILED"
+                        isRequesting && rawState == ConnectionState.CONNECTING -> requestingLabel
+                        rawState == ConnectionState.DISCONNECTED && failure != null -> failedLabel
                         else -> rawState.name
                     }
                     val isBusy = rawState == ConnectionState.CONNECTING ||
@@ -277,7 +279,7 @@ fun DiscoveryScreen(
                         statusLabel = displayStatus,
                         sasToken = sasToken,
                         isVerified = verificationInfo?.isVerified == true,
-                        failureMessage = if (displayStatus == "FAILED") failure?.userMessage else null,
+                        failureMessage = if (displayStatus == failedLabel) failure?.userMessage else null,
                         isBusy = isBusy,
                         isConnected = isConnected,
                         onVerifyClick = if (sasToken != null && isConnected && verificationInfo != null && !verificationInfo.isVerified) {
@@ -304,7 +306,7 @@ private fun PendingConnectionDialog(
         onDismissRequest = onReject,
         title = {
             Text(
-                text = if (request.isIncoming) "Incoming Connection Request" else "Verify Peer Connection",
+                text = stringResource(if (request.isIncoming) R.string.disc_incoming_req else R.string.disc_verify_conn),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -312,7 +314,7 @@ private fun PendingConnectionDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Peer: ${request.endpointName} (${request.endpointId})",
+                    text = stringResource(R.string.disc_peer_ep, request.endpointName, request.endpointId),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Surface(
@@ -325,13 +327,13 @@ private fun PendingConnectionDialog(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Nearby Authentication Token",
+                            text = stringResource(R.string.disc_auth_token_label),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = request.authDigits.ifBlank { "Pending" },
+                            text = request.authDigits.ifBlank { stringResource(R.string.common_pending) },
                             style = MaterialTheme.typography.headlineMedium,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -340,7 +342,7 @@ private fun PendingConnectionDialog(
                     }
                 }
                 Text(
-                    text = "Confirm both phones show the exact same token before accepting.",
+                    text = stringResource(R.string.disc_auth_confirm_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -348,12 +350,12 @@ private fun PendingConnectionDialog(
         },
         confirmButton = {
             Button(onClick = onAccept) {
-                Text("Accept")
+                Text(stringResource(R.string.disc_accept))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onReject) {
-                Text("Reject")
+                Text(stringResource(R.string.disc_reject))
             }
         }
     )
@@ -395,18 +397,18 @@ private fun EnvironmentStatusBanner(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!status.bluetoothEnabled) {
-                    OutlinedButton(onClick = onOpenBluetooth) { Text("Bluetooth") }
+                    OutlinedButton(onClick = onOpenBluetooth) { Text(stringResource(R.string.disc_perm_bluetooth)) }
                 }
                 if (!status.wifiEnabled) {
-                    OutlinedButton(onClick = onOpenWifi) { Text("Wi-Fi") }
+                    OutlinedButton(onClick = onOpenWifi) { Text(stringResource(R.string.disc_perm_wifi)) }
                 }
                 if (!status.locationEnabled) {
-                    OutlinedButton(onClick = onOpenLocation) { Text("Location") }
+                    OutlinedButton(onClick = onOpenLocation) { Text(stringResource(R.string.chat_quick_location)) }
                 }
                 if (!status.allPermissionsGranted) {
-                    OutlinedButton(onClick = onOpenAppSettings) { Text("App Settings") }
+                    OutlinedButton(onClick = onOpenAppSettings) { Text(stringResource(R.string.disc_perm_app_settings)) }
                 }
-                TextButton(onClick = onRefresh) { Text("Recheck") }
+                TextButton(onClick = onRefresh) { Text(stringResource(R.string.disc_recheck)) }
             }
         }
     }
@@ -437,7 +439,7 @@ private fun ErrorBannerCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onDismiss) { Text("Dismiss") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.disc_dismiss)) }
         }
     }
 }
@@ -472,7 +474,7 @@ private fun DeviceListHeader(onSettingsClick: () -> Unit) {
                 )
             }
             Text(
-                text = "Mesh Network",
+                text = stringResource(R.string.disc_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.SemiBold
@@ -486,7 +488,7 @@ private fun DeviceListHeader(onSettingsClick: () -> Unit) {
         ) {
             Icon(
                 Icons.Outlined.Settings,
-                contentDescription = "Settings",
+                contentDescription = stringResource(R.string.common_settings),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
             )
@@ -517,7 +519,11 @@ private fun NetworkStatusCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (deviceCount == 0) "No peers discovered yet" else "$deviceCount peer(s) in range",
+                text = if (deviceCount == 0) {
+                    stringResource(R.string.disc_no_peers)
+                } else {
+                    stringResource(R.string.disc_peer_count, deviceCount)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold
@@ -533,7 +539,7 @@ private fun NetworkStatusCard(
                         containerColor = if (isAdvertising) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                     )
                 ) {
-                    Text(if (isAdvertising) "Advertising ON" else "Advertise (A)")
+                    Text(stringResource(if (isAdvertising) R.string.disc_adv_on else R.string.disc_adv_btn))
                 }
                 Button(
                     onClick = { if (isDiscovering) onStopDiscovery() else onStartDiscovery() },
@@ -542,7 +548,7 @@ private fun NetworkStatusCard(
                         containerColor = if (isDiscovering) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
                     )
                 ) {
-                    Text(if (isDiscovering) "Discovering ON" else "Discover (B)")
+                    Text(stringResource(if (isDiscovering) R.string.disc_disc_on else R.string.disc_disc_btn))
                 }
             }
         }
@@ -565,7 +571,7 @@ private fun DeviceCard(
 ) {
     val badgeColor = when {
         isConnected -> MaterialTheme.colorScheme.tertiary
-        statusLabel == "FAILED" -> MaterialTheme.colorScheme.error
+        statusLabel == stringResource(R.string.disc_status_failed) -> MaterialTheme.colorScheme.error
         isBusy -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -617,7 +623,7 @@ private fun DeviceCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Endpoint ID: ${device.endpointId}",
+                        text = stringResource(R.string.disc_endpoint_id, device.endpointId),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -648,7 +654,7 @@ private fun DeviceCard(
                     if (isVerified) {
                         Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Verified & Encrypted • SAS: $sasToken",
+                            text = stringResource(R.string.disc_verified_sas, sasToken),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.primary,
@@ -657,7 +663,7 @@ private fun DeviceCard(
                     } else {
                         Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "UNVERIFIED PEER • SAS: $sasToken",
+                            text = stringResource(R.string.disc_unverified_sas, sasToken),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.error,
@@ -676,7 +682,7 @@ private fun DeviceCard(
                     ) {
                         Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Verify Peer (QR / SAS)")
+                        Text(stringResource(R.string.disc_verify_qr_sas))
                     }
                 }
             }
@@ -728,9 +734,9 @@ private fun DeviceCard(
                             )
                         } else if (isConnected) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
-                            Text("Open Chat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                            Text(stringResource(R.string.disc_open_chat), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                         } else {
-                            Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondary)
+                            Text(stringResource(R.string.disc_connect), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondary)
                         }
                     }
                 }
@@ -741,7 +747,7 @@ private fun DeviceCard(
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Disconnect")
+                        Text(stringResource(R.string.disc_disconnect))
                     }
                 }
             }

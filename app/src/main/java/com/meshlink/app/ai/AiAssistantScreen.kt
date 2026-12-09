@@ -26,11 +26,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.meshlink.app.R
 import com.meshlink.app.ai.model.AiCapabilityState
 import com.meshlink.app.ai.model.EmergencySourceCitation
 
@@ -57,6 +59,7 @@ fun AiAssistantScreen(
     }
 
     val context = LocalContext.current
+    val voiceUnavailableText = stringResource(R.string.ai_voice_unavailable)
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -64,7 +67,7 @@ fun AiAssistantScreen(
             try {
                 viewModel.startListening()
             } catch (_: Exception) {
-                Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, voiceUnavailableText, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -82,17 +85,17 @@ fun AiAssistantScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Nexus Offline AI Assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ai_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         val statusText = when {
-                            !isAiEnabled -> "AI Disabled (Enable in Settings)"
-                            isGenerating -> "Generating local response..."
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.READY -> "Offline Ready (On-Device Model Active)"
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.NOT_INSTALLED -> "Emergency Guides Only (Model Not Installed)"
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.VERIFYING -> "Verifying model integrity..."
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOADING -> "Loading model into memory..."
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOW_MEMORY -> "Low Device Memory"
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.ERROR -> "Inference Error"
-                            else -> "Status: ${capabilityState.name}"
+                            !isAiEnabled -> stringResource(R.string.ai_status_disabled)
+                            isGenerating -> stringResource(R.string.ai_status_generating)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.READY -> stringResource(R.string.ai_status_ready)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.NOT_INSTALLED -> stringResource(R.string.ai_status_guides_only)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.VERIFYING -> stringResource(R.string.ai_status_verifying)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOADING -> stringResource(R.string.ai_status_loading)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOW_MEMORY -> stringResource(R.string.ai_status_low_memory)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.ERROR -> stringResource(R.string.ai_status_error)
+                            else -> stringResource(R.string.ai_status_fallback, capabilityState.name)
                         }
                         Text(
                             text = statusText,
@@ -107,25 +110,25 @@ fun AiAssistantScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 actions = {
                     IconButton(
                         onClick = { viewModel.stopSpeaking() }
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Stop Voice Playback")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ai_stop_voice_cd))
                     }
                     IconButton(
                         onClick = { viewModel.clearConversation() }
                     ) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear Chat")
+                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.ai_clear_chat_cd))
                     }
                     IconButton(
                         onClick = { viewModel.summarizeRecentMeshMessages() },
                         enabled = !isGenerating && isAiEnabled
                     ) {
-                        Icon(Icons.Default.Assessment, contentDescription = "Summarize Incident Mesh Messages")
+                        Icon(Icons.Default.Assessment, contentDescription = stringResource(R.string.ai_summarize_mesh_cd))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -150,12 +153,12 @@ fun AiAssistantScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Warning",
+                        contentDescription = stringResource(R.string.common_warning),
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "AI-generated: Verify before acting. In life-threatening emergencies, trigger SOS immediately.",
+                        text = stringResource(R.string.ai_disclaimer),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
@@ -189,7 +192,7 @@ fun AiAssistantScreen(
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Running local on-device inference...",
+                                text = stringResource(R.string.ai_running_inference),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -197,7 +200,7 @@ fun AiAssistantScreen(
                             TextButton(
                                 onClick = { viewModel.cancelGeneration() }
                             ) {
-                                Text("Cancel", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.common_cancel), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -221,7 +224,7 @@ fun AiAssistantScreen(
                                 try {
                                     viewModel.startListening()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, voiceUnavailableText, Toast.LENGTH_SHORT).show()
                                 }
                             } else {
                                 recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -233,7 +236,7 @@ fun AiAssistantScreen(
                         contentColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
                 ) {
-                    Icon(if (isListening) Icons.Default.MicOff else Icons.Default.Mic, "Voice Input")
+                    Icon(if (isListening) Icons.Default.MicOff else Icons.Default.Mic, stringResource(R.string.ai_voice_input_cd))
                 }
 
                 IconButton(
@@ -241,14 +244,14 @@ fun AiAssistantScreen(
                     modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Icon(Icons.Default.CameraAlt, "Analyze Scene Hazard")
+                    Icon(Icons.Default.CameraAlt, stringResource(R.string.ai_analyze_hazard_cd))
                 }
 
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask emergency response...") },
+                    placeholder = { Text(stringResource(R.string.ai_input_placeholder)) },
                     maxLines = 3,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         imeAction = androidx.compose.ui.text.input.ImeAction.Send
@@ -265,7 +268,7 @@ fun AiAssistantScreen(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send message",
+                        contentDescription = stringResource(R.string.ai_send_message_cd),
                         tint = if (inputText.isNotBlank() && !isGenerating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     )
                 }
@@ -370,7 +373,7 @@ fun ChatBubble(message: ChatMessage, onNavigateToSettings: () -> Unit = {}) {
                 if (message.citations.isNotEmpty()) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = textColor.copy(alpha = 0.2f))
                     Text(
-                        text = "Verified Emergency Sources:",
+                        text = stringResource(R.string.ai_verified_sources),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = textColor
@@ -393,7 +396,7 @@ fun ChatBubble(message: ChatMessage, onNavigateToSettings: () -> Unit = {}) {
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text("Install / Import Model in Settings", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.ai_install_model_settings), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -410,13 +413,13 @@ fun CitationItem(citation: EmergencySourceCitation, textColor: androidx.compose.
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             Text(
-                text = "• ${citation.title} [${citation.section}]",
+                text = stringResource(R.string.ai_source_bullet, citation.title, citation.section),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = textColor
             )
             Text(
-                text = "Source ID: ${citation.guideId} • Rev: ${citation.revisionOrDate}",
+                text = stringResource(R.string.ai_source_meta, citation.guideId, citation.revisionOrDate),
                 style = MaterialTheme.typography.bodySmall,
                 fontSize = 11.sp,
                 color = textColor.copy(alpha = 0.85f),
@@ -441,13 +444,13 @@ fun OfflineAiDisabledBanner(onNavigateToSettings: () -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Offline AI is disabled",
+                    text = stringResource(R.string.ai_disabled_title),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = "Offline AI is currently disabled in Settings. Enable Offline AI to process queries and summarize incidents on-device.",
+                    text = stringResource(R.string.ai_disabled_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -457,7 +460,7 @@ fun OfflineAiDisabledBanner(onNavigateToSettings: () -> Unit) {
                 modifier = Modifier.padding(start = 8.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text("Enable Offline AI", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.ai_enable_btn), style = MaterialTheme.typography.labelMedium)
             }
         }
     }

@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.ui.components.VerifyPeerDialog
 import java.text.SimpleDateFormat
@@ -113,6 +115,7 @@ fun SosScreen(
     val errorColor = MaterialTheme.colorScheme.error
     val haptic = LocalHapticFeedback.current
 
+    val sosScreenCd = stringResource(R.string.sos_screen_cd)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -120,7 +123,7 @@ fun SosScreen(
             .statusBarsPadding()
             .padding(horizontal = 24.dp)
             .verticalScroll(rememberScrollState())
-            .semantics { contentDescription = "SOS Emergency Screen" },
+            .semantics { contentDescription = sosScreenCd },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(20.dp))
@@ -146,10 +149,10 @@ fun SosScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Default.Warning, contentDescription = "Active Alert", tint = errorColor)
+                        Icon(Icons.Default.Warning, contentDescription = stringResource(R.string.sos_active_alert_cd), tint = errorColor)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isBroadcasting) "Emergency signal active" else "Last SOS status",
+                            text = stringResource(if (isBroadcasting) R.string.sos_signal_active else R.string.sos_last_status),
                             color = errorColor,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
@@ -158,15 +161,15 @@ fun SosScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = when (deliveryStatus) {
-                            SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED -> "Responder-ACK: Responder confirmed dispatch"
+                            SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED -> stringResource(R.string.sos_stage_responder_desc)
                             SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED,
-                            SosViewModel.SosDeliveryState.DELIVERED -> "Gateway-ACK: Received by cloud command"
-                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> "Hop-ACK: Relayed by mesh peer (awaiting gateway)"
-                            SosViewModel.SosDeliveryState.TRANSMITTING -> "Broadcasting (awaiting hop-ACK)"
-                            SosViewModel.SosDeliveryState.PENDING -> "Enqueued: waiting for peer or gateway"
-                            SosViewModel.SosDeliveryState.FAILED -> "Transmission paused (queued in durable outbox)"
-                            SosViewModel.SosDeliveryState.EXPIRED -> "Signal expired"
-                            SosViewModel.SosDeliveryState.IDLE -> "Idle"
+                            SosViewModel.SosDeliveryState.DELIVERED -> stringResource(R.string.sos_stage_gateway_desc)
+                            SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED -> stringResource(R.string.sos_stage_hop_desc)
+                            SosViewModel.SosDeliveryState.TRANSMITTING -> stringResource(R.string.sos_stage_transmitting_desc)
+                            SosViewModel.SosDeliveryState.PENDING -> stringResource(R.string.sos_stage_pending_desc)
+                            SosViewModel.SosDeliveryState.FAILED -> stringResource(R.string.sos_stage_failed_desc)
+                            SosViewModel.SosDeliveryState.EXPIRED -> stringResource(R.string.sos_stage_expired_desc)
+                            SosViewModel.SosDeliveryState.IDLE -> stringResource(R.string.sos_stage_idle_desc)
                         },
                         color = when (deliveryStatus) {
                             SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED,
@@ -192,7 +195,7 @@ fun SosScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Transmissions sent: $sentCount • Connected peers: $connectedPeerCount",
+                        text = stringResource(R.string.sos_tx_summary, sentCount, connectedPeerCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -230,13 +233,13 @@ fun SosScreen(
                     .clickable { viewModel.refreshGpsStatus() }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Icon(Icons.Default.GpsFixed, contentDescription = "GPS Status", tint = primary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.GpsFixed, contentDescription = stringResource(R.string.sos_gps_status_cd), tint = primary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when {
-                        !includeGps -> "GPS disabled by toggle"
-                        gpsFixAvailable -> "GPS fix acquired"
-                        else -> "No GPS fix (will send without coordinates)"
+                        !includeGps -> stringResource(R.string.sos_gps_disabled)
+                        gpsFixAvailable -> stringResource(R.string.sos_gps_fix)
+                        else -> stringResource(R.string.sos_gps_no_fix)
                     },
                     color = primary,
                     style = MaterialTheme.typography.labelMedium,
@@ -258,7 +261,7 @@ fun SosScreen(
         Spacer(modifier = Modifier.height(28.dp))
 
         Text(
-            text = "Connection method",
+            text = stringResource(R.string.sos_conn_method),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.SemiBold,
@@ -267,7 +270,7 @@ fun SosScreen(
         Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             SelectionPill(
-                text = "Nearby Direct (BLE/Wi-Fi)",
+                text = stringResource(R.string.sos_method_nearby),
                 selected = activeUplink == SosViewModel.UplinkType.NEARBY_BLE,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -277,7 +280,7 @@ fun SosScreen(
             )
             Spacer(modifier = Modifier.width(12.dp))
             SelectionPill(
-                text = "LoRa RF (+ BLE Mesh)",
+                text = stringResource(R.string.sos_method_lora),
                 selected = activeUplink == SosViewModel.UplinkType.LORA_RF,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -290,7 +293,7 @@ fun SosScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Nature of emergency",
+            text = stringResource(R.string.sos_nature),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.SemiBold,
@@ -300,7 +303,7 @@ fun SosScreen(
 
         Row(modifier = Modifier.fillMaxWidth()) {
             SelectionCard(
-                text = "Medical",
+                text = stringResource(R.string.sos_type_medical),
                 selected = incidentType == SosViewModel.IncidentType.MED_EVAC,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -310,7 +313,7 @@ fun SosScreen(
             )
             Spacer(modifier = Modifier.width(12.dp))
             SelectionCard(
-                text = "Lost",
+                text = stringResource(R.string.sos_type_lost),
                 selected = incidentType == SosViewModel.IncidentType.LOST,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -322,7 +325,7 @@ fun SosScreen(
         Spacer(modifier = Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             SelectionCard(
-                text = "Equipment",
+                text = stringResource(R.string.sos_type_equipment),
                 selected = incidentType == SosViewModel.IncidentType.GEAR,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -332,7 +335,7 @@ fun SosScreen(
             )
             Spacer(modifier = Modifier.width(12.dp))
             SelectionCard(
-                text = "In Danger",
+                text = stringResource(R.string.sos_type_danger),
                 selected = incidentType == SosViewModel.IncidentType.SECURITY,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -345,7 +348,7 @@ fun SosScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Severity (1-5)",
+            text = stringResource(R.string.sos_severity_label),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.SemiBold,
@@ -371,8 +374,8 @@ fun SosScreen(
         OutlinedTextField(
             value = description,
             onValueChange = { viewModel.setDescription(it) },
-            label = { Text("Emergency description (optional)") },
-            placeholder = { Text("Injuries, floor/room, number of people") },
+            label = { Text(stringResource(R.string.sos_desc_label)) },
+            placeholder = { Text(stringResource(R.string.sos_desc_placeholder)) },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth()
@@ -406,7 +409,7 @@ fun SosScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Map, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
-                        Text("Share location", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.sos_share_location), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                     Switch(checked = includeGps, onCheckedChange = null)
                 }
@@ -430,7 +433,7 @@ fun SosScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.MedicalServices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
-                        Text("Share medical info", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.sos_share_medical), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                     Switch(checked = includeMedical, onCheckedChange = null)
                 }
@@ -457,7 +460,7 @@ fun SosScreen(
         if (receivedSosAlerts.isNotEmpty()) {
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "Received SOS alerts (${receivedSosAlerts.size})",
+                text = stringResource(R.string.sos_received_alerts, receivedSosAlerts.size),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.error,
                 fontWeight = FontWeight.SemiBold,
@@ -488,7 +491,7 @@ fun SosScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Quarantined Unauthenticated BLE (${quarantinedBeacons.size})",
+                    text = stringResource(R.string.sos_quarantined_ble, quarantinedBeacons.size),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold
@@ -498,14 +501,14 @@ fun SosScreen(
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Text(
-                        text = "Clear",
+                        text = stringResource(R.string.sos_clear),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
             Text(
-                text = "Silent quarantine only — no alarm sound or notification escalation.",
+                text = stringResource(R.string.sos_quarantine_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.Start)
@@ -532,7 +535,7 @@ fun SosScreen(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
-                Text("Guides", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.sos_guides_btn), fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.width(16.dp))
             Button(
@@ -547,7 +550,7 @@ fun SosScreen(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
-                Text("Dashboard", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.sos_dashboard_btn), fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -567,7 +570,7 @@ private fun ReceivedSosCard(
     val locationText = if (alert.hasValidLocation) {
         String.format(Locale.US, "%.5f, %.5f", alert.latitude, alert.longitude)
     } else {
-        "No location"
+        stringResource(R.string.sos_no_location)
     }
     val safeMessage = remember(alert.message, alert.uuid) {
         if (alert.message.isBlank()) ""
@@ -578,9 +581,9 @@ private fun ReceivedSosCard(
         )
     }
     val severityTag = when {
-        alert.severity >= 8 -> "CRITICAL"
-        alert.severity >= 5 -> "URGENT"
-        else -> "ALERT"
+        alert.severity >= 8 -> stringResource(R.string.chat_sev_critical)
+        alert.severity >= 5 -> stringResource(R.string.chat_sev_urgent)
+        else -> stringResource(R.string.chat_sev_alert)
     }
 
     Surface(
@@ -609,17 +612,21 @@ private fun ReceivedSosCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "${alert.emergencyType.name} • $severityTag (${alert.severity})",
+                        text = stringResource(R.string.sos_alert_title, alert.emergencyType.name, severityTag, alert.severity),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 val stageLabel = when (alert.ackStage) {
-                    SosPacketData.AckStage.RESPONDER_ACKED -> "Responder-ACK"
-                    SosPacketData.AckStage.GATEWAY_ACKED -> "Gateway-ACK"
-                    SosPacketData.AckStage.HOP_ACKED -> "Hop-ACK (${alert.hopCount}h)"
-                    SosPacketData.AckStage.QUEUED -> if (alert.hopCount == 0) "Queued (Direct)" else "Queued (${alert.hopCount}h)"
+                    SosPacketData.AckStage.RESPONDER_ACKED -> stringResource(R.string.sos_ack_responder)
+                    SosPacketData.AckStage.GATEWAY_ACKED -> stringResource(R.string.sos_ack_gateway)
+                    SosPacketData.AckStage.HOP_ACKED -> stringResource(R.string.sos_ack_hop_hops, alert.hopCount)
+                    SosPacketData.AckStage.QUEUED -> if (alert.hopCount == 0) {
+                        stringResource(R.string.sos_queued_direct)
+                    } else {
+                        stringResource(R.string.sos_queued_hops, alert.hopCount)
+                    }
                 }
                 Text(
                     text = stageLabel,
@@ -628,7 +635,7 @@ private fun ReceivedSosCard(
                 )
             }
             Text(
-                text = "From: ${alert.senderName.ifBlank { alert.senderId }} (${alert.senderId.take(8)})",
+                text = stringResource(R.string.sos_from_sender, alert.senderName.ifBlank { alert.senderId }, alert.senderId.take(8)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -644,7 +651,7 @@ private fun ReceivedSosCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "VERIFIED PEER",
+                        text = stringResource(R.string.sos_verified_peer_upper),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -672,7 +679,7 @@ private fun ReceivedSosCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "UNVERIFIED PEER — Identity unconfirmed (QR/SAS pending)",
+                                text = stringResource(R.string.sos_unverified_banner),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error
@@ -685,7 +692,7 @@ private fun ReceivedSosCard(
                             ) {
                                 Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Verify Peer (QR / SAS)")
+                                Text(stringResource(R.string.disc_verify_qr_sas))
                             }
                         }
                     }
@@ -699,13 +706,13 @@ private fun ReceivedSosCard(
                 )
             }
             Text(
-                text = "Location: $locationText",
+                text = stringResource(R.string.sos_location_line, locationText),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Received: $timeText",
+                text = stringResource(R.string.sos_received_line, timeText),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -731,12 +738,14 @@ private fun SosInteractiveButton(
     val primaryColor = MaterialTheme.colorScheme.primary
     val mainColor = if (isBroadcasting) errorColor else primaryColor
 
+    val holdBtnCd = stringResource(if (isBroadcasting) R.string.sos_cancel_sos_cd else R.string.sos_hold_send_cd)
+    val holdActionLabel = stringResource(if (isBroadcasting) R.string.sos_stop_broadcast_label else R.string.sos_send_alert_label)
     Box(
         modifier = Modifier
             .size(220.dp)
             .semantics {
-                contentDescription = if (isBroadcasting) "Cancel SOS" else "Hold to send SOS"
-                onClick(label = if (isBroadcasting) "Stop SOS broadcast" else "Send SOS alert") {
+                contentDescription = holdBtnCd
+                onClick(label = holdActionLabel) {
                     onToggle()
                     true
                 }
@@ -776,7 +785,7 @@ private fun SosInteractiveButton(
             ) {
                 if (isBroadcasting) {
                     Text(
-                        text = "CANCEL",
+                        text = stringResource(R.string.common_cancel_upper),
                         color = Color.White,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
@@ -784,7 +793,7 @@ private fun SosInteractiveButton(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "HOLD TO STOP",
+                        text = stringResource(R.string.sos_hold_to_stop),
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -792,7 +801,7 @@ private fun SosInteractiveButton(
                     )
                 } else {
                     Text(
-                        text = "SOS",
+                        text = stringResource(R.string.nav_sos),
                         color = Color.White,
                         fontSize = 52.sp,
                         fontWeight = FontWeight.Bold,
@@ -801,7 +810,7 @@ private fun SosInteractiveButton(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "HOLD TO SEND",
+                        text = stringResource(R.string.sos_hold_to_send),
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -834,6 +843,7 @@ fun SelectionPill(text: String, selected: Boolean, onClick: () -> Unit, modifier
     val textColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "text")
     val borderColor = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
 
+    val selectionCd = if (selected) stringResource(R.string.sos_selected_cd, text) else text
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
@@ -845,7 +855,7 @@ fun SelectionPill(text: String, selected: Boolean, onClick: () -> Unit, modifier
             .semantics {
                 this.role = Role.RadioButton
                 this.selected = selected
-                contentDescription = if (selected) "$text selected" else text
+                contentDescription = selectionCd
             },
         contentAlignment = Alignment.Center
     ) {
@@ -859,6 +869,7 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
     val textColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface, label = "text")
     val borderColor = if (selected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
 
+    val selectionCd = if (selected) stringResource(R.string.sos_selected_cd, text) else text
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
@@ -870,7 +881,7 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
             .semantics {
                 this.role = Role.RadioButton
                 this.selected = selected
-                contentDescription = if (selected) "$text selected" else text
+                contentDescription = selectionCd
             },
         contentAlignment = Alignment.Center
     ) {
@@ -889,16 +900,17 @@ private fun SosAckStageStepper(
     val relayColor = MaterialTheme.colorScheme.primary
     val pendingColor = MaterialTheme.colorScheme.outlineVariant
     val steps = listOf(
-        Triple("Queued", true, relayColor),
-        Triple("Hop-ACK", hopAcked, if (hopAcked) relayColor else pendingColor),
-        Triple("Gateway-ACK", gatewayAcked, if (gatewayAcked) activeColor else pendingColor),
-        Triple("Responder-ACK", responderAcked, if (responderAcked) activeColor else pendingColor)
+        Triple(stringResource(R.string.chat_state_queued), true, relayColor),
+        Triple(stringResource(R.string.sos_chip_hop_ack), hopAcked, if (hopAcked) relayColor else pendingColor),
+        Triple(stringResource(R.string.sos_ack_gateway), gatewayAcked, if (gatewayAcked) activeColor else pendingColor),
+        Triple(stringResource(R.string.sos_ack_responder), responderAcked, if (responderAcked) activeColor else pendingColor)
     )
+    val deliveryStageCd = stringResource(R.string.sos_delivery_stage_cd, stage.name.replace('_', ' ').lowercase())
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {
-                contentDescription = "SOS delivery stage: ${stage.name.replace('_', ' ').lowercase()}"
+                contentDescription = deliveryStageCd
             },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -934,7 +946,7 @@ private fun QuarantinedBeaconCard(beacon: com.meshlink.app.domain.model.Quaranti
     val coords = if (beacon.latitude != null && beacon.longitude != null) {
         String.format(Locale.US, "%.5f, %.5f", beacon.latitude, beacon.longitude)
     } else {
-        "No coordinates"
+        stringResource(R.string.sos_beacon_no_coords)
     }
 
     Surface(
@@ -948,18 +960,18 @@ private fun QuarantinedBeaconCard(beacon: com.meshlink.app.domain.model.Quaranti
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "${beacon.label} • ${beacon.emergencyType} (sev ${beacon.severity})",
+                text = stringResource(R.string.sos_beacon_title, beacon.label, beacon.emergencyType, beacon.severity),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Reason: ${beacon.reason}",
+                text = stringResource(R.string.sos_beacon_reason, beacon.reason),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Hash ${beacon.deviceIdHash} • $coords • $timeText",
+                text = stringResource(R.string.sos_beacon_hash_meta, beacon.deviceIdHash, coords, timeText),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

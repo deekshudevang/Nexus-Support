@@ -63,6 +63,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            isPseudoLocalesEnabled = true
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
@@ -90,6 +91,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    lint {
+        lintConfig = file("lint.xml")
+        abortOnError = true
     }
 
     packaging {
@@ -195,4 +201,72 @@ gradle.taskGraph.whenReady {
             "Release build aborted (fail-closed): set MESHLINK_KEYSTORE_PATH or -Pmeshlink.keystore.path (pass -PallowUnsignedRelease to override)."
         )
     }
+}
+
+val verifyComposeStringsLint by tasks.registering {
+    group = "verification"
+    description = "Fails on hardcoded user-facing Compose UI string literals or missing locale keys."
+    doLast {
+        val uiRoot = file("src/main/java")
+        val literalPattern = Regex(
+            """(?:Text\s*\(\s*(?:text\s*=\s*)?|EmptyStateView\s*\([^)]*(?:title|message)\s*=|DiagnosticCard\s*\([^)]*title\s*=|SelectionPill\s*\([^)]*text\s*=|SelectionCard\s*\([^)]*text\s*=|NexusButton\s*\([^)]*text\s*=|TacticalButton\s*\([^)]*text\s*=|QuickActionChip\s*\([^)]*text\s*=|ProfileInputField\s*\([^)]*placeholder\s*=|SectionLabel\s*\(|MetricBadge\s*\([^)]*text\s*=|contentDescription\s*=\s*|onClick\s*\(\s*label\s*=\s*)"([^"\n]*)"""",
+        )
+        val interpolationCleanup = Regex("""\$\{?[\w.()]+\}?""")
+        val hasLetters = Regex("""[A-Za-z]{2,}""")
+        val violations = mutableListOf<String>()
+
+        uiRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { ktFile ->
+                val text = ktFile.readText(Charsets.UTF_8)
+                if (!text.contains("@Composable")) return@forEach
+                literalPattern.findAll(text).forEach { match ->
+                    val raw = match.groupValues[1]
+                    val cleaned = interpolationCleanup.replace(raw, "")
+                    if (hasLetters.containsMatchIn(cleaned)) {
+                        val lineNum = text.substring(0, match.range.first).count { it == '\n' } + 1
+                        violations += "${ktFile.relativeTo(projectDir)}:$lineNum -> ${match.value.replace('\n', ' ')}"
+                    }
+                }
+            }
+
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                "Hardcoded Compose UI strings detected (${violations.size}):\n" +
+                    violations.joinToString("\n")
+            )
+        }
+
+        val resDir = file("src/main/res")
+        val stringNameRegex = Regex("""<string\s+name="([a-zA-Z0-9_]+)">""")
+        val baseKeys = stringNameRegex.findAll(resDir.resolve("values/strings.xml").readText(Charsets.UTF_8))
+            .map { it.groupValues[1] }
+            .toSet()
+
+        val requiredLocales = listOf("hi", "kn", "ta", "te", "bn", "mr")
+        requiredLocales.forEach { loc ->
+            val locFile = resDir.resolve("values-$loc/strings.xml")
+            if (!locFile.exists()) {
+                throw GradleException("Missing locale resource file: ${locFile.relativeTo(projectDir)}")
+            }
+            val locKeys = stringNameRegex.findAll(locFile.readText(Charsets.UTF_8))
+                .map { it.groupValues[1] }
+                .toSet()
+            val missing = baseKeys - locKeys
+            val extra = locKeys - baseKeys
+            if (missing.isNotEmpty() || extra.isNotEmpty()) {
+                throw GradleException(
+                    "Locale values-$loc parity failed: missing=${missing.size} $missing, extra=${extra.size} $extra"
+                )
+            }
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(verifyComposeStringsLint)
+}
+
+tasks.matching { it.name.startsWith("lint") }.configureEach {
+    dependsOn(verifyComposeStringsLint)
 }

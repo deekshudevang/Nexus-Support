@@ -21,11 +21,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.meshlink.app.R
 import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
 import com.meshlink.app.domain.map.MapGridSnapper
 import com.meshlink.app.map.DownloadState
@@ -116,10 +118,10 @@ fun MapDownloadScreen(
     if (meteredPrompt != null) {
         AlertDialog(
             onDismissRequest = { viewModel.dismissMeteredDownload() },
-            title = { Text("Download on Mobile Data?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.map_mobile_data_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "You are on a metered mobile connection. Estimated offline map size is ~${meteredPrompt.estimatedMb} MB."
+                    stringResource(R.string.map_mobile_data_desc, meteredPrompt.estimatedMb)
                 )
             },
             confirmButton = {
@@ -127,7 +129,7 @@ fun MapDownloadScreen(
                     onClick = { viewModel.confirmMeteredDownload() },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Download Now")
+                    Text(stringResource(R.string.map_download_now))
                 }
             },
             dismissButton = {
@@ -135,7 +137,7 @@ fun MapDownloadScreen(
                     onClick = { viewModel.dismissMeteredDownload() },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Wait for Wi-Fi")
+                    Text(stringResource(R.string.map_wait_wifi))
                 }
             }
         )
@@ -145,10 +147,10 @@ fun MapDownloadScreen(
     if (deleteTarget != null) {
         AlertDialog(
             onDismissRequest = { pendingDeleteRegion = null },
-            title = { Text("Delete Offline Map?", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.map_delete_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Remove \"${deleteTarget.displayName}\" (${formatFileSize(deleteTarget.sizeBytes)}) from local storage?"
+                    stringResource(R.string.map_delete_desc, deleteTarget.displayName, formatFileSize(deleteTarget.sizeBytes))
                 )
             },
             confirmButton = {
@@ -160,7 +162,7 @@ fun MapDownloadScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.onError)
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.onError)
                 }
             },
             dismissButton = {
@@ -168,7 +170,7 @@ fun MapDownloadScreen(
                     onClick = { pendingDeleteRegion = null },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -207,13 +209,13 @@ fun MapDownloadContent(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Offline Maps", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.map_offline_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(
                         onClick = onNavigateBack,
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -239,17 +241,17 @@ fun MapDownloadContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PrivacyTip,
-                            contentDescription = "Privacy protected",
+                            contentDescription = stringResource(R.string.map_privacy_cd),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Location Privacy Guarantee",
+                                text = stringResource(R.string.map_privacy_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Only your snapped ~9 km grid cell and radius (5-30 km) leave this phone. Exact GPS coordinates are never sent or logged.",
+                                text = stringResource(R.string.map_privacy_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -263,16 +265,17 @@ fun MapDownloadContent(
                 NexusCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "Your Area Map (${radiusKm} km radius)",
+                            text = stringResource(R.string.map_area_radius, radiusKm),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Estimated size: ~$estimatedSizeMb MB • Cached offline for Airplane Mode.",
+                            text = stringResource(R.string.map_est_size, estimatedSizeMb),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
+                        val radiusCd = stringResource(R.string.map_radius_cd, radiusKm)
                         Slider(
                             value = radiusKm.toFloat(),
                             onValueChange = { onRadiusChange(it.roundToInt()) },
@@ -281,16 +284,16 @@ fun MapDownloadContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics {
-                                    contentDescription = "Map download radius $radiusKm kilometers"
+                                    contentDescription = radiusCd
                                 }
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("5 km", style = MaterialTheme.typography.labelSmall)
-                            Text("20 km (Default)", style = MaterialTheme.typography.labelSmall)
-                            Text("30 km max", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.map_5km), style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.map_20km_default), style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.map_30km_max), style = MaterialTheme.typography.labelSmall)
                         }
 
                         if (customCenter != null) {
@@ -300,7 +303,10 @@ fun MapDownloadContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Custom cell: ${MapGridSnapper.snapToCell(customCenter.first, customCenter.second)}",
+                                    text = stringResource(
+                                        R.string.map_custom_cell,
+                                        MapGridSnapper.snapToCell(customCenter.first, customCenter.second)
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -308,7 +314,7 @@ fun MapDownloadContent(
                                     onClick = onClearCustomCenter,
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("Use Current GPS")
+                                    Text(stringResource(R.string.map_use_current_gps))
                                 }
                             }
                         }
@@ -321,7 +327,7 @@ fun MapDownloadContent(
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Download my area", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.map_download_my_area), fontWeight = FontWeight.Bold)
                         }
 
                         OutlinedButton(
@@ -332,7 +338,7 @@ fun MapDownloadContent(
                         ) {
                             Icon(Icons.Default.LocationOn, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Choose center on map")
+                            Text(stringResource(R.string.map_choose_center))
                         }
 
                         HorizontalDivider()
@@ -345,9 +351,9 @@ fun MapDownloadContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-download my area", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.map_auto_download), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Automatically prepares a 20 km map near home and refreshes monthly",
+                                    stringResource(R.string.map_auto_download_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -363,9 +369,9 @@ fun MapDownloadContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Wi-Fi only", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.map_wifi_only), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Pause automatic downloads on metered cellular data",
+                                    stringResource(R.string.map_wifi_only_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -414,10 +420,10 @@ fun MapDownloadContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("Offline Map Storage", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.map_storage_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             }
                             Text(
-                                "${formatFileSize(storageUsedBytes)} / $cacheMaxMb MB",
+                                stringResource(R.string.map_storage_used, formatFileSize(storageUsedBytes), cacheMaxMb),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -427,7 +433,7 @@ fun MapDownloadContent(
                         )
                         if (availableBytes != Long.MAX_VALUE) {
                             Text(
-                                text = "Device free space: ${formatFileSize(availableBytes)} (oldest unused regions auto-evict above limit)",
+                                text = stringResource(R.string.map_free_space, formatFileSize(availableBytes)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -438,7 +444,7 @@ fun MapDownloadContent(
 
             item {
                 Text(
-                    text = "Downloaded & Active Areas (${regions.size})",
+                    text = stringResource(R.string.map_downloaded_areas, regions.size),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -449,7 +455,7 @@ fun MapDownloadContent(
                 item {
                     NexusCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "No area maps saved yet. Tap \"Download my area\" above to cache a ${radiusKm} km map for offline use.",
+                            text = stringResource(R.string.map_empty_areas, radiusKm),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -472,7 +478,7 @@ fun MapDownloadContent(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "India Fallback Zones (Manual / Large Area)",
+                    text = stringResource(R.string.map_india_zones),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -491,7 +497,7 @@ fun MapDownloadContent(
 
             item {
                 Text(
-                    text = "Map data © OpenStreetMap contributors (ODbL). Rendered on-device via Mapsforge 0.20.0.",
+                    text = stringResource(R.string.map_attribution_odbl),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -530,10 +536,17 @@ private fun AreaRegionCard(
                         SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(region.updatedAt * 1000L))
                     }
                     Text(
-                        text = "${region.cellId} • ${formatFileSize(region.sizeBytes)} • $dateLabel",
+                        text = stringResource(R.string.map_region_meta, region.cellId, formatFileSize(region.sizeBytes), dateLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                val chipStatusText = when (effectiveStatus) {
+                    "DOWNLOADING" -> stringResource(R.string.map_region_status_downloading)
+                    "PAUSED" -> stringResource(R.string.map_region_status_paused)
+                    "READY" -> stringResource(R.string.map_region_status_ready)
+                    "FAILED" -> stringResource(R.string.disc_status_failed)
+                    else -> effectiveStatus
                 }
                 AssistChip(
                     onClick = {},
@@ -549,7 +562,7 @@ private fun AreaRegionCard(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    label = { Text(effectiveStatus) }
+                    label = { Text(chipStatusText) }
                 )
             }
 
@@ -560,7 +573,12 @@ private fun AreaRegionCard(
                     modifier = Modifier.fillMaxWidth().height(6.dp)
                 )
                 Text(
-                    text = "$pct% (${formatFileSize(liveState.downloadedBytes)} / ${formatFileSize(liveState.totalBytes)})",
+                    text = stringResource(
+                        R.string.map_progress_bytes,
+                        pct,
+                        formatFileSize(liveState.downloadedBytes),
+                        formatFileSize(liveState.totalBytes)
+                    ),
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -584,7 +602,7 @@ private fun AreaRegionCard(
                     ) {
                         Icon(Icons.Default.Pause, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pause")
+                        Text(stringResource(R.string.map_pause))
                     }
                     OutlinedButton(
                         onClick = onCancel,
@@ -592,7 +610,7 @@ private fun AreaRegionCard(
                     ) {
                         Icon(Icons.Default.Cancel, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Cancel")
+                        Text(stringResource(R.string.common_cancel))
                     }
                 } else {
                     OutlinedButton(
@@ -604,19 +622,20 @@ private fun AreaRegionCard(
                             contentDescription = null
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (effectiveStatus == "READY") "Update" else "Resume")
+                        Text(stringResource(if (effectiveStatus == "READY") R.string.map_update else R.string.map_resume_btn))
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                val deleteRegionCd = stringResource(R.string.map_delete_region_cd, region.displayName)
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .semantics { contentDescription = "Delete ${region.displayName}" }
+                        .semantics { contentDescription = deleteRegionCd }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete",
+                        contentDescription = stringResource(R.string.common_delete),
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
@@ -636,11 +655,11 @@ private fun CenterPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose Area Center", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.map_choose_center_title), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Pick a preset city or enter approximate coordinates (snapped locally to ~9 km grid cell):",
+                    stringResource(R.string.map_choose_center_hint),
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(
@@ -676,14 +695,14 @@ private fun CenterPickerDialog(
                 OutlinedTextField(
                     value = latText,
                     onValueChange = { latText = it },
-                    label = { Text("Latitude (-85..85)") },
+                    label = { Text(stringResource(R.string.map_lat_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = lonText,
                     onValueChange = { lonText = it },
-                    label = { Text("Longitude (-180..180)") },
+                    label = { Text(stringResource(R.string.map_lon_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -698,7 +717,7 @@ private fun CenterPickerDialog(
                 },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("Use This Area")
+                Text(stringResource(R.string.map_use_this_area))
             }
         },
         dismissButton = {
@@ -706,7 +725,7 @@ private fun CenterPickerDialog(
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )
@@ -746,7 +765,7 @@ fun MapRegionItem(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Download,
-                                contentDescription = "Download ${region.name}",
+                                contentDescription = stringResource(R.string.map_download_region_cd, region.name),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -762,7 +781,7 @@ fun MapRegionItem(
                     is DownloadState.Success -> {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Downloaded",
+                            contentDescription = stringResource(R.string.map_downloaded_cd),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -772,7 +791,7 @@ fun MapRegionItem(
             if (state is DownloadState.Error) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Failed: ${state.message}",
+                    text = stringResource(R.string.map_failed_msg, state.message),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )

@@ -17,11 +17,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.meshlink.app.R
 import com.meshlink.app.crypto.storage.KeystoreSecurityStatus
 
 /**
@@ -54,13 +56,13 @@ fun KeystoreDegradationBanner(
         ) {
             Icon(
                 imageVector = Icons.Filled.ErrorOutline,
-                contentDescription = "Hardware Keystore degraded",
+                contentDescription = stringResource(R.string.keystore_degraded_cd),
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(20.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Security Warning: Software Keyset Fallback",
+                    text = stringResource(R.string.keystore_degraded_title),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onErrorContainer

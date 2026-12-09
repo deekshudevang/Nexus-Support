@@ -30,9 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.ui.components.VerifyPeerDialog
@@ -99,7 +101,7 @@ fun ChatScreen(
                     onClick = onBackClick,
                     modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
@@ -111,12 +113,18 @@ fun ChatScreen(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isPeerVerified) {
-                            Icon(Icons.Default.VerifiedUser, contentDescription = "Verified", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.VerifiedUser, contentDescription = stringResource(R.string.chat_verified_cd), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                         }
                         androidx.compose.animation.AnimatedContent(targetState = connState, label = "connState") { state ->
                             Text(
-                                text = if (state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED) "Connected via Mesh" else "Offline",
+                                text = stringResource(
+                                    if (state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED) {
+                                        R.string.chat_connected_mesh
+                                    } else {
+                                        R.string.chat_offline
+                                    }
+                                ),
                                 color = if (state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -125,11 +133,11 @@ fun ChatScreen(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(text = "Battery: ${battery}%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    Text(text = stringResource(R.string.chat_battery, battery), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     if (isPeerVerified) {
-                        Text(text = "Verified & Encrypted", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(text = stringResource(R.string.chat_verified_encrypted), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     } else {
-                        Text(text = "Unverified Peer", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(text = stringResource(R.string.chat_unverified_peer), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
                     if (sasCode != null && !isPeerVerified) {
                         TextButton(
@@ -137,7 +145,7 @@ fun ChatScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(text = "Verify Peer", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(text = stringResource(R.string.chat_verify_peer), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -168,17 +176,15 @@ fun ChatScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "UNVERIFIED PEER",
+                            text = stringResource(R.string.chat_unverified_upper),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error
                         )
                         Text(
-                            text = if (sasCode != null) {
-                                "Identity unconfirmed (SAS/QR pending). Messages & SOS are delivered, but confirm QR/SAS before trusting."
-                            } else {
-                                "Identity not yet verified via QR or SAS. Messages & SOS are delivered without peer authentication."
-                            },
+                            text = stringResource(
+                                if (sasCode != null) R.string.chat_unverified_desc_has_sas else R.string.chat_unverified_desc_no_sas
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -190,7 +196,7 @@ fun ChatScreen(
                         ) {
                             Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Verify")
+                            Text(stringResource(R.string.chat_verify_short))
                         }
                     }
                 }
@@ -229,24 +235,22 @@ fun ChatScreen(
                     ) {
                         Icon(
                             Icons.Default.Shield,
-                            contentDescription = "No Messages",
+                            contentDescription = stringResource(R.string.chat_no_messages_cd),
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                             modifier = Modifier.size(40.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "No Messages Yet",
+                        text = stringResource(R.string.chat_no_messages_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = if (isPeerVerified) {
-                            "Send a message to start the conversation. This peer is verified and end-to-end encrypted."
-                        } else {
-                            "Send a message to start the conversation. Verify this peer via QR or SAS before trusting identity."
-                        },
+                        text = stringResource(
+                            if (isPeerVerified) R.string.chat_no_messages_verified else R.string.chat_no_messages_unverified
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -286,9 +290,9 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 12.dp)
             ) {
-                QuickActionChip(icon = Icons.Default.LocationOn, text = "Location")
-                QuickActionChip(icon = Icons.Default.Memory, text = "Vitals")
-                QuickActionChip(icon = Icons.Default.Map, text = "Map Tile")
+                QuickActionChip(icon = Icons.Default.LocationOn, text = stringResource(R.string.chat_quick_location))
+                QuickActionChip(icon = Icons.Default.Memory, text = stringResource(R.string.chat_quick_vitals))
+                QuickActionChip(icon = Icons.Default.Map, text = stringResource(R.string.chat_quick_map_tile))
             }
             
             // Input field
@@ -310,7 +314,7 @@ fun ChatScreen(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         decorationBox = { innerTextField ->
                             if (inputText.isEmpty()) {
-                                Text("Message...", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(R.string.chat_input_placeholder), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
                             }
                             innerTextField()
                         }
@@ -327,13 +331,13 @@ fun ChatScreen(
                         .padding(horizontal = 24.dp, vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Send", color = if (connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.chat_send), color = if (connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
             
             // Payload Estimator
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                Text(text = "${inputText.length}/240", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(text = stringResource(R.string.chat_char_count, inputText.length), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -380,9 +384,9 @@ fun MessageBubble(message: Message, isMe: Boolean) {
         // Status / Telemetry for message
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (isMe) {
-                Text("Delivered", color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.chat_delivered), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
             } else {
-                Text("via Node-Echo", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.chat_via_node_echo), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

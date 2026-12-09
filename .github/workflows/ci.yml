@@ -94,8 +94,8 @@ jobs:
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Run Android Lint
-        run: ./gradlew lintDebug --continue
+      - name: Run Android Lint & Compose String Gate
+        run: ./gradlew verifyComposeStringsLint lintDebug --continue
 
       - name: Assemble Non-Debuggable Staging R8 APK
         run: ./gradlew assembleStaging
