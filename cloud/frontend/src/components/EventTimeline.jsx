@@ -1,8 +1,11 @@
 import React, { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Activity, RefreshCw, ChevronUp, ChevronDown, Clock, ShieldCheck, Bug } from 'lucide-react';
 import { formatPayload, groupAndSortEvents } from '../utils/payloadFormatter';
+import '../i18n';
 
 export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTriggerReplay, debugMode = import.meta.env.DEV }) {
+  const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);
   const [showRawDebug, setShowRawDebug] = useState(false);
   const [groupByIncident, setGroupByIncident] = useState(false);
@@ -39,7 +42,7 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
         >
           <Activity className="w-4 h-4 text-[var(--accent-cyan)] shrink-0" aria-hidden="true" />
           <span className="font-mono uppercase tracking-wider truncate">
-            REAL-TIME STREAM AUDIT TIMELINE
+            {t('timeline.title')}
           </span>
           <span className="px-2 py-0.5 bg-[var(--bg-panel)] text-[var(--accent-cyan)] border border-[var(--border-tactical)] rounded text-[11px] font-mono shrink-0">
             SEQ #{lastSeq}
@@ -50,7 +53,7 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
         {streamEvents.length > 0 && (
           <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[var(--accent-healthy)] font-mono">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{streamEvents.length} BUFFERED</span>
+            <span>{t('timeline.buffered', { count: streamEvents.length })}</span>
           </span>
         )}
       </div>
@@ -59,7 +62,7 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
         <div className="h-52 overflow-y-auto bg-[var(--bg-void)] border-t border-[var(--border-tactical)] p-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-[var(--border-tactical)] flex-wrap">
             <span className="text-[11px] text-[var(--text-muted)] font-mono">
-              REPLAY FROM STREAM_SEQ: {lastSeq}
+              {t('timeline.replay_from', { seq: lastSeq })}
             </span>
             <div className="flex items-center gap-2 flex-wrap">
               <button
@@ -67,7 +70,7 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
                 onClick={() => setGroupByIncident(!groupByIncident)}
                 className="min-h-[44px] px-2.5 py-1 bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] border border-[var(--border-tactical)] rounded text-xs font-semibold"
               >
-                {groupByIncident ? 'SORT: TIME' : 'GROUP: INCIDENT'}
+                {groupByIncident ? t('timeline.sort_time') : t('timeline.group_incident')}
               </button>
               {debugMode && (
                 <button
@@ -76,7 +79,7 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
                   className="min-h-[44px] px-2.5 py-1 bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-muted)] border border-[var(--border-tactical)] rounded text-xs font-mono inline-flex items-center gap-1"
                 >
                   <Bug className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{showRawDebug ? 'HIDE RAW' : 'DEBUG RAW'}</span>
+                  <span>{showRawDebug ? t('timeline.hide_raw') : t('timeline.debug_raw')}</span>
                 </button>
               )}
               <button
@@ -85,14 +88,14 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
                 className="min-h-[44px] px-3 py-1 bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--accent-cyan)] border border-[var(--border-tactical)] rounded text-xs font-bold flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>TRIGGER REPLAY</span>
+                <span>{t('timeline.trigger_replay')}</span>
               </button>
             </div>
           </div>
 
           {displayedEvents.length === 0 ? (
             <div className="text-center py-6 text-xs text-[var(--text-dim)] font-mono">
-              No stream domain events captured in current session.
+              {t('timeline.empty')}
             </div>
           ) : (
             displayedEvents.map((ev, idx) => {
@@ -124,7 +127,7 @@ export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTrigge
                       {debugMode && showRawDebug && formatted.rawJson && (
                         <details className="mt-1">
                           <summary className="cursor-pointer text-[10px] font-mono text-[var(--text-dim)]">
-                            Debug raw payload
+                            {t('timeline.debug_summary')}
                           </summary>
                           <pre className="mt-1 p-1.5 bg-[var(--bg-void)] rounded text-[10px] font-mono overflow-x-auto">
                             {formatted.rawJson}

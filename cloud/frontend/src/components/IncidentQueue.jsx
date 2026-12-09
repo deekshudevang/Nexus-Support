@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import '../i18n';
 import {
   Search,
   AlertOctagon,
@@ -20,11 +22,11 @@ function normalizeTimestampMs(ts) {
   return ts < 1e12 ? ts * 1000 : ts;
 }
 
-function getSeverityMeta(severity) {
+function getSeverityMeta(severity, t) {
   const s = Number(severity) || 0;
   if (s >= 8) {
     return {
-      label: `CRITICAL P0 (${s})`,
+      label: t('queue.sev_critical', { severity: s }),
       Icon: AlertOctagon,
       badgeClass: 'bg-red-950/90 text-red-100 border-red-500',
       borderClass: 'border-l-4 border-l-red-600',
@@ -32,14 +34,14 @@ function getSeverityMeta(severity) {
   }
   if (s >= 5) {
     return {
-      label: `URGENT P1 (${s})`,
+      label: t('queue.sev_urgent', { severity: s }),
       Icon: AlertTriangle,
       badgeClass: 'bg-amber-950/90 text-amber-100 border-amber-500',
       borderClass: 'border-l-4 border-l-amber-500',
     };
   }
   return {
-    label: `MONITORING P2 (${s || 1})`,
+    label: t('queue.sev_monitoring', { severity: s || 1 }),
     Icon: Info,
     badgeClass: 'bg-sky-950/90 text-sky-100 border-sky-500',
     borderClass: 'border-l-4 border-l-sky-600',
@@ -63,6 +65,7 @@ export default function IncidentQueue({
   onRetry,
   actor = null,
 }) {
+  const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('ALL');
   const [sortBy, setSortBy] = useState('TIME_DESC');
@@ -105,7 +108,7 @@ export default function IncidentQueue({
   }, [incidents, filterSeverity, searchQuery, sortBy]);
 
   const formatTime = (ts) => {
-    if (!ts) return 'Unknown time';
+    if (!ts) return t('queue.unknown_time');
     return new Date(normalizeTimestampMs(ts)).toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
@@ -128,7 +131,7 @@ export default function IncidentQueue({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)]">
-              ACTIVE SOS QUEUE
+              {t('queue.title')}
             </h2>
             <span className="px-2 py-0.5 rounded bg-[var(--bg-panel)] text-[var(--text-main)] text-[11px] font-mono font-bold border border-[var(--border-tactical)]">
               {filteredAndSorted.length}
@@ -136,7 +139,7 @@ export default function IncidentQueue({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <label htmlFor="queue-sort" className="sr-only">Sort incidents</label>
+            <label htmlFor="queue-sort" className="sr-only">{t('queue.sort_aria')}</label>
             <select
               id="queue-sort"
               data-testid="queue-sort-select"
@@ -144,9 +147,9 @@ export default function IncidentQueue({
               onChange={(e) => setSortBy(e.target.value)}
               className="min-h-[44px] px-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-[var(--text-main)] text-xs font-semibold"
             >
-              <option value="TIME_DESC">Newest First</option>
-              <option value="SEVERITY_DESC">Highest Severity</option>
-              <option value="STATUS">By Status</option>
+              <option value="TIME_DESC">{t('queue.sort_newest')}</option>
+              <option value="SEVERITY_DESC">{t('queue.sort_severity')}</option>
+              <option value="STATUS">{t('queue.sort_status')}</option>
             </select>
           </div>
         </div>
@@ -155,9 +158,9 @@ export default function IncidentQueue({
           <Search className="w-4 h-4 text-[var(--text-dim)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
             data-testid="search-input"
-            aria-label="Search SOS packets by sender, type, gateway, or message"
+            aria-label={t('queue.search_aria')}
             type="text"
-            placeholder="Filter by name, type, gateway, message..."
+            placeholder={t('queue.search_placeholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full min-h-[44px] bg-[var(--bg-surface)] border border-[var(--border-tactical)] rounded text-xs pl-9 pr-3 py-2 text-[var(--text-main)] placeholder-[var(--text-dim)] focus:border-[var(--accent-blue)] outline-none"
@@ -167,11 +170,11 @@ export default function IncidentQueue({
         {/* Accessible Filter Tabs (>= 44px height, icon + text) */}
         <div className="grid grid-cols-5 gap-1">
           {[
-            { id: 'ALL', label: 'ALL', Icon: null, testId: 'filter-all' },
-            { id: 'CRITICAL', label: 'CRIT', Icon: AlertOctagon, testId: 'filter-critical' },
-            { id: 'URGENT', label: 'URG', Icon: AlertTriangle, testId: 'filter-urgent' },
-            { id: 'LOW', label: 'LOW', Icon: Info, testId: 'filter-low' },
-            { id: 'RESOLVED', label: 'DONE', Icon: CheckCircle2, testId: 'filter-resolved' },
+            { id: 'ALL', label: t('queue.filter_all'), Icon: null, testId: 'filter-all' },
+            { id: 'CRITICAL', label: t('queue.filter_crit'), Icon: AlertOctagon, testId: 'filter-critical' },
+            { id: 'URGENT', label: t('queue.filter_urg'), Icon: AlertTriangle, testId: 'filter-urgent' },
+            { id: 'LOW', label: t('queue.filter_low'), Icon: Info, testId: 'filter-low' },
+            { id: 'RESOLVED', label: t('queue.filter_done'), Icon: CheckCircle2, testId: 'filter-resolved' },
           ].map(({ id, label, Icon, testId }) => {
             const active = filterSeverity === id;
             return (
@@ -200,27 +203,27 @@ export default function IncidentQueue({
         {isLoading && incidents.length === 0 ? (
           <div data-testid="queue-loading" className="p-6 text-center text-xs text-[var(--text-muted)] space-y-2">
             <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[var(--accent-cyan)]" aria-hidden="true" />
-            <p>Loading emergency telemetry queue...</p>
+            <p>{t('queue.loading')}</p>
           </div>
         ) : loadError ? (
           <div role="alert" className="p-4 rounded border border-red-500 bg-red-950/60 text-red-100 text-xs space-y-2">
-            <p className="font-bold">Failed to load SOS queue: {loadError}</p>
+            <p className="font-bold">{t('queue.load_failed', { error: loadError })}</p>
             {onRetry && (
               <button
                 type="button"
                 onClick={onRetry}
                 className="min-h-[44px] px-3 rounded bg-white text-red-900 font-bold text-xs"
               >
-                RETRY LOAD
+                {t('queue.retry_load')}
               </button>
             )}
           </div>
         ) : filteredAndSorted.length === 0 ? (
           <div className="h-44 flex flex-col items-center justify-center text-center p-4 text-[var(--text-muted)]">
             <CheckCircle2 className="w-8 h-8 text-[var(--accent-healthy)] mb-2" aria-hidden="true" />
-            <p className="text-xs font-bold uppercase text-[var(--text-main)]">Queue Clear</p>
+            <p className="text-xs font-bold uppercase text-[var(--text-main)]">{t('queue.empty_title')}</p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              No SOS distress alerts match current search or severity filter.
+              {t('queue.empty_desc')}
             </p>
           </div>
         ) : (
@@ -229,7 +232,7 @@ export default function IncidentQueue({
             const isSelected = selectedId === inc.uuid;
             const isUnread = inc.uuid && unreadIds.has(inc.uuid);
             const isResolved = ['RESOLVED', 'CLOSED'].includes((inc.status || '').toUpperCase());
-            const sevMeta = getSeverityMeta(inc.severity);
+            const sevMeta = getSeverityMeta(inc.severity, t);
             const SevIcon = sevMeta.Icon;
             const latNum = Number(inc.latitude);
             const lonNum = Number(inc.longitude);
@@ -276,7 +279,7 @@ export default function IncidentQueue({
                       </span>
                       {isUnread && (
                         <span className="px-1.5 py-0.5 text-[11px] font-extrabold rounded bg-red-600 text-white">
-                          NEW
+                          {t('queue.badge_new')}
                         </span>
                       )}
                       <span className="text-[11px] font-mono font-bold text-[var(--text-main)] uppercase">
@@ -300,7 +303,7 @@ export default function IncidentQueue({
                     <div className="flex items-center gap-1 text-[var(--text-muted)] font-mono truncate">
                       <UserCheck className="w-3.5 h-3.5 text-[var(--accent-cyan)] shrink-0" aria-hidden="true" />
                       <span className="truncate font-semibold">
-                        {inc.senderName || inc.senderId || 'Unknown Node'}
+                        {inc.senderName || inc.senderId || t('queue.unknown_node')}
                       </span>
                     </div>
 
@@ -313,7 +316,7 @@ export default function IncidentQueue({
                             : 'bg-[var(--bg-surface)] text-[var(--text-main)] border-[var(--border-tactical)]'
                         }`}
                       >
-                        {hopCount > 0 ? `HOP: ${hopCount}` : 'DIRECT RF'}
+                        {hopCount > 0 ? t('queue.hop_count', { count: hopCount }) : t('queue.direct_rf')}
                       </span>
                       <span
                         data-testid="provenance-badge"
@@ -322,8 +325,8 @@ export default function IncidentQueue({
                         <Radio className="w-3 h-3 text-[var(--accent-cyan)]" aria-hidden="true" />
                         <span>
                           {originChannel === 'MESH_RELAY'
-                            ? `MESH RELAY${relayLabel ? ` (${relayLabel.slice(0, 10)})` : ''}`
-                            : 'DIRECT CLOUD'}
+                            ? `${t('queue.mesh_relay')}${relayLabel ? ` (${relayLabel.slice(0, 10)})` : ''}`
+                            : t('queue.direct_cloud')}
                         </span>
                       </span>
                     </div>
@@ -339,7 +342,7 @@ export default function IncidentQueue({
                     ) : (
                       <span className="text-amber-400 inline-flex items-center gap-1 font-semibold">
                         <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>LOCATION UNAVAILABLE</span>
+                        <span>{t('queue.location_unavailable')}</span>
                       </span>
                     )}
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -367,7 +370,7 @@ export default function IncidentQueue({
                       onClick={() => onAcknowledgeClick(inc)}
                       className="min-h-[44px] px-2.5 py-1 bg-sky-800 hover:bg-sky-700 text-white rounded text-xs font-bold"
                     >
-                      ACK
+                      {t('queue.ack_btn')}
                     </button>
                   )}
                   {canDispatch && !isResolved && (
@@ -376,7 +379,7 @@ export default function IncidentQueue({
                       onClick={() => onDispatchClick && onDispatchClick(inc, 'assign')}
                       className="min-h-[44px] px-3 py-1 bg-[var(--accent-blue)] hover:opacity-95 text-white rounded text-xs font-bold"
                     >
-                      DISPATCH
+                      {t('queue.dispatch_btn')}
                     </button>
                   )}
                   <button
@@ -386,7 +389,7 @@ export default function IncidentQueue({
                     className="min-h-[44px] px-2.5 py-1 bg-[var(--bg-surface)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] border border-[var(--border-tactical)] rounded text-xs font-semibold inline-flex items-center gap-1"
                   >
                     <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>CHAIN</span>
+                    <span>{t('queue.chain_btn')}</span>
                   </button>
                   {canTriage && !isResolved && onEscalateClick && (
                     <button
@@ -395,7 +398,7 @@ export default function IncidentQueue({
                       className="min-h-[44px] px-2.5 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs font-bold inline-flex items-center gap-1"
                     >
                       <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>ESCALATE</span>
+                      <span>{t('queue.escalate_btn')}</span>
                     </button>
                   )}
                   {canClose && !isResolved && onCloseClick && (
@@ -404,7 +407,7 @@ export default function IncidentQueue({
                       onClick={() => onCloseClick(inc)}
                       className="min-h-[44px] px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs font-bold"
                     >
-                      CLOSE
+                      {t('queue.close_btn')}
                     </button>
                   )}
                 </div>
@@ -416,10 +419,10 @@ export default function IncidentQueue({
                     className="mx-3 mb-3 p-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] text-xs space-y-2"
                   >
                     <div className="font-bold text-[11px] uppercase tracking-wider text-[var(--accent-cyan)]">
-                      INCIDENT LIFECYCLE CHAIN
+                      {t('queue.chain_title')}
                     </div>
                     {!chain ? (
-                      <div className="text-[11px] text-[var(--text-muted)]">Loading status chain...</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">{t('queue.chain_loading')}</div>
                     ) : (
                       <ol className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {(chain.steps || []).map((step) => (
@@ -433,7 +436,7 @@ export default function IncidentQueue({
                           >
                             <div className="font-bold">{step.label}</div>
                             <div className="font-mono text-[10px]">
-                              {step.timestamp ? formatTime(step.timestamp) : 'Pending'}
+                              {step.timestamp ? formatTime(step.timestamp) : t('queue.pending')}
                             </div>
                           </li>
                         ))}

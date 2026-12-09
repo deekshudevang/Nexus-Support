@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import '../i18n';
 import {
   Activity,
   Database,
@@ -23,6 +25,7 @@ export default function AdminOperationsPanel({
   adminHealth = null,
   onRefreshHealth,
 }) {
+  const { t } = useTranslation();
   const [devices, setDevices] = useState([]);
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -226,10 +229,10 @@ export default function AdminOperationsPanel({
       <div className="flex items-center justify-between gap-3 flex-wrap border-b border-[var(--border-tactical)] pb-3">
         <div>
           <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)]">
-            {mode === 'HEALTH' ? 'System Health & Sync Telemetry' : mode === 'ADMIN' ? 'Device & User RBAC Management' : 'Immutable Audit Trail'}
+            {mode === 'HEALTH' ? t('admin.health_title') : mode === 'ADMIN' ? t('admin.rbac_title') : t('admin.audit_title')}
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
-            Tenant-scoped operational telemetry and server-enforced access control.
+            {t('admin.subtitle')}
           </p>
         </div>
         <button
@@ -239,7 +242,7 @@ export default function AdminOperationsPanel({
           className="min-h-[44px] px-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-xs font-bold flex items-center gap-1.5"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>REFRESH</span>
+          <span>{t('admin.refresh')}</span>
         </button>
       </div>
 
@@ -263,7 +266,7 @@ export default function AdminOperationsPanel({
             <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-1">
                 <Activity className="w-4 h-4 text-[var(--accent-healthy)]" aria-hidden="true" />
-                <span>BACKEND API</span>
+                <span>{t('admin.backend_api')}</span>
               </div>
               <div className="text-base font-mono font-bold uppercase text-[var(--text-main)]">
                 {adminHealth?.backend_status || 'checking...'}
@@ -272,7 +275,7 @@ export default function AdminOperationsPanel({
             <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-1">
                 <Database className="w-4 h-4 text-[var(--accent-cyan)]" aria-hidden="true" />
-                <span>DATABASE</span>
+                <span>{t('admin.database')}</span>
               </div>
               <div className="text-base font-mono font-bold uppercase text-[var(--text-main)]">
                 {adminHealth?.database_status || 'unknown'}
@@ -281,7 +284,7 @@ export default function AdminOperationsPanel({
             <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-1">
                 <Wifi className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
-                <span>WS SUBSCRIBERS</span>
+                <span>{t('admin.ws_subscribers')}</span>
               </div>
               <div className="text-base font-mono font-bold text-[var(--text-main)]">
                 {adminHealth?.websocket_subscribers ?? 0}
@@ -290,23 +293,23 @@ export default function AdminOperationsPanel({
             <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-1">
                 <Clock className="w-4 h-4 text-[var(--accent-warning)]" aria-hidden="true" />
-                <span>OUTBOX QUEUE</span>
+                <span>{t('admin.outbox_queue')}</span>
               </div>
               <div className="text-base font-mono font-bold text-[var(--text-main)]">
-                {adminHealth?.outbox_queue_size ?? 0} pending
+                {t('admin.pending_count', { count: adminHealth?.outbox_queue_size ?? 0 })}
               </div>
             </div>
           </div>
 
           <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">Unacknowledged Dispatch Escalation Watchdog</h3>
+              <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">{t('admin.watchdog_title')}</h3>
               <p className="text-xs text-[var(--text-muted)]">
-                Promote unacknowledged DISPATCHED incidents to Priority 1 after timeout.
+                {t('admin.watchdog_desc')}
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <label htmlFor="escalation-timeout-input" className="text-xs text-[var(--text-muted)]">Timeout (sec)</label>
+              <label htmlFor="escalation-timeout-input" className="text-xs text-[var(--text-muted)]">{t('admin.timeout_label')}</label>
               <input
                 id="escalation-timeout-input"
                 type="number"
@@ -324,22 +327,22 @@ export default function AdminOperationsPanel({
                 onClick={handleCheckEscalations}
                 className="min-h-[44px] px-3 rounded bg-[var(--accent-warning)] text-white text-xs font-bold"
               >
-                RUN CHECK
+                {t('admin.run_check')}
               </button>
             </div>
           </div>
 
           <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-2">
-            <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">Last Backend Error</h3>
+            <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">{t('admin.last_error_title')}</h3>
             <p className="text-xs font-mono text-[var(--text-muted)]">
-              {adminHealth?.last_error ? `${adminHealth.last_error.source}: ${adminHealth.last_error.message} (${formatTs(adminHealth.last_error.timestamp)})` : 'No recent backend errors recorded.'}
+              {adminHealth?.last_error ? `${adminHealth.last_error.source}: ${adminHealth.last_error.message} (${formatTs(adminHealth.last_error.timestamp)})` : t('admin.no_backend_errors')}
             </p>
           </div>
 
           <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-2">
-            <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">Per-Device Last Sync</h3>
+            <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">{t('admin.device_sync_title')}</h3>
             {(adminHealth?.devices || []).length === 0 ? (
-              <p className="text-xs text-[var(--text-dim)]">No enrolled devices or node heartbeats reported yet.</p>
+              <p className="text-xs text-[var(--text-dim)]">{t('admin.no_devices_sync')}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -371,7 +374,7 @@ export default function AdminOperationsPanel({
           <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-2" data-testid="push-dlq-panel">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">
-                Push Delivery & Dead-Letter Queue ({pushDlq.length} pending replay)
+                {t('admin.dlq_title', { count: pushDlq.length })}
               </h3>
               {pushSummary && (
                 <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
@@ -382,7 +385,7 @@ export default function AdminOperationsPanel({
               )}
             </div>
             {pushDlq.length === 0 ? (
-              <p className="text-xs text-[var(--text-dim)]">No failed push deliveries in dead-letter queue.</p>
+              <p className="text-xs text-[var(--text-dim)]">{t('admin.no_dlq')}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -421,7 +424,7 @@ export default function AdminOperationsPanel({
                             }}
                             className="min-h-[36px] px-2.5 rounded bg-[var(--accent-blue)] text-white text-[11px] font-bold"
                           >
-                            REPLAY
+                            {t('admin.replay_btn')}
                           </button>
                         </td>
                       </tr>
@@ -441,11 +444,11 @@ export default function AdminOperationsPanel({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4 text-[var(--accent-cyan)]" aria-hidden="true" />
-                <span>Enrolled Mesh & Gateway Devices ({devices.length})</span>
+                <span>{t('admin.enrolled_devices', { count: devices.length })}</span>
               </h3>
             </div>
             {devices.length === 0 ? (
-              <p className="text-xs text-[var(--text-dim)]">No devices enrolled in this organization yet.</p>
+              <p className="text-xs text-[var(--text-dim)]">{t('admin.no_devices')}</p>
             ) : (
               <div className="space-y-2">
                 {devices.map((d) => {
@@ -469,7 +472,7 @@ export default function AdminOperationsPanel({
                           }`}
                         >
                           <Ban className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{isRevoked ? 'REACTIVATE' : 'REVOKE'}</span>
+                          <span>{isRevoked ? t('admin.reactivate') : t('admin.revoke')}</span>
                         </button>
                       )}
                     </div>
@@ -483,11 +486,11 @@ export default function AdminOperationsPanel({
           <div className="p-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-3">
             <h3 className="text-xs font-bold uppercase flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
-              <span>User & Role Assignments</span>
+              <span>{t('admin.user_assignments')}</span>
             </h3>
             {!canManageUsers ? (
               <p className="text-xs text-[var(--text-muted)]">
-                Administrator (`admin`) role required to list, provision, or change user RBAC roles.
+                {t('admin.admin_role_req')}
               </p>
             ) : (
               <>
@@ -526,7 +529,7 @@ export default function AdminOperationsPanel({
                     className="min-h-[44px] px-3 rounded bg-[var(--accent-blue)] text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
                     <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>ADD USER</span>
+                    <span>{t('admin.add_user')}</span>
                   </button>
                 </form>
 
@@ -562,7 +565,7 @@ export default function AdminOperationsPanel({
                                 : 'bg-[var(--accent-healthy)] text-white'
                             }`}
                           >
-                            {userActive ? 'DEACTIVATE' : 'REACTIVATE'}
+                            {userActive ? t('admin.deactivate') : t('admin.reactivate')}
                           </button>
                         </div>
                       </div>
@@ -578,7 +581,7 @@ export default function AdminOperationsPanel({
       {mode === 'AUDIT' && (
         <div className="space-y-3">
           {!canReadAudit ? (
-            <p className="text-xs text-[var(--text-muted)]">Audit read permission required to view system audit logs.</p>
+            <p className="text-xs text-[var(--text-muted)]">{t('admin.audit_perm_req')}</p>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
@@ -605,14 +608,14 @@ export default function AdminOperationsPanel({
                   className="min-h-[44px] px-3 rounded bg-[var(--accent-blue)] text-white text-xs font-bold flex items-center gap-1.5 ml-auto"
                 >
                   <Download className="w-4 h-4" aria-hidden="true" />
-                  <span>EXPORT CSV</span>
+                  <span>{t('admin.export_csv')}</span>
                 </button>
               </div>
 
               <div className="space-y-1.5">
                 {auditLogs.length === 0 ? (
                   <p className="text-xs text-[var(--text-dim)] p-4 border border-[var(--border-tactical)] rounded">
-                    No matching audit records found.
+                    {t('admin.no_audit')}
                   </p>
                 ) : (
                   auditLogs.map((log) => (

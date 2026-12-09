@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ShieldAlert, KeyRound, AlertTriangle, Lock, User } from 'lucide-react';
+import '../i18n';
 
 export default function LoginTerminal({ onAuthenticate, authError, isAuthenticating }) {
+  const { t } = useTranslation();
   const [usernameInput, setUsernameInput] = useState('operator');
   const [tokenInput, setTokenInput] = useState('');
 
@@ -20,16 +23,16 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
           </div>
           <div>
             <h1 className="font-bold text-base text-[var(--text-main)] tracking-wide uppercase">
-              MESHLINK COMMAND TERMINAL
+              {t('login.title')}
             </h1>
             <p className="text-xs text-[var(--text-muted)] font-medium">
-              EMERGENCY OPERATIONS // DISPATCH CONSOLE
+              {t('login.subtitle')}
             </p>
           </div>
         </div>
 
         <p className="text-xs text-[var(--text-muted)] mb-5 leading-relaxed">
-          Access restricted to authorized incident dispatchers and disaster response coordinators. Enter operator security key or user credentials to initialize live radar.
+          {t('login.restricted_notice')}
         </p>
 
         {authError && (
@@ -40,7 +43,7 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
           >
             <AlertTriangle className="w-4 h-4 text-[#ef4444] shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-0.5">
-              <span className="font-bold block uppercase tracking-wider">Authentication Rejected</span>
+              <span className="font-bold block uppercase tracking-wider">{t('login.auth_rejected')}</span>
               <span className="text-[11px] block text-[#fecaca]">{authError}</span>
             </div>
           </div>
@@ -53,7 +56,7 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
               className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5 flex items-center gap-1.5"
             >
               <User className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
-              <span>Operator Username (optional for key login)</span>
+              <span>{t('login.username_label')}</span>
             </label>
             <input
               id="operator-username-input"
@@ -62,7 +65,7 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
               autoComplete="username"
               value={usernameInput}
               onChange={(e) => setUsernameInput(e.target.value)}
-              placeholder="operator"
+              placeholder={t('login.username_placeholder')}
               className="w-full min-h-[44px] bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-[var(--text-main)] px-3 py-2 text-xs focus:border-[var(--accent-cyan)] outline-none transition-all font-mono"
             />
           </div>
@@ -73,7 +76,7 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
               className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5 flex items-center gap-1.5"
             >
               <KeyRound className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
-              <span>Operator Credential / Token</span>
+              <span>{t('login.token_label')}</span>
             </label>
             <input
               id="operator-token-input"
@@ -82,7 +85,7 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
               autoComplete="current-password"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="Enter operator token or password..."
+              placeholder={t('login.token_placeholder')}
               className="w-full min-h-[44px] bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-[var(--text-main)] px-3 py-2 text-xs focus:border-[var(--accent-cyan)] outline-none transition-all font-mono"
             />
           </div>
@@ -98,7 +101,7 @@ export default function LoginTerminal({ onAuthenticate, authError, isAuthenticat
             }`}
           >
             <Lock className="w-4 h-4" aria-hidden="true" />
-            <span>{isAuthenticating ? 'VERIFYING CREDENTIALS...' : 'SIGN IN TO DISPATCH CONSOLE'}</span>
+            <span>{isAuthenticating ? t('login.verifying') : t('login.sign_in')}</span>
           </button>
         </form>
       </div>

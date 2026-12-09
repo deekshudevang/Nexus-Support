@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import '../i18n';
 import {
   Truck,
   HeartPulse,
@@ -28,6 +30,7 @@ export default function DispatchPanel({
   onCloseIncidentSubmit,
   actor = null,
 }) {
+  const { t } = useTranslation();
   const [selectedResponderId, setSelectedResponderId] = useState('');
   const [selectedTeamId, setSelectedTeamId] = useState('');
   const [actionMode, setActionMode] = useState(modalMode || 'assign');
@@ -105,7 +108,7 @@ export default function DispatchPanel({
     try {
       if (actionMode === 'close') {
         if (!notes.trim()) {
-          throw new Error('Closing resolution notes are required.');
+          throw new Error(t('dispatch.notes_required_err'));
         }
         if (onCloseIncidentSubmit) {
           await onCloseIncidentSubmit({
@@ -114,7 +117,7 @@ export default function DispatchPanel({
             target_status: 'RESOLVED',
           });
         }
-        setDispatchSuccess('Incident resolved and archived with operator notes.');
+        setDispatchSuccess(t('dispatch.success_closed'));
       } else if (actionMode === 'reassign') {
         if (!selectedResponderId) return;
         if (onReassignSubmit) {
@@ -125,7 +128,7 @@ export default function DispatchPanel({
             reason: notes.trim() || 'Dispatcher reassignment',
           });
         }
-        setDispatchSuccess('Incident reassigned cleanly to replacement field responder.');
+        setDispatchSuccess(t('dispatch.success_reassigned'));
       } else {
         if (!selectedResponderId) return;
         if (onDispatchSubmit) {
@@ -135,7 +138,7 @@ export default function DispatchPanel({
             team_id: selectedTeamId || null,
           });
         }
-        setDispatchSuccess('Tactical assignment successfully committed and relayed to field mesh.');
+        setDispatchSuccess(t('dispatch.success_assigned'));
       }
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       closeTimerRef.current = setTimeout(() => {
@@ -165,11 +168,11 @@ export default function DispatchPanel({
         <div className="flex items-center gap-2">
           <Truck className="w-4 h-4 text-[var(--accent-cyan)]" aria-hidden="true" />
           <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)]">
-            RESPONDER TELEMETRY & DISPATCH
+            {t('dispatch.title')}
           </h2>
         </div>
         <span className="text-[11px] font-mono px-2 py-0.5 bg-[var(--bg-panel)] text-[var(--accent-healthy)] border border-[var(--border-tactical)] rounded">
-          {responders.filter((r) => (r.availability || r.status) === 'AVAILABLE').length} READY
+          {t('dispatch.ready_count', { count: responders.filter((r) => (r.availability || r.status) === 'AVAILABLE').length })}
         </span>
       </div>
 
@@ -190,7 +193,7 @@ export default function DispatchPanel({
                 onClick={onRetry}
                 className="min-h-[36px] px-2.5 rounded bg-red-800 hover:bg-red-700 text-white text-[11px] font-bold shrink-0"
               >
-                RETRY
+                {t('dispatch.retry')}
               </button>
             )}
           </div>
@@ -201,7 +204,7 @@ export default function DispatchPanel({
             className="h-44 flex flex-col items-center justify-center text-center p-4 bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-[var(--text-muted)]"
           >
             <RefreshCw className="w-6 h-6 text-[var(--accent-cyan)] animate-spin mb-2" aria-hidden="true" />
-            <p className="text-xs font-mono">SYNCING FIELD RESPONDER ROSTER...</p>
+            <p className="text-xs font-mono">{t('dispatch.syncing')}</p>
           </div>
         ) : responders.length === 0 ? (
           <div
@@ -209,9 +212,9 @@ export default function DispatchPanel({
             className="h-44 flex flex-col items-center justify-center text-center p-4 bg-[var(--bg-void)] border border-dashed border-[var(--border-tactical)] rounded text-[var(--text-muted)]"
           >
             <Shield className="w-8 h-8 text-[var(--text-dim)] mb-2" aria-hidden="true" />
-            <p className="text-xs font-bold uppercase text-[var(--text-main)]">NO FIELD ASSETS ONLINE</p>
+            <p className="text-xs font-bold uppercase text-[var(--text-main)]">{t('dispatch.empty_title')}</p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              Zero-Fabrication active: connect a responder handset or enroll assets to display verified units.
+              {t('dispatch.empty_desc')}
             </p>
           </div>
         ) : (
@@ -280,14 +283,14 @@ export default function DispatchPanel({
               <div className="flex items-center gap-2">
                 <Send className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
                 <h3 id="dispatch-modal-title" className="text-xs font-bold uppercase tracking-wider">
-                  DISPATCH ASSIGNMENT // COMMAND OVERRIDE
+                  {t('dispatch.modal_title')}
                 </h3>
               </div>
               <button
                 ref={closeBtnRef}
                 type="button"
                 onClick={onCloseModal}
-                aria-label="Close dispatch modal"
+                aria-label={t('dispatch.close_modal_aria')}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-[var(--bg-panel)]"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -318,7 +321,7 @@ export default function DispatchPanel({
                       : 'bg-[var(--bg-void)] text-[var(--text-muted)] border-[var(--border-tactical)]'
                   }`}
                 >
-                  ASSIGN
+                  {t('dispatch.tab_assign')}
                 </button>
                 <button
                   type="button"
@@ -330,7 +333,7 @@ export default function DispatchPanel({
                   }`}
                 >
                   <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>REASSIGN</span>
+                  <span>{t('dispatch.tab_reassign')}</span>
                 </button>
                 {canClose && (
                   <button
@@ -342,7 +345,7 @@ export default function DispatchPanel({
                         : 'bg-[var(--bg-void)] text-[var(--text-muted)] border-[var(--border-tactical)]'
                     }`}
                   >
-                    CLOSE
+                    {t('dispatch.tab_close')}
                   </button>
                 )}
               </div>
@@ -351,7 +354,7 @@ export default function DispatchPanel({
                 <>
                   <div>
                     <label htmlFor="dispatch-responder-select" className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5">
-                      Select Field Responder
+                      {t('dispatch.select_responder')}
                     </label>
                     <select
                       id="dispatch-responder-select"
@@ -361,7 +364,7 @@ export default function DispatchPanel({
                       required
                       className="w-full min-h-[44px] bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-xs px-3 py-2 text-[var(--text-main)]"
                     >
-                      <option value="">-- Choose Responder --</option>
+                      <option value="">{t('dispatch.choose_responder_opt')}</option>
                       {responders.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.callsign || r.name} [{r.availability || r.status || 'UNKNOWN'}]
@@ -373,7 +376,7 @@ export default function DispatchPanel({
                   {teams.length > 0 && (
                     <div>
                       <label htmlFor="dispatch-team-select" className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5">
-                        Assign Team (optional)
+                        {t('dispatch.assign_team')}
                       </label>
                       <select
                         id="dispatch-team-select"
@@ -382,10 +385,10 @@ export default function DispatchPanel({
                         onChange={(e) => setSelectedTeamId(e.target.value)}
                         className="w-full min-h-[44px] bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-xs px-3 py-2 text-[var(--text-main)]"
                       >
-                        <option value="">-- Individual Unit Only --</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.callsign} - {t.name}
+                        <option value="">{t('dispatch.individual_unit_opt')}</option>
+                        {teams.map((tm) => (
+                          <option key={tm.id} value={tm.id}>
+                            {tm.callsign} - {tm.name}
                           </option>
                         ))}
                       </select>
@@ -397,7 +400,7 @@ export default function DispatchPanel({
               {(actionMode === 'close' || actionMode === 'reassign') && (
                 <div>
                   <label htmlFor="dispatch-notes-input" className="block text-xs font-semibold text-[var(--text-muted)] uppercase mb-1.5">
-                    {actionMode === 'close' ? 'Resolution Notes (required)' : 'Reassignment Reason'}
+                    {actionMode === 'close' ? t('dispatch.resolution_notes') : t('dispatch.reassign_reason')}
                   </label>
                   <textarea
                     id="dispatch-notes-input"
@@ -406,7 +409,7 @@ export default function DispatchPanel({
                     required={actionMode === 'close'}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder={actionMode === 'close' ? 'Enter verified outcome & handoff summary...' : 'Reason for switching assigned unit...'}
+                    placeholder={actionMode === 'close' ? t('dispatch.close_placeholder') : t('dispatch.reassign_placeholder')}
                     className="w-full bg-[var(--bg-void)] border border-[var(--border-tactical)] rounded text-xs p-2.5 text-[var(--text-main)]"
                   />
                 </div>
@@ -432,7 +435,7 @@ export default function DispatchPanel({
                   onClick={onCloseModal}
                   className="min-h-[44px] px-4 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs font-bold"
                 >
-                  CANCEL
+                  {t('dispatch.cancel')}
                 </button>
                 <button
                   data-testid="confirm-dispatch-btn"
@@ -449,12 +452,12 @@ export default function DispatchPanel({
                   <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
                     {isDispatching
-                      ? 'COMMITTING...'
+                      ? t('dispatch.committing')
                       : actionMode === 'close'
-                      ? 'CLOSE INCIDENT'
+                      ? t('dispatch.close_incident_btn')
                       : actionMode === 'reassign'
-                      ? 'CONFIRM REASSIGN'
-                      : 'CONFIRM DISPATCH'}
+                      ? t('dispatch.confirm_reassign_btn')
+                      : t('dispatch.confirm_dispatch_btn')}
                   </span>
                 </button>
               </div>

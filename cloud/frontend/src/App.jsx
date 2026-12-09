@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import './App.css';
 import * as api from './api';
-import { LOCALE_STORAGE_KEY } from './i18n';
+import i18n, { LOCALE_STORAGE_KEY, getNextLocale } from './i18n';
 import { parseRoutePath, buildRoutePath } from './utils/routes';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useTacticalState, mergeByUuid } from './hooks/useTacticalState';
@@ -20,6 +21,7 @@ const MUTE_UNTIL_STORAGE_KEY = 'meshlink_alert_mute_until';
 const MUTE_DURATION_MS = 15 * 60 * 1000;
 
 export default function App() {
+  const { t } = useTranslation();
   const initialRoute = parseRoutePath(typeof window !== 'undefined' ? window.location.pathname : '/');
 
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -178,6 +180,9 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    if (i18n.language !== locale) {
+      i18n.changeLanguage(locale);
+    }
   }, [locale]);
 
   const handleSelectWorkspace = useCallback(
@@ -239,7 +244,8 @@ export default function App() {
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'sunlight' : 'dark'))}
         locale={locale}
-        onToggleLocale={() => setLocale((prev) => (prev === 'en' ? 'hi' : 'en'))}
+        onToggleLocale={() => setLocale((prev) => getNextLocale(prev))}
+        onSelectLocale={(next) => setLocale(next)}
         activeWorkspace={activeWorkspace}
         onSelectWorkspace={handleSelectWorkspace}
         actor={actor}
@@ -248,17 +254,17 @@ export default function App() {
       />
 
       <nav
-        aria-label="Mobile workspace navigation"
+        aria-label={t('hud.mobile_nav_aria')}
         className="no-print flex lg:hidden bg-[var(--bg-surface)] border-b border-[var(--border-tactical)] shrink-0 overflow-x-auto"
       >
         {[
-          { id: 'QUEUE', label: `QUEUE (${incidents.length})` },
-          { id: 'MAP', label: 'RADAR MAP' },
-          { id: 'DISPATCH', label: `UNITS (${responders.length})` },
-          { id: 'HANDOVER', label: 'SITREP' },
-          { id: 'HEALTH', label: 'HEALTH' },
-          { id: 'ADMIN', label: 'ADMIN' },
-          { id: 'AUDIT', label: 'AUDIT' },
+          { id: 'QUEUE', label: t('mobile.queue_count', { count: incidents.length }) },
+          { id: 'MAP', label: t('mobile.radar_map') },
+          { id: 'DISPATCH', label: t('mobile.units_count', { count: responders.length }) },
+          { id: 'HANDOVER', label: t('nav.handover') },
+          { id: 'HEALTH', label: t('nav.health') },
+          { id: 'ADMIN', label: t('nav.admin') },
+          { id: 'AUDIT', label: t('nav.audit') },
         ].map((tab) => {
           const isCurrent = mobileTab === tab.id;
           return (

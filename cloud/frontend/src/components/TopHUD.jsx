@@ -22,7 +22,7 @@ import {
   Languages,
 } from 'lucide-react';
 import { can, hasAnyPermission } from '../utils/permissions';
-import { t } from '../i18n';
+import { SUPPORTED_LOCALES, t } from '../i18n';
 
 function CountUpNumber({ value = 0 }) {
   const numeric = Number(value) || 0;
@@ -78,6 +78,7 @@ export default function TopHUD({
   onToggleMuteTimer,
   locale = 'en',
   onToggleLocale,
+  onSelectLocale,
 }) {
   const isLive = wsStatus === 'LIVE';
   const dbHealthy = !adminHealth || adminHealth.database_status === 'ok';
@@ -113,14 +114,14 @@ export default function TopHUD({
               {t('hud.title', locale)}
             </h1>
             <div className="text-[11px] text-[var(--text-dim)] font-mono flex items-center gap-2">
-              <span className="truncate">ROLE: {roleLabel}</span>
-              <span className="hidden md:inline">| STREAM: {wsStatus}</span>
+              <span className="truncate">{t('hud.role', locale, { role: roleLabel })}</span>
+              <span className="hidden md:inline">| {t('hud.stream', locale, { status: wsStatus })}</span>
             </div>
           </div>
 
           {/* Desktop Workspace Navigation */}
           {onSelectWorkspace && (
-            <nav aria-label="Primary console views" className="hidden lg:flex items-center gap-1 ml-2 bg-[var(--bg-void)] p-1 rounded border border-[var(--border-tactical)]">
+            <nav aria-label={t('hud.primary_nav_aria', locale)} className="hidden lg:flex items-center gap-1 ml-2 bg-[var(--bg-void)] p-1 rounded border border-[var(--border-tactical)]">
               {workspaceTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeWorkspace === tab.id;
@@ -152,7 +153,7 @@ export default function TopHUD({
             type="button"
             data-testid="unread-sos-badge"
             onClick={onClearUnread}
-            aria-label={`Unread SOS alerts: ${unreadSosCount}. Click to mark as read.`}
+            aria-label={t('hud.unread_sos_aria', locale, { count: unreadSosCount })}
             className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono font-bold flex items-center gap-1.5 ${
               unreadSosCount > 0
                 ? 'bg-[var(--accent-sos)] text-white border-red-400 sos-pulsing'
@@ -160,13 +161,13 @@ export default function TopHUD({
             }`}
           >
             <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>NEW: {unreadSosCount}</span>
+            <span>{t('hud.new_count', locale, { count: unreadSosCount })}</span>
           </button>
 
           {/* Active SOS */}
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 min-h-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs">
             <AlertTriangle className="w-3.5 h-3.5 text-[var(--accent-sos)]" aria-hidden="true" />
-            <span className="text-[var(--text-dim)]">ACTIVE:</span>
+            <span className="text-[var(--text-dim)]">{t('hud.active_label', locale)}</span>
             <span className="font-mono font-bold text-[var(--text-main)] tabular-nums">
               <CountUpNumber value={activeIncidentCount} />
             </span>
@@ -175,7 +176,7 @@ export default function TopHUD({
           {/* Nodes Online */}
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 min-h-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-void)] text-xs">
             <Users className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
-            <span className="text-[var(--text-dim)]">NODES:</span>
+            <span className="text-[var(--text-dim)]">{t('hud.nodes_label', locale)}</span>
             <span className="font-mono font-bold text-[var(--text-main)] tabular-nums">
               <CountUpNumber value={activeNodesCount} />/<CountUpNumber value={totalNodesCount} />
             </span>
@@ -191,7 +192,7 @@ export default function TopHUD({
             }`}
           >
             {isLive ? <Wifi className="w-3.5 h-3.5" aria-hidden="true" /> : <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span>{isLive ? 'WSS LIVE' : wsStatus}</span>
+            <span>{isLive ? t('hud.wss_live', locale) : wsStatus}</span>
           </div>
 
           {/* Sunlight Contrast Toggle */}
@@ -199,12 +200,12 @@ export default function TopHUD({
             type="button"
             data-testid="theme-toggle"
             onClick={onToggleTheme}
-            aria-label={theme === 'sunlight' ? 'Switch to dark tactical theme' : 'Switch to high-contrast sunlight theme'}
-            title={theme === 'sunlight' ? 'Dark Mode' : 'Sunlight High-Contrast Mode'}
+            aria-label={theme === 'sunlight' ? t('hud.theme_dark_aria', locale) : t('hud.theme_sunlight_aria', locale)}
+            title={theme === 'sunlight' ? t('hud.theme_dark', locale) : t('hud.theme_sunlight', locale)}
             className="min-h-[44px] min-w-[44px] px-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] flex items-center justify-center gap-1.5 text-xs font-semibold"
           >
             {theme === 'sunlight' ? <Moon className="w-4 h-4" aria-hidden="true" /> : <Sun className="w-4 h-4" aria-hidden="true" />}
-            <span className="hidden sm:inline">{theme === 'sunlight' ? 'DARK' : 'SUNLIGHT'}</span>
+            <span className="hidden sm:inline">{theme === 'sunlight' ? t('hud.theme_dark', locale) : t('hud.theme_sunlight', locale)}</span>
           </button>
 
           {/* Audio Toggle */}
@@ -212,7 +213,7 @@ export default function TopHUD({
             type="button"
             data-testid="audio-toggle"
             onClick={onToggleSound}
-            aria-label={soundEnabled ? 'Mute audio alerts' : 'Enable audio alerts'}
+            aria-label={soundEnabled ? t('hud.audio_mute_aria', locale) : t('hud.audio_enable_aria', locale)}
             className="min-h-[44px] min-w-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] flex items-center justify-center"
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--accent-healthy)]" aria-hidden="true" /> : <VolumeX className="w-4 h-4 text-[var(--text-dim)]" aria-hidden="true" />}
@@ -224,7 +225,11 @@ export default function TopHUD({
               type="button"
               data-testid="mute-timer-button"
               onClick={onToggleMuteTimer}
-              aria-label={muteRemainingSec > 0 ? `Alerts muted for ${Math.ceil(muteRemainingSec / 60)} minutes. Click to unmute.` : 'Mute audio alerts for 15 minutes'}
+              aria-label={
+                muteRemainingSec > 0
+                  ? t('hud.mute_timer_active_aria', locale, { minutes: Math.ceil(muteRemainingSec / 60) })
+                  : t('hud.mute_timer_idle_aria', locale)
+              }
               className={`min-h-[44px] px-2.5 rounded border text-xs font-mono font-bold flex items-center gap-1.5 ${
                 muteRemainingSec > 0
                   ? 'border-amber-500 bg-amber-950/80 text-amber-100'
@@ -232,7 +237,11 @@ export default function TopHUD({
               }`}
             >
               <Timer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{muteRemainingSec > 0 ? `MUTED ${Math.ceil(muteRemainingSec / 60)}m` : '15M MUTE'}</span>
+              <span>
+                {muteRemainingSec > 0
+                  ? t('hud.muted_label', locale, { minutes: Math.ceil(muteRemainingSec / 60) })
+                  : t('hud.mute_15m', locale)}
+              </span>
             </button>
           )}
 
@@ -241,24 +250,41 @@ export default function TopHUD({
             type="button"
             data-testid="refresh-button"
             onClick={onRefresh}
-            aria-label="Refresh incidents, responders, and health telemetry"
+            aria-label={t('hud.refresh_aria', locale)}
             className="min-h-[44px] min-w-[44px] rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] flex items-center justify-center"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
 
-          {/* EN / HI Language Toggle */}
+          {/* Language Cycle + Direct 7-Locale Selector */}
           {onToggleLocale && (
-            <button
-              type="button"
-              data-testid="locale-toggle"
-              onClick={onToggleLocale}
-              aria-label={`Switch console language (current: ${locale.toUpperCase()})`}
-              className="min-h-[44px] px-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] text-xs font-mono font-bold flex items-center gap-1"
-            >
-              <Languages className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{locale.toUpperCase()}</span>
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="locale-toggle"
+                onClick={onToggleLocale}
+                aria-label={t('hud.switch_language_aria', locale, { lang: locale.toUpperCase() })}
+                className="min-h-[44px] px-2.5 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)] text-[var(--text-main)] text-xs font-mono font-bold flex items-center gap-1"
+              >
+                <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale.toUpperCase()}</span>
+              </button>
+              {onSelectLocale && (
+                <select
+                  data-testid="locale-select"
+                  aria-label={t('hud.select_language_aria', locale)}
+                  value={locale}
+                  onChange={(e) => onSelectLocale(e.target.value)}
+                  className="hidden sm:block min-h-[44px] px-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-panel)] text-[var(--text-main)] text-xs font-mono"
+                >
+                  {SUPPORTED_LOCALES.map((loc) => (
+                    <option key={loc.code} value={loc.code}>
+                      {loc.nativeName} ({loc.label})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           )}
 
           {/* Logout */}
@@ -266,7 +292,7 @@ export default function TopHUD({
             type="button"
             data-testid="logout-button"
             onClick={onLogout}
-            aria-label="Sign out of dispatch console"
+            aria-label={t('hud.logout_aria', locale)}
             className="min-h-[44px] px-3 rounded border border-[var(--accent-sos)]/60 bg-[var(--accent-sos)]/15 hover:bg-[var(--accent-sos)]/25 text-[var(--accent-sos)] text-xs font-bold flex items-center gap-1.5"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -287,8 +313,8 @@ export default function TopHUD({
             <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
               {!isLive
-                ? 'CONNECTION LOST: Live WebSocket stream disconnected. Backfilling missed SOS packets on reconnect.'
-                : 'BACKEND DATABASE DEGRADED: Inspect System Health panel immediately.'}
+                ? t('hud.connection_lost_banner', locale)
+                : t('hud.db_degraded_banner', locale)}
             </span>
           </div>
           <button
@@ -296,7 +322,7 @@ export default function TopHUD({
             onClick={onRefresh}
             className="min-h-[36px] px-3 rounded bg-white text-[#7f1d1d] font-extrabold text-[11px] uppercase shrink-0"
           >
-            RETRY SYNC
+            {t('hud.retry_sync', locale)}
           </button>
         </div>
       )}
@@ -306,7 +332,10 @@ export default function TopHUD({
         <div className="flex items-center gap-2 truncate">
           <Radio className={`w-3.5 h-3.5 shrink-0 ${isLive ? 'text-[var(--accent-healthy)]' : 'text-[var(--accent-sos)]'}`} aria-hidden="true" />
           <span className="truncate">
-            SECTOR: REGION-1 | OUTBOX QUEUE: {adminHealth?.outbox_queue_size ?? 0} | WS CLIENTS: {adminHealth?.websocket_subscribers ?? (isLive ? 1 : 0)}
+            {t('hud.ticker', locale, {
+              outbox: adminHealth?.outbox_queue_size ?? 0,
+              clients: adminHealth?.websocket_subscribers ?? (isLive ? 1 : 0),
+            })}
           </span>
         </div>
         <span className={`font-semibold shrink-0 ${isLive && dbHealthy ? 'text-[var(--accent-healthy)]' : 'text-[var(--accent-sos)]'}`}>

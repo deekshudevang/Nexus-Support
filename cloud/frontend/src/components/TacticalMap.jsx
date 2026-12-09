@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import '../i18n';
 import {
   Crosshair,
   AlertTriangle,
@@ -135,6 +137,7 @@ export default function TacticalMap({
   onDispatchClick,
   localTileUrl = null,
 }) {
+  const { t } = useTranslation();
   const [mapCenter, setMapCenter] = useState([20.5937, 78.9629]);
   const [flyTarget, setFlyTarget] = useState(null);
   const hasInitialCenteredRef = useRef(false);
@@ -260,7 +263,7 @@ export default function TacticalMap({
         <div className="pointer-events-auto flex items-center gap-1 flex-wrap bg-[var(--bg-surface)]/95 border border-[var(--border-tactical)] p-1 rounded shadow-lg">
           <span className="px-2 text-[11px] font-mono text-[var(--text-muted)] font-bold hidden md:flex items-center gap-1">
             <Layers className="w-3.5 h-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
-            <span>LAYER:</span>
+            <span>{t('map.layer')}</span>
           </span>
           {Object.values(TILE_PRESETS).map((preset) => (
             <button
@@ -286,7 +289,7 @@ export default function TacticalMap({
                   : 'text-[var(--text-muted)] hover:bg-[var(--bg-panel)]'
               }`}
             >
-              LOCAL OFFLINE
+              {t('map.local_offline')}
             </button>
           )}
         </div>
@@ -303,12 +306,18 @@ export default function TacticalMap({
             }`}
           >
             {tileSourceStatus === 'NO MAP TILES' && <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span>{tileSourceStatus}</span>
+            <span>
+              {tileSourceStatus === 'ONLINE TILES'
+                ? t('map.status_online')
+                : tileSourceStatus === 'OFFLINE TILES'
+                ? t('map.status_offline')
+                : t('map.status_no_tiles')}
+            </span>
           </div>
 
           <div className="min-h-[44px] bg-[var(--bg-surface)]/95 border border-[var(--border-tactical)] px-2.5 py-1 rounded text-[11px] font-mono text-[var(--text-main)] flex items-center gap-1.5 shadow">
             <Navigation className="w-3.5 h-3.5 text-[var(--accent-healthy)]" aria-hidden="true" />
-            <span>FIELD UNITS: {validResponders.length}</span>
+            <span>{t('map.field_units', { count: validResponders.length })}</span>
           </div>
 
           {unmappedIncidents.length > 0 && (
@@ -318,7 +327,7 @@ export default function TacticalMap({
               className="min-h-[44px] px-2.5 py-1 bg-amber-950/95 hover:bg-amber-900 border border-amber-500 text-amber-100 rounded text-[11px] font-bold flex items-center gap-1.5 shadow"
             >
               <MapPinOff className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>AWAITING GPS FIX ({unmappedIncidents.length})</span>
+              <span>{t('map.awaiting_gps', { count: unmappedIncidents.length })}</span>
             </button>
           )}
         </div>
@@ -332,7 +341,7 @@ export default function TacticalMap({
           className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-lg px-4 py-2 bg-red-950/95 border border-red-500 text-red-100 rounded text-xs font-mono flex items-center gap-2 shadow-xl"
         >
           <AlertTriangle className="w-4 h-4 text-red-300 shrink-0" aria-hidden="true" />
-          <span>Offline map fallback: basemap tiles unavailable; live GPS markers & mesh topology remain active.</span>
+          <span>{t('map.no_tiles_warning')}</span>
         </div>
       )}
 
@@ -340,11 +349,11 @@ export default function TacticalMap({
       {showUnmappedDrawer && unmappedIncidents.length > 0 && (
         <div className="absolute top-16 right-3 z-40 w-[calc(100%-1.5rem)] sm:w-80 max-h-64 overflow-y-auto bg-[var(--bg-surface)]/95 border border-amber-500 rounded-lg shadow-2xl p-3 space-y-2">
           <div className="flex items-center justify-between border-b border-[var(--border-tactical)] pb-1.5">
-            <span className="text-xs font-bold text-amber-300">UNMAPPED SOS (NO GPS FIX)</span>
+            <span className="text-xs font-bold text-amber-300">{t('map.unmapped_title')}</span>
             <button
               type="button"
               onClick={() => setShowUnmappedDrawer(false)}
-              aria-label="Close unmapped SOS drawer"
+              aria-label={t('map.close_unmapped_aria')}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-[var(--bg-panel)]"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -437,7 +446,7 @@ export default function TacticalMap({
                     onClick={() => onDispatchClick(inc, 'assign')}
                     className="w-full min-h-[44px] bg-[var(--accent-blue)] text-white font-bold rounded text-xs"
                   >
-                    DISPATCH ASSET
+                    {t('map.dispatch_asset')}
                   </button>
                 )}
               </div>
@@ -458,13 +467,13 @@ export default function TacticalMap({
                 {selectedIncident.emergencyType} // SEV {selectedIncident.severity}
               </span>
               <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                From: {selectedIncident.senderName || selectedIncident.senderId}
+                {t('map.from_sender', { sender: selectedIncident.senderName || selectedIncident.senderId })}
               </span>
             </div>
             <button
               type="button"
               onClick={onClearSelection}
-              aria-label="Close selected incident card"
+              aria-label={t('map.close_selected_aria')}
               className="min-h-[44px] min-w-[44px] -mt-1 -mr-1 flex items-center justify-center rounded hover:bg-[var(--bg-panel)]"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -476,8 +485,8 @@ export default function TacticalMap({
               data-testid="map-eta-badge"
               className="p-2 rounded border border-amber-500/60 bg-amber-950/40 text-amber-100 text-[11px] font-mono flex items-center justify-between gap-2"
             >
-              <span>ETA {routePlan.callsign}: ~{routePlan.etaMinutes} min</span>
-              <span>{routePlan.distKm.toFixed(1)} km est.</span>
+              <span>{t('map.eta_badge', { callsign: routePlan.callsign, minutes: routePlan.etaMinutes })}</span>
+              <span>{t('map.dist_est', { km: routePlan.distKm.toFixed(1) })}</span>
             </div>
           )}
           <div className="flex items-center justify-between gap-2 pt-1">
@@ -485,7 +494,7 @@ export default function TacticalMap({
               <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
               {hasValidGps(selectedIncident.latitude, selectedIncident.longitude)
                 ? `${Number(selectedIncident.latitude).toFixed(4)}, ${Number(selectedIncident.longitude).toFixed(4)}`
-                : 'NO GPS FIX'}
+                : t('map.no_gps_fix')}
             </span>
             {onDispatchClick && (
               <button
@@ -493,7 +502,7 @@ export default function TacticalMap({
                 onClick={() => onDispatchClick(selectedIncident, 'assign')}
                 className="min-h-[44px] px-3 rounded bg-[var(--accent-blue)] text-white text-xs font-bold"
               >
-                DISPATCH
+                {t('queue.dispatch_btn')}
               </button>
             )}
           </div>

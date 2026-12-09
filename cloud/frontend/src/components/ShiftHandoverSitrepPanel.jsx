@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ClipboardList, Download, Printer, RefreshCw, ShieldAlert } from 'lucide-react';
 import * as api from '../api';
 import { formatIncidentMessage } from '../utils/payloadFormatter';
+import '../i18n';
 
 function formatUtc(ts) {
   if (!ts) return 'N/A';
@@ -53,6 +55,7 @@ export default function ShiftHandoverSitrepPanel({
   adminHealth = null,
   actor = null,
 }) {
+  const { t } = useTranslation();
   const [handovers, setHandovers] = useState([]);
   const [shiftLabel, setShiftLabel] = useState('Day->Night Shift');
   const [summary, setSummary] = useState('');
@@ -132,10 +135,10 @@ export default function ShiftHandoverSitrepPanel({
         <div>
           <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-2">
             <ClipboardList className="w-4 h-4 text-[var(--accent-cyan)]" aria-hidden="true" />
-            <span>Shift Handover Logbook &amp; Printable SITREP</span>
+            <span>{t('handover.title')}</span>
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
-            Persistent relief briefings, incident counts, and formatted printable situation reports.
+            {t('handover.subtitle')}
           </p>
         </div>
 
@@ -147,7 +150,7 @@ export default function ShiftHandoverSitrepPanel({
             className="min-h-[44px] px-3 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] hover:bg-[var(--bg-panel)] text-xs font-bold flex items-center gap-1.5"
           >
             <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>PRINT SITREP</span>
+            <span>{t('handover.print_btn')}</span>
           </button>
           <button
             type="button"
@@ -156,7 +159,7 @@ export default function ShiftHandoverSitrepPanel({
             className="min-h-[44px] px-3 rounded bg-[var(--accent-blue)] text-white text-xs font-bold flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>EXPORT SITREP (.MD)</span>
+            <span>{t('handover.export_btn')}</span>
           </button>
           <button
             type="button"
@@ -188,10 +191,10 @@ export default function ShiftHandoverSitrepPanel({
               onSubmit={handleSubmit}
               className="p-4 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-3"
             >
-              <h3 className="text-xs font-bold uppercase text-[var(--accent-cyan)]">Log Shift Handover Briefing</h3>
+              <h3 className="text-xs font-bold uppercase text-[var(--accent-cyan)]">{t('handover.form_title')}</h3>
               <div>
                 <label htmlFor="handover-shift-label" className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                  Shift Transition Label
+                  {t('handover.shift_label')}
                 </label>
                 <input
                   id="handover-shift-label"
@@ -205,7 +208,7 @@ export default function ShiftHandoverSitrepPanel({
               </div>
               <div>
                 <label htmlFor="handover-summary" className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                  Operational Summary
+                  {t('handover.summary_label')}
                 </label>
                 <textarea
                   id="handover-summary"
@@ -220,7 +223,7 @@ export default function ShiftHandoverSitrepPanel({
               </div>
               <div>
                 <label htmlFor="handover-critical-notes" className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                  Critical Watch Items (optional)
+                  {t('handover.critical_notes_label')}
                 </label>
                 <textarea
                   id="handover-critical-notes"
@@ -237,17 +240,17 @@ export default function ShiftHandoverSitrepPanel({
                 disabled={saving}
                 className="min-h-[44px] px-4 rounded bg-[var(--accent-blue)] text-white text-xs font-bold disabled:opacity-60"
               >
-                {saving ? 'SAVING...' : 'RECORD SHIFT HANDOVER'}
+                {saving ? t('handover.saving') : t('handover.submit_btn')}
               </button>
             </form>
           )}
 
           <div className="p-4 rounded border border-[var(--border-tactical)] bg-[var(--bg-surface)] space-y-2.5">
             <h3 className="text-xs font-bold uppercase text-[var(--text-main)]">
-              Recorded Handover Briefings ({handovers.length})
+              {t('handover.recorded_title', { count: handovers.length })}
             </h3>
             {handovers.length === 0 ? (
-              <p className="text-xs text-[var(--text-dim)]">No shift handover entries recorded yet.</p>
+              <p className="text-xs text-[var(--text-dim)]">{t('handover.no_entries')}</p>
             ) : (
               <div className="space-y-2">
                 {handovers.map((h) => (
@@ -282,30 +285,30 @@ export default function ShiftHandoverSitrepPanel({
           <div className="flex items-center justify-between border-b border-[var(--border-tactical)] pb-2">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-[var(--accent-sos)]" aria-hidden="true" />
-              <h3 className="text-sm font-extrabold uppercase tracking-wide">TACTICAL SITREP BRIEFING</h3>
+              <h3 className="text-sm font-extrabold uppercase tracking-wide">{t('handover.sitrep_heading')}</h3>
             </div>
             <span className="font-mono text-[11px]">GENERATED: {new Date().toISOString().slice(0, 16)}Z</span>
           </div>
 
           <div className="grid grid-cols-3 gap-2 font-mono">
             <div className="p-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)]">
-              <div className="text-[10px] text-[var(--text-dim)]">ACTIVE INCIDENTS</div>
+              <div className="text-[10px] text-[var(--text-dim)]">{t('handover.active_incidents_card')}</div>
               <div className="text-base font-bold">{activeIncidents.length}</div>
             </div>
             <div className="p-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)]">
-              <div className="text-[10px] text-[var(--text-dim)]">CRITICAL (SEV 8+)</div>
+              <div className="text-[10px] text-[var(--text-dim)]">{t('handover.critical_card')}</div>
               <div className="text-base font-bold text-[var(--accent-sos)]">{criticalIncidents.length}</div>
             </div>
             <div className="p-2 rounded border border-[var(--border-tactical)] bg-[var(--bg-void)]">
-              <div className="text-[10px] text-[var(--text-dim)]">FIELD UNITS</div>
+              <div className="text-[10px] text-[var(--text-dim)]">{t('handover.field_units_card')}</div>
               <div className="text-base font-bold">{responders.length}</div>
             </div>
           </div>
 
           <div className="space-y-1">
-            <h4 className="font-bold uppercase text-[11px] text-[var(--accent-cyan)]">Active Incident Queue Snapshot</h4>
+            <h4 className="font-bold uppercase text-[11px] text-[var(--accent-cyan)]">{t('handover.snapshot_title')}</h4>
             {activeIncidents.length === 0 ? (
-              <p className="text-[var(--text-dim)]">All incidents resolved or closed.</p>
+              <p className="text-[var(--text-dim)]">{t('handover.all_resolved')}</p>
             ) : (
               <ul className="space-y-1 list-disc pl-4">
                 {activeIncidents.slice(0, 8).map((inc) => (

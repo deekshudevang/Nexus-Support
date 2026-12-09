@@ -148,4 +148,14 @@ These keys are translated for all 6 non-English locales (`hi`, `kn`, `ta`, `te`,
 
 ## 3. Web Command Console Catalog Status (`cloud/frontend/src/locales/*.json`)
 
-- Web Command Console localization (`i18next` + `react-i18next`) follows the same `VERIFIED` (`en`) / `DRAFT` (`hi`, `kn`, `ta`, `te`, `bn`, `mr`) emergency-copy policy for all incident triage, SOS status, dispatch escalation, and safety alert strings.
+| Locale | Resource Catalog | Keys Present | Non-Emergency Copy | Emergency-Critical Copy (`38` keys) | Verification Gate |
+|---|---|---:|---|---|---|
+| **English (`en`)** | `cloud/frontend/src/locales/en.json` | 194 / 194 | `VERIFIED` (Source) | `VERIFIED` (Source) | Base canonical copy |
+| **Hindi (`hi`)** | `cloud/frontend/src/locales/hi.json` | 194 / 194 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Vitest parity & UI switch verified; human safety review open |
+| **Kannada (`kn`)** | `cloud/frontend/src/locales/kn.json` | 194 / 194 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Vitest parity & UI switch verified; human safety review open |
+| **Tamil (`ta`)** | `cloud/frontend/src/locales/ta.json` | 194 / 194 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Vitest parity & UI switch verified; human safety review open |
+| **Telugu (`te`)** | `cloud/frontend/src/locales/te.json` | 194 / 194 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Vitest parity & UI switch verified; human safety review open |
+| **Bengali (`bn`)** | `cloud/frontend/src/locales/bn.json` | 194 / 194 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Vitest parity & UI switch verified; human safety review open |
+| **Marathi (`mr`)** | `cloud/frontend/src/locales/mr.json` | 194 / 194 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Vitest parity & UI switch verified; human safety review open |
+
+- Web Command Console localization (`i18next` + `react-i18next`) enforces `VERIFIED` (`en`) / **`DRAFT`** (`hi`, `kn`, `ta`, `te`, `bn`, `mr`) native-speaker review status across all 38 incident triage, SOS queue, connection-lost warning, ETA, and dispatch confirmation strings (`queue.*`, `hud.unread_sos_aria`, `hud.new_count`, `hud.active_label`, `hud.wss_live`, `hud.connection_lost_banner`, `hud.db_degraded_banner`, `status.*`, `map.status_no_tiles`, `map.awaiting_gps`, `map.no_tiles_warning`, `map.unmapped_title`, `map.dispatch_asset`, `map.eta_badge`, `map.no_gps_fix`, `dispatch.modal_title`, `dispatch.confirm_*`, `handover.active_incidents_card`, `handover.critical_card`).

@@ -1,39 +1,68 @@
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import en from './locales/en.json';
+import hi from './locales/hi.json';
+import kn from './locales/kn.json';
+import ta from './locales/ta.json';
+import te from './locales/te.json';
+import bn from './locales/bn.json';
+import mr from './locales/mr.json';
+
 export const LOCALE_STORAGE_KEY = 'meshlink_locale';
 
-const MESSAGES = {
-  en: {
-    'nav.ops': 'OPERATIONS',
-    'nav.handover': 'LOGBOOK / SITREP',
-    'nav.health': 'HEALTH',
-    'nav.admin': 'DEVICES & USERS',
-    'nav.audit': 'AUDIT LOG',
-    'hud.title': 'MESHLINK COMMAND // INCIDENT DISPATCH',
-    'hud.exit': 'EXIT',
-    'hud.live': 'WSS LIVE',
-    'hud.active': 'ACTIVE:',
-    'hud.nodes': 'NODES:',
-    'status.ok': 'STATUS: OPERATIONAL',
-    'status.lost': 'STATUS: CONNECTION LOST (RECONNECTING)',
-    'status.db_degraded': 'STATUS: DATABASE DEGRADED',
-  },
-  hi: {
-    'nav.ops': 'संचालन',
-    'nav.handover': 'लॉगबुक / सिटरेप',
-    'nav.health': 'सिस्टम स्वास्थ्य',
-    'nav.admin': 'उपकरण और उपयोगकर्ता',
-    'nav.audit': 'ऑडिट लॉग',
-    'hud.title': 'मेशलिंक कमांड // आपातकालीन प्रेषण',
-    'hud.exit': 'लॉगआउट',
-    'hud.live': 'लाइव स्ट्रीम',
-    'hud.active': 'सक्रिय:',
-    'hud.nodes': 'नोड्स:',
-    'status.ok': 'स्थिति: सामान्य',
-    'status.lost': 'स्थिति: कनेक्शन टूटा (पुनः प्रयास)',
-    'status.db_degraded': 'स्थिति: डेटाबेस बाधित',
-  },
+export const SUPPORTED_LOCALES = [
+  { code: 'en', label: 'EN', nativeName: 'English' },
+  { code: 'hi', label: 'HI', nativeName: 'हिन्दी' },
+  { code: 'kn', label: 'KN', nativeName: 'ಕನ್ನಡ' },
+  { code: 'ta', label: 'TA', nativeName: 'தமிழ்' },
+  { code: 'te', label: 'TE', nativeName: 'తెలుగు' },
+  { code: 'bn', label: 'BN', nativeName: 'বাংলা' },
+  { code: 'mr', label: 'MR', nativeName: 'मराठी' },
+];
+
+export const resources = {
+  en: { translation: en },
+  hi: { translation: hi },
+  kn: { translation: kn },
+  ta: { translation: ta },
+  te: { translation: te },
+  bn: { translation: bn },
+  mr: { translation: mr },
 };
 
-export function t(key, locale = 'en') {
-  const dict = MESSAGES[locale] || MESSAGES.en;
-  return dict[key] || MESSAGES.en[key] || key;
+const storedLocale =
+  typeof window !== 'undefined' && window.localStorage
+    ? window.localStorage.getItem(LOCALE_STORAGE_KEY) || 'en'
+    : 'en';
+
+const initialLocale = SUPPORTED_LOCALES.some((l) => l.code === storedLocale)
+  ? storedLocale
+  : 'en';
+
+if (!i18n.isInitialized) {
+  i18n.use(initReactI18next).init({
+    resources,
+    lng: initialLocale,
+    fallbackLng: 'en',
+    supportedLngs: SUPPORTED_LOCALES.map((l) => l.code),
+    interpolation: {
+      escapeValue: false,
+    },
+    react: {
+      useSuspense: false,
+    },
+  });
 }
+
+export function getNextLocale(current) {
+  const codes = SUPPORTED_LOCALES.map((l) => l.code);
+  const idx = codes.indexOf(current);
+  return codes[(idx + 1) % codes.length];
+}
+
+export function t(key, locale = i18n.language || 'en', vars = {}) {
+  const targetLang = SUPPORTED_LOCALES.some((l) => l.code === locale) ? locale : 'en';
+  return i18n.getFixedT(targetLang)(key, vars);
+}
+
+export default i18n;
