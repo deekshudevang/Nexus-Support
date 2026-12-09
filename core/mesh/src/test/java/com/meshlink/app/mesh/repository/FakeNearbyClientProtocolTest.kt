@@ -40,8 +40,13 @@ import com.meshlink.app.mesh.transport.NearbyClient
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosNonceGenerator
 import com.meshlink.app.mesh.util.MAX_PACKET_BYTES
+import com.meshlink.app.mesh.util.WIRE_MAGIC_BYTE
+import com.meshlink.app.mesh.util.WIRE_VERSION_PROTO_V1_BYTE
+import com.meshlink.app.mesh.util.WireFragmenter
+import com.meshlink.app.mesh.util.decodeWirePacket
 import com.meshlink.app.mesh.util.toBytes
 import com.meshlink.app.mesh.util.toMeshPacket
+import com.meshlink.app.mesh.wire.NexusWireProtos.WireContentEncoding
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
@@ -589,9 +594,9 @@ class FakeNearbyClientProtocolTest {
     fun `oversized outbound packet exceeding Nearby 32768 byte limit is rejected cleanly before sendPayload`() = runTest {
         connectBothSides()
         val sosBefore = fakeClientA.sentWirePayloads.count { it.second.toMeshPacket()?.type == MeshPacket.PacketType.SOS }
-        // 26,000 bytes plaintext JSON fits under 65,536 B MAX_PACKET_BYTES,
-        // but expands past Google Nearby 32,768 B Payload.Type.BYTES limit after AES-GCM + Base64.
-        val oversizedRawContent = """{"uuid":"sos-big-001","message":"${"Z".repeat(26_000)}"}"""
+        // 33,000 bytes plaintext JSON fits under 65,536 B MAX_PACKET_BYTES,
+        // and still exceeds Google Nearby 32,768 B Payload.Type.BYTES limit even with compact Protobuf framing.
+        val oversizedRawContent = """{"uuid":"sos-big-001","message":"${"Z".repeat(33_000)}"}"""
         repoA.sendSos(oversizedRawContent)
         waitUntil(2000L) {
             repoA.diagnosticsSnapshot.value.recentErrors.any { it.code == MeshErrorCode.INVALID_OR_OVERSIZED_PACKET }
@@ -635,5 +640,83 @@ class FakeNearbyClientProtocolTest {
 
         assertFalse("Plaintext SOS content must never appear in Phone-A logs", logsA.any { it.contains(secretPlaintext) })
         assertFalse("Plaintext SOS content must never appear in Phone-B logs", logsB.any { it.contains(secretPlaintext) })
+    }
+
+    @Test
+    fun `two connected v2 peers negotiate Protobuf v1, transmit compact encrypted SOS within 180B, and reassemble fragmented packets`() = runTest {
+        connectBothSides()
+
+        // 1. Canonical SOS uses Protobuf v1 + compact binary AES-GCM framing and stays <= 180 bytes on wire.
+        val compactSos = SosPacketData(
+            uuid = "sos-proto-v1-001",
+            senderId = "ignored",
+            emergencyType = SosPacketData.EmergencyType.TRAPPED,
+            severity = 5,
+            message = "Trapped stairwell F2",
+            latitude = 12.9716,
+            longitude = 77.5946
+        )
+        repoA.sendSos(compactSos.toJson())
+        waitUntil { sosRepoB.getSosByUuid("sos-proto-v1-001") != null }
+
+        val wireEntry = fakeClientA.sentWirePayloads.lastOrNull { (_, bytes) ->
+            bytes.toMeshPacket()?.type == MeshPacket.PacketType.SOS
+        }
+        assertNotNull("Expected outbound SOS wire frame", wireEntry)
+        val wireBytes = wireEntry!!.second
+        assertEquals("Expected Nexus magic byte 0x4E", WIRE_MAGIC_BYTE, wireBytes[0])
+        assertEquals("Expected Protobuf v1 version byte 0x01", WIRE_VERSION_PROTO_V1_BYTE, wireBytes[1])
+        assertTrue(
+            "Canonical encrypted SOS wire frame must fit <= 180 bytes (actual=${wireBytes.size})",
+            wireBytes.size <= 180
+        )
+        val decoded = wireBytes.decodeWirePacket()
+        assertNotNull(decoded)
+        assertEquals(WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS, decoded!!.contentEncoding)
+        assertEquals("Trapped stairwell F2", sosRepoB.getSosByUuid("sos-proto-v1-001")?.message)
+
+        // 2. Fragmented >180B encrypted SOS arrives out-of-order through WireReassembler and is saved cleanly on B.
+        val payloadCountBefore = fakeClientA.sentWirePayloads.size
+        val longMessage = "Medical kit needed at sector B: ${"X".repeat(220)}"
+        val largeSos = SosPacketData(
+            uuid = "sos-frag-002",
+            senderId = "ignored",
+            emergencyType = SosPacketData.EmergencyType.MEDICAL,
+            severity = 4,
+            message = longMessage,
+            latitude = 12.9716,
+            longitude = 77.5946
+        )
+        val savedBus = fakeClientA.peerBus
+        fakeClientA.peerBus = null
+        try {
+            repoA.sendSos(largeSos.toJson())
+            waitUntil {
+                fakeClientA.sentWirePayloads.drop(payloadCountBefore).any { (_, bytes) ->
+                    bytes.toMeshPacket()?.type == MeshPacket.PacketType.SOS && bytes.size > 180
+                }
+            }
+        } finally {
+            fakeClientA.peerBus = savedBus
+        }
+
+        val largeWire = fakeClientA.sentWirePayloads.drop(payloadCountBefore).last { (_, bytes) ->
+            bytes.toMeshPacket()?.type == MeshPacket.PacketType.SOS
+        }.second
+        val fragments = WireFragmenter.fragment(largeWire, maxFrameBytes = 90)
+        assertTrue("Expected >= 3 MTU fragments, got ${fragments.size}", fragments.size >= 3)
+        assertTrue("All fragments must be <= 90 bytes", fragments.all { it.size <= 90 })
+
+        val recvCallbackOnB = fakeClientB.acceptedPayloadCallbacks["ep-A"]
+        assertNotNull("Expected active payload callback on Phone-B for ep-A", recvCallbackOnB)
+        fragments.reversed().forEach { chunk ->
+            recvCallbackOnB!!.onPayloadReceived("ep-A", Payload.fromBytes(chunk))
+        }
+
+        waitUntil { sosRepoB.getSosByUuid("sos-frag-002") != null }
+        val received = sosRepoB.getSosByUuid("sos-frag-002")
+        assertNotNull(received)
+        assertEquals(longMessage, received!!.message)
+        assertEquals(SosPacketData.EmergencyType.MEDICAL, received.emergencyType)
     }
 }

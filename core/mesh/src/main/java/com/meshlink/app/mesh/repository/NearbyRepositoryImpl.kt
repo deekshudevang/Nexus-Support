@@ -39,11 +39,18 @@ import com.meshlink.app.mesh.routing.RoutingResult
 import com.meshlink.app.mesh.routing.RoutingTable
 import com.meshlink.app.mesh.transport.GoogleNearbyClient
 import com.meshlink.app.mesh.transport.NearbyClient
+import com.meshlink.app.mesh.util.DecodedWirePacket
 import com.meshlink.app.mesh.util.MAX_PACKET_BYTES
 import com.meshlink.app.mesh.util.NearbyErrorMapper
 import com.meshlink.app.mesh.util.NexusMeshLogger
+import com.meshlink.app.mesh.util.WireFragmenter
+import com.meshlink.app.mesh.util.WireReassembler
+import com.meshlink.app.mesh.util.WireVersion
+import com.meshlink.app.mesh.util.decodeCompactSosPayload
+import com.meshlink.app.mesh.util.decodeWirePacket
 import com.meshlink.app.mesh.util.toBytes
 import com.meshlink.app.mesh.util.toMeshPacket
+import com.meshlink.app.mesh.wire.NexusWireProtos.WireContentEncoding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -483,32 +490,52 @@ class NearbyRepositoryImpl @Inject constructor(
                 )
                 return
             }
-            val bytes = payload.asBytes()
-            if (bytes == null || bytes.size > MAX_PACKET_BYTES) {
-                meshLogger.logEvent("MALFORMED_DROPPED", "ep=$endpointId oversized=${bytes?.size ?: -1}")
+            val incomingBytes = payload.asBytes()
+            if (incomingBytes == null || incomingBytes.size > MAX_PACKET_BYTES) {
+                meshLogger.logEvent("MALFORMED_DROPPED", "ep=$endpointId oversized=${incomingBytes?.size ?: -1}")
                 recordError(
                     MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
                     "Rejected oversized or empty packet from peer.",
                     endpointId,
-                    "bytes=${bytes?.size ?: 0}"
+                    "bytes=${incomingBytes?.size ?: 0}"
                 )
                 return
             }
 
-            val packet = bytes.toMeshPacket()
-            if (packet == null) {
-                meshLogger.logEvent("MALFORMED_DROPPED", "ep=$endpointId malformed_json")
+            val bytes = if (WireFragmenter.isFragmentFrame(incomingBytes)) {
+                when (val fragRes = wireReassembler.accept(endpointId, incomingBytes)) {
+                    WireReassembler.Result.Incomplete -> return
+                    is WireReassembler.Result.Rejected -> {
+                        meshLogger.logEvent("FRAGMENT_DROPPED", "ep=$endpointId reason=${fragRes.reason}")
+                        recordError(
+                            MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
+                            "Rejected malformed fragmented packet from peer.",
+                            endpointId,
+                            fragRes.reason
+                        )
+                        return
+                    }
+                    is WireReassembler.Result.Complete -> fragRes.payload
+                }
+            } else {
+                incomingBytes
+            }
+
+            val decodedWire = bytes.decodeWirePacket()
+            if (decodedWire == null) {
+                meshLogger.logEvent("MALFORMED_DROPPED", "ep=$endpointId malformed_wire")
                 recordError(
                     MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
                     "Rejected malformed packet from peer.",
                     endpointId,
-                    "malformed_json"
+                    "malformed_wire"
                 )
                 return
             }
+            val packet = decodedWire.packet
 
             if (packet.type == MeshPacket.PacketType.HANDSHAKE) {
-                handshakeCoordinator.handleHandshake(endpointId, packet)
+                handshakeCoordinator.handleHandshake(endpointId, packet, decodedWire.offeredWireVersions)
                 return
             }
 
@@ -524,7 +551,7 @@ class NearbyRepositoryImpl @Inject constructor(
                 } else if (connState == ConnectionState.HANDSHAKING) {
                     val queue = preSessionBuffers.getOrPut(endpointId) { ArrayDeque() }
                     if (queue.size < maxPreSessionBufferSize) {
-                        queue.addLast(packet)
+                        queue.addLast(decodedWire)
                         meshLogger.logEvent("HANDSHAKE_BUFFER", "ep=$endpointId type=${packet.type} queued=${queue.size}")
                     } else {
                         recordError(
@@ -546,7 +573,7 @@ class NearbyRepositoryImpl @Inject constructor(
                 }
             }
 
-            processAuthenticatedPacket(endpointId, packet, activeSessionKey)
+            processAuthenticatedPacket(endpointId, decodedWire, activeSessionKey)
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
@@ -559,9 +586,10 @@ class NearbyRepositoryImpl @Inject constructor(
 
     private fun processAuthenticatedPacket(
         endpointId: String,
-        packet: MeshPacket,
+        decodedWire: DecodedWirePacket,
         sessionKey: javax.crypto.SecretKey
     ) {
+        val packet = decodedWire.packet
         // Link-layer AES-256-GCM decryption for SOS, ACK, and encrypted beacon-key exchange packets
         if (packet.type == MeshPacket.PacketType.STATUS_UPDATE && packet.content.startsWith("ENC1:")) {
             val decryptedJson = packetDispatcher.decryptLinkPayload(endpointId, packet.content.removePrefix("ENC1:"), sessionKey) ?: return
@@ -583,7 +611,40 @@ class NearbyRepositoryImpl @Inject constructor(
         }
 
         val effectivePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
-            val decryptedStr = packetDispatcher.decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
+            val decryptedStr = when (decodedWire.contentEncoding) {
+                WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS -> {
+                    val plaintext = encryptionService.decrypt(decodedWire.rawContentBytes, sessionKey) ?: run {
+                        meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId bad_gcm_tag")
+                        recordError(
+                            MeshErrorCode.DECRYPTION_FAILED,
+                            "Security check failed: tampered or undecryptable SOS packet rejected.",
+                            endpointId,
+                            "gcm_auth_failed"
+                        )
+                        return
+                    }
+                    decodeCompactSosPayload(
+                        bytes = plaintext,
+                        fallbackUuid = packet.messageId,
+                        fallbackSenderId = packet.originId,
+                        fallbackTimestampMs = packet.timestamp
+                    )?.toJson() ?: return
+                }
+                WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW -> {
+                    val plaintext = encryptionService.decrypt(decodedWire.rawContentBytes, sessionKey) ?: run {
+                        meshLogger.logEvent("DECRYPT_FAILED", "ep=$endpointId bad_gcm_tag")
+                        recordError(
+                            MeshErrorCode.DECRYPTION_FAILED,
+                            "Security check failed: tampered or undecryptable SOS packet rejected.",
+                            endpointId,
+                            "gcm_auth_failed"
+                        )
+                        return
+                    }
+                    String(plaintext, Charsets.UTF_8)
+                }
+                else -> packetDispatcher.decryptLinkPayload(endpointId, packet.content, sessionKey) ?: return
+            }
             meshLogger.logEvent("DECRYPT_OK", "ep=$endpointId type=${packet.type} msgId=${packet.messageId}")
             packet.copy(content = decryptedStr)
         } else {
@@ -611,18 +672,21 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
+    private val wireReassembler = WireReassembler()
+
     private fun clearEndpointHandshakeState(endpointId: String) {
         synchronized(preSessionLock) {
             preSessionBuffers.remove(endpointId)
         }
+        wireReassembler.clearSource(endpointId)
         handshakeCoordinator.clearPeerConfirmation(endpointId)
     }
 
     private val preSessionLock = Any()
-    private val preSessionBuffers = HashMap<String, ArrayDeque<MeshPacket>>()
+    private val preSessionBuffers = HashMap<String, ArrayDeque<DecodedWirePacket>>()
     private val maxPreSessionBufferSize = 32
 
-    private val packetDispatcher = NearbyPacketDispatcher(
+    private val packetDispatcher: NearbyPacketDispatcher = NearbyPacketDispatcher(
         nearbyClient = nearbyClient,
         localDeviceId = localDeviceId,
         encryptionService = encryptionService,
@@ -640,12 +704,13 @@ class NearbyRepositoryImpl @Inject constructor(
             refreshDiagnostics()
         },
         disconnectEndpoint = { disconnect(it) },
+        wireVersionFor = { handshakeCoordinator.negotiatedWireVersion(it) },
         confirmPendingDispatched = { pendingId, messageId ->
             meshRouter.confirmPendingDispatched(pendingId, messageId)
         },
     )
 
-    private val handshakeCoordinator = NearbyHandshakeCoordinator(
+    private val handshakeCoordinator: NearbyHandshakeCoordinator = NearbyHandshakeCoordinator(
         nearbyClient = nearbyClient,
         localDeviceId = localDeviceId,
         handshakeManager = handshakeManager,
@@ -661,7 +726,7 @@ class NearbyRepositoryImpl @Inject constructor(
         scope = scope,
         cancelTimeout = { cancelTimeout(it) },
         markEndpointAuthenticated = { endpointId, peerId, sas ->
-            val buffered: List<MeshPacket>
+            val buffered: List<DecodedWirePacket>
             val sessionKey = sessionKeyStore.getSessionKey(endpointId)
             synchronized(preSessionLock) {
                 lastSeenTimestamps[endpointId] = System.currentTimeMillis()
@@ -672,8 +737,8 @@ class NearbyRepositoryImpl @Inject constructor(
             }
             if (sessionKey != null && buffered.isNotEmpty()) {
                 meshLogger.logEvent("HANDSHAKE_REPLAY", "ep=$endpointId count=${buffered.size}")
-                buffered.forEach { queuedPacket ->
-                    processAuthenticatedPacket(endpointId, queuedPacket, sessionKey)
+                buffered.forEach { queuedWire ->
+                    processAuthenticatedPacket(endpointId, queuedWire, sessionKey)
                 }
             }
         },

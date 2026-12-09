@@ -8,6 +8,7 @@ import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.MeshErrorCode
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.UserProfileManager
 import com.meshlink.app.mesh.routing.ForwardTarget
@@ -16,7 +17,12 @@ import com.meshlink.app.mesh.transport.NearbyClient
 import com.meshlink.app.mesh.transport.TransportType
 import com.meshlink.app.mesh.util.NearbyErrorMapper
 import com.meshlink.app.mesh.util.NexusMeshLogger
+import com.meshlink.app.mesh.util.WireVersion
+import com.meshlink.app.mesh.util.encodeCompactEnvelope
+import com.meshlink.app.mesh.util.encodeCompactSosPayload
 import com.meshlink.app.mesh.util.toBytes
+import com.meshlink.app.mesh.util.toJsonBytes
+import com.meshlink.app.mesh.wire.NexusWireProtos.WireContentEncoding
 import javax.crypto.SecretKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +48,7 @@ internal class NearbyPacketDispatcher(
     private val recordError: (MeshErrorCode, String, String?, String, Throwable?) -> Unit,
     private val onPacketSent: () -> Unit,
     private val disconnectEndpoint: (String) -> Unit,
+    private val wireVersionFor: (String) -> WireVersion = { WireVersion.PROTO_V1 },
     private val confirmPendingDispatched: suspend (pendingId: String, messageId: String) -> Unit = { _, _ -> },
 ) {
     private val inFlightPendingDispatches = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -50,8 +57,7 @@ internal class NearbyPacketDispatcher(
         const val MAX_NEARBY_PAYLOAD_BYTES = 32_768
     }
 
-    private fun buildNearbyPayloadOrNull(endpointId: String, wirePacket: MeshPacket): Payload? {
-        val wireBytes = wirePacket.toBytes()
+    private fun buildNearbyPayloadOrNull(endpointId: String, wireBytes: ByteArray): Payload? {
         if (wireBytes.size > MAX_NEARBY_PAYLOAD_BYTES) {
             recordError(
                 MeshErrorCode.INVALID_OR_OVERSIZED_PACKET,
@@ -135,15 +141,53 @@ internal class NearbyPacketDispatcher(
             return
         }
 
-        val wirePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
-            val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
-            val encryptedBase64 = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
-            packet.copy(content = encryptedBase64)
+        val wireVer = wireVersionFor(endpointId)
+        val wireBytes: ByteArray = if (wireVer == WireVersion.PROTO_V1) {
+            if (packet.type == MeshPacket.PacketType.SOS) {
+                val sos = SosPacketData.fromJson(packet.content)
+                if (sos != null) {
+                    val compactPlain = encodeCompactSosPayload(
+                        sos = sos,
+                        envelopeSenderId = packet.originId.ifEmpty { packet.senderId },
+                        envelopeMessageId = packet.messageId,
+                        envelopeTimestampMs = packet.timestamp,
+                    )
+                    val encryptedBytes = encryptionService.encrypt(compactPlain, sessionKey)
+                    encodeCompactEnvelope(
+                        packet = packet,
+                        rawContent = encryptedBytes,
+                        contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS,
+                    )
+                } else {
+                    val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
+                    encodeCompactEnvelope(
+                        packet = packet,
+                        rawContent = encryptedBytes,
+                        contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW,
+                    )
+                }
+            } else if (packet.type == MeshPacket.PacketType.ACK) {
+                val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
+                encodeCompactEnvelope(
+                    packet = packet,
+                    rawContent = encryptedBytes,
+                    contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW,
+                )
+            } else {
+                packet.toBytes(WireVersion.PROTO_V1)
+            }
         } else {
-            packet
+            val legacyWirePacket = if (packet.type == MeshPacket.PacketType.SOS || packet.type == MeshPacket.PacketType.ACK) {
+                val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
+                val encryptedBase64 = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
+                packet.copy(content = encryptedBase64)
+            } else {
+                packet
+            }
+            legacyWirePacket.toJsonBytes()
         }
 
-        val payload = buildNearbyPayloadOrNull(endpointId, wirePacket)
+        val payload = buildNearbyPayloadOrNull(endpointId, wireBytes)
         if (payload == null) {
             if (pendingId != null) inFlightPendingDispatches.remove(pendingId)
             return
@@ -207,7 +251,10 @@ internal class NearbyPacketDispatcher(
                 finalDestId = peerDeviceId,
                 senderName = localDisplayName,
             )
-            val payload = buildNearbyPayloadOrNull(endpointId, securePacket) ?: return@launch
+            val payload = buildNearbyPayloadOrNull(
+                endpointId,
+                securePacket.toBytes(wireVersionFor(endpointId))
+            ) ?: return@launch
             messageRepository.insertMessage(
                 Message(
                     id = securePacket.messageId,

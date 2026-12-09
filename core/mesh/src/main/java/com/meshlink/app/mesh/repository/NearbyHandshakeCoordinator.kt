@@ -19,7 +19,9 @@ import com.meshlink.app.mesh.transport.NearbyClient
 import com.meshlink.app.mesh.transport.SosBeaconKeyStore
 import com.meshlink.app.mesh.util.NearbyErrorMapper
 import com.meshlink.app.mesh.util.NexusMeshLogger
+import com.meshlink.app.mesh.util.WireVersion
 import com.meshlink.app.mesh.util.toBytes
+import com.meshlink.app.mesh.util.toJsonBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,9 +55,21 @@ internal class NearbyHandshakeCoordinator(
     private val refreshDiagnostics: () -> Unit,
     private val disconnectEndpoint: (String) -> Unit,
 ) {
+    private val peerWireVersions = java.util.concurrent.ConcurrentHashMap<String, WireVersion>()
+
+    fun negotiatedWireVersion(endpointId: String): WireVersion =
+        peerWireVersions[endpointId] ?: WireVersion.JSON_V0
+
     fun sendHandshakePacket(endpointId: String) {
         val packet = handshakeManager.createHandshakePacket(localDeviceId, endpointId)
-        val payload = Payload.fromBytes(packet.toBytes())
+        val payload = Payload.fromBytes(
+            packet.toJsonBytes(
+                advertisedWireVersions = listOf(
+                    WireVersion.JSON_V0.capabilityCode,
+                    WireVersion.PROTO_V1.capabilityCode,
+                )
+            )
+        )
         nearbyClient.sendPayload(
             endpointId = endpointId,
             payload = payload,
@@ -71,10 +85,12 @@ internal class NearbyHandshakeCoordinator(
 
     fun clearPeerConfirmation(endpointId: String) {
         confirmedEndpoints.remove(endpointId)
+        peerWireVersions.remove(endpointId)
     }
 
     fun clearAllConfirmations() {
         confirmedEndpoints.clear()
+        peerWireVersions.clear()
     }
 
     fun onPeerSessionConfirmed(endpointId: String) {
@@ -89,8 +105,16 @@ internal class NearbyHandshakeCoordinator(
         }
     }
 
-    fun handleHandshake(endpointId: String, packet: MeshPacket) {
-        Timber.d("HANDSHAKE received from $endpointId (peerId=${packet.senderId})")
+    fun handleHandshake(
+        endpointId: String,
+        packet: MeshPacket,
+        offeredWireVersions: Set<Int> = setOf(WireVersion.JSON_V0.capabilityCode),
+    ) {
+        Timber.d("HANDSHAKE received from $endpointId (peerId=${packet.senderId}, wireCaps=$offeredWireVersions)")
+        val negotiated = WireVersion.highestSupported(offeredWireVersions)
+        peerWireVersions.compute(endpointId) { _, existing ->
+            if (existing == WireVersion.PROTO_V1) WireVersion.PROTO_V1 else negotiated
+        }
         scope.launch(Dispatchers.IO) {
             val success = handshakeManager.processHandshake(endpointId, packet.senderId, packet.content)
             cancelTimeout(endpointId)
@@ -135,7 +159,7 @@ internal class NearbyHandshakeCoordinator(
                         )
                         nearbyClient.sendPayload(
                             endpointId = endpointId,
-                            payload = Payload.fromBytes(keyPacket.toBytes()),
+                            payload = Payload.fromBytes(keyPacket.toBytes(negotiatedWireVersion(endpointId))),
                             onSuccess = { Timber.d("Shared encrypted BLE beacon secret with ${packet.senderId}") },
                             onFailure = { e -> Timber.w(e, "Failed to share BLE beacon secret with ${packet.senderId}") },
                         )

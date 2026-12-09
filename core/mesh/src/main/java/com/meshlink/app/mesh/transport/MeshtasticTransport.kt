@@ -118,12 +118,13 @@ fun MeshPacket.toMeshtasticProto(): MeshProtos.MeshPacket {
  * instead of collapsing all LoRa frames into [MeshPacket.PacketType.ROUTED_CHAT].
  */
 internal fun MeshProtos.MeshPacket.toDomainMeshPacket(): MeshPacket {
+    val rawBytes = if (hasDecoded()) decoded.payload.toByteArray() else ByteArray(0)
     val rawPayload = if (hasDecoded()) decoded.payload.toStringUtf8() else ""
     val rxTs = if (rxTime > 0) rxTime * 1000L else System.currentTimeMillis()
     val fallbackDest = if (to == 0xFFFFFFFF.toInt()) MeshPacket.BROADCAST_DEST else to.toString()
 
-    // 1. Check if payload is already a serialized MeshPacket envelope
-    val envelope = rawPayload.toByteArray(Charsets.UTF_8).toMeshPacket()
+    // 1. Check if payload is already a serialized MeshPacket envelope (Protobuf v1 or JSON v0)
+    val envelope = rawBytes.toMeshPacket()
     if (envelope != null && envelope.messageId.isNotBlank()) {
         return envelope
     }
