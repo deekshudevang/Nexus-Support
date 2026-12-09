@@ -1,7 +1,7 @@
 # ROADMAP.md — Nexus Support v1.0 Beta Execution Plan
 
 **Protocol:** `SPEC → PLAN → EXECUTE → VERIFY → COMMIT`  
-**Status:** Phase 1 COMPLETE — **Awaiting user `"go"` to execute Phase 2.**  
+**Status:** Phase 2 COMPLETE — **Awaiting user `"go"` to execute Phase 3.**  
 **Spec Reference:** `.gsd/SPEC.md` | **Evidence Baseline:** `docs/evidence/v1_0_beta_baseline_2026-12-08.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`
 
 ---
@@ -12,8 +12,8 @@
 |---|---|---|---|
 | **0** | Baseline & Audit (no feature code) | `DONE` (`c367b65`) | Completed on clean head |
 | **1** | Security & Reliability Blockers | `DONE` | All 6 Phase 1 tasks (`1.5a -> 1.5b -> 1.1 -> 1.3 -> 1.4 -> 1.2`) committed & verified |
-| **2** | Compact Wire Protocol (Protobuf/CBOR <= 180 B) | `NEXT` | **Awaiting user `"go"`** |
-| **3** | Localization (7+ locales, RTL, web i18n) & A11y | `PENDING` | After Phase 2 sign-off |
+| **2** | Compact Wire Protocol (Protobuf/CBOR <= 180 B) | `DONE` | Protobuf-lite `0x4E 0x01`, `wireCaps` negotiation, `0x4E 0xF1` fragmentation, ADR-0008 committed & verified |
+| **3** | Localization (7+ locales, RTL, web i18n) & A11y | `NEXT` | **Awaiting user `"go"`** |
 | **4** | Field UX, Quick Access & Benchmarks | `PENDING` | After Phase 3 sign-off |
 | **5** | Backend Ops, OTel, Live CI Postgres/Redis & Soak | `PENDING` | After Phase 4 sign-off |
 | **6** | Web Console TS Migration, PWA, ESLint & Compose E2E | `PENDING` | After Phase 5 sign-off |
@@ -64,10 +64,10 @@
 
 ---
 
-### PHASE 2 — Compact Wire Protocol
-- *Files:* `core/mesh/src/main/proto/meshlink_wire.proto` (or CBOR encoder), `core/mesh/src/main/java/com/meshlink/app/mesh/util/MeshPacketSerializer.kt`, fragmenter/reassembler helper, `MeshRouter.kt`, `docs/adr/ADR-002-compact-wire-protocol.md`, golden-vector + fragmentation/reassembly tests.
-- *Scope:* Binary protobuf (via existing `protobuf-javalite`) with magic/version byte negotiation (`0x01` protobuf vs legacy JSON `{` read-compat for one release), targeting serialized SOS <= 180 bytes (pre-envelope), bounded fragmentation/reassembly with out-of-order/loss tests, keeping Tink/ECIES envelope semantics untouched.
-- *Risks:* Mixed-version peers on field devices must cleanly read both JSON and protobuf v1 during transition without silent drops.
+### PHASE 2 — Compact Wire Protocol — `DONE`
+- *Files:* [nexus_wire.proto](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/proto/nexus_wire.proto), [MeshPacketSerializer.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/util/MeshPacketSerializer.kt), [WireFragmenter.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/util/WireFragmenter.kt), [NearbyHandshakeCoordinator.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/repository/NearbyHandshakeCoordinator.kt), [NearbyPacketDispatcher.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/repository/NearbyPacketDispatcher.kt), [NearbyRepositoryImpl.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/repository/NearbyRepositoryImpl.kt), [MeshtasticTransport.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/main/java/com/meshlink/app/mesh/transport/MeshtasticTransport.kt), [CompactWireProtocolTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/test/java/com/meshlink/app/mesh/util/CompactWireProtocolTest.kt), [WireFragmentationTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/test/java/com/meshlink/app/mesh/util/WireFragmentationTest.kt), [FakeNearbyClientProtocolTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/test/java/com/meshlink/app/mesh/repository/FakeNearbyClientProtocolTest.kt), [MeshPacketFuzzTest.kt](file:///c:/Users/deeks/NEXUS%20SUPPORT/core/mesh/src/test/java/com/meshlink/app/mesh/util/MeshPacketFuzzTest.kt), [0008-compact-wire-protocol.md](file:///c:/Users/deeks/NEXUS%20SUPPORT/docs/adr/0008-compact-wire-protocol.md).
+- *Outcome:* Shipped Protobuf-lite binary wire format (`0x4E 0x01`) with `wireCaps` handshake negotiation (`WireVersion`), 1-release JSON read compatibility (`decodeWirePacket()`), `<= 180` B encrypted canonical SOS budget verification, bounded MTU fragmentation/out-of-order reassembly (`WireFragmenter` / `WireReassembler`, `0x4E 0xF1`), LoRa transport dual-format decode, untouched Tink/AES-GCM/ECIES envelope semantics, byte-for-byte golden vector tests, and ADR-0008.
+- *Risks:* Multi-version mixed field mesh (`JSON_V0` + `PROTO_V1`) should complete physical 2-phone & LoRa hardware tests in Phase 9 before JSON write retirement.
 
 ---
 
