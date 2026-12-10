@@ -1,21 +1,22 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 3 COMPLETE (Next: Phase 4 — awaiting `"go"`)  
+**Phase:** PHASE 4 COMPLETE (Next: Phase 5 — awaiting `"go"`)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 4–9 LAUNCH GATES (Phase 3 complete — 569 Android XML keys + 194 Web i18next keys across en/hi/kn/ta/te/bn/mr, synthetic pseudo-locale + verifyComposeStringsLint + lintDebug gates, WCAG AA DARK/LIGHT/SUNLIGHT contrast, TalkBack/RTL/200% font-scale Compose tests, DRAFT native-review ledger in docs/TRANSLATION_STATUS.md)`
+**Classification:** `HOLD FOR PHASE 5–9 LAUNCH GATES (Phase 4 complete — LockScreenSosActivity, SosQuickTileService, configurable hardware-key SOS gesture with 3..15s cancel window, What-Happens-Next SOS timeline, Low-Battery SOS-Only mode, F7 boot/late-GPS/BT beacon fixes, ART Baseline Profile + :benchmark Macrobenchmark module + CI performance budget gate)`
 
 ---
 
-## 1. Verified Test Baselines (Updated 2026-12-10 — Phase 3 Exit)
+## 1. Verified Test Baselines (Updated 2026-12-10 — Phase 4 Exit)
 
 | Suite / Gate | Exact Executed Result | Command | Evidence & Level |
 |---|---|---|---|
-| Android Debug + Domain JVM Unit, Lint & Staging R8 APK | **554 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 288, `:core:mesh`: 171, `:core:data`: 38, `:core:crypto`: 31, `:core:domain`: 26) + `verifyComposeStringsLint` + `lintDebug` + non-debuggable R8 `assembleStaging` | `.\gradlew.bat verifyComposeStringsLint testDebugUnitTest testStagingUnitTest :core:domain:test lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — XML test reports after Commit 3.3 (`248af2f`) |
-| Android Staging & Release JVM Unit Tests | **288 / 288 PASSED** in `:app:testStagingUnitTest` (`38/38` in `:core:data:testStagingUnitTest`) & **528 / 528 PASSED** across `Release` Android suites (`:app`: 288, `:core:mesh`: 171, `:core:data`: 38, `:core:crypto`: 31; `0 failed, 0 skipped`) | `.\gradlew.bat testReleaseUnitTest -PallowUnsignedRelease --no-daemon --console=plain` | **L1** — XML test reports under `*/build/test-results/` |
-| Cloud Backend (`pytest`) | **227 PASSED, 3 SKIPPED, 3 warnings** in `269.52s` *(Phase 2 baseline; unchanged in Phase 3)* (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped on Windows host without local Redis/Postgres; CI `backend-tests` service containers enforce `skipped == 0`) | `python -m pytest cloud/backend -q --tb=short -rs` | **L1 / L2 (SQLite)** — `test_b1_redis_multiworker.py` (22 passed) + full backend suite |
-| Web Console (`Vitest` + `Vite` + `npm audit`) | **11 files, 47 / 47 PASSED** (`3.78s`) + production `vite build` (`772ms`; `index.js` chunk `672.57 kB > 500 kB` warning; fail-closed without env confirmed) + `npm audit --audit-level=high` (`0 vulnerabilities`) | `npm --prefix cloud/frontend test -- --run`, `npm --prefix cloud/frontend run build`, `npm --prefix cloud/frontend audit --audit-level=high` | **L1 / L0** — Phase 3 Exit (`248af2f`) |
+| Android Debug + Domain JVM Unit, Lint, Benchmark & Staging R8 APK | **568 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 300, `:core:mesh`: 173, `:core:data`: 38, `:core:crypto`: 31, `:core:domain`: 26) + `verifyComposeStringsLint` (`604` keys x 7 locales) + `:benchmark:compileBenchmarkKotlin` + `lintDebug` + non-debuggable R8 `assembleStaging` (`assets/dexopt/baseline.prof` packaged) | `.\gradlew.bat verifyComposeStringsLint testDebugUnitTest testStagingUnitTest :core:domain:test :benchmark:compileBenchmarkKotlin lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — XML test reports after Commit 4.3 (`7aa05df`) |
+| Android Staging & Release JVM Unit Tests | **300 / 300 PASSED** in `:app:testStagingUnitTest` (`38/38` in `:core:data:testStagingUnitTest`) & **542 / 542 PASSED** across `Release` Android suites (`:app`: 300, `:core:mesh`: 173, `:core:data`: 38, `:core:crypto`: 31; `0 failed, 0 skipped`) | `.\gradlew.bat testReleaseUnitTest -PallowUnsignedRelease --no-daemon --console=plain` | **L1** — XML test reports under `*/build/test-results/` |
+| Perf Budgets & ART Baseline Profile Script Gate | **3 / 3 PASSED** (`scripts/test_check_perf_budgets.py`) & `PERF BUDGET CHECK PASSED` inspecting `app-staging.apk` (`assets/dexopt/baseline.prof`), `WAKELOCK_TIMEOUT_MS <= 600000`, `CRITICAL_SOS_ONLY_BATTERY_PCT >= 15` | `python -m unittest scripts/test_check_perf_budgets.py -v` & `python scripts/check_perf_budgets.py --verify-config --apk app/build/outputs/apk/staging/app-staging.apk` | **L1 / L0** — Phase 4 Exit (`7aa05df`) |
+| Cloud Backend (`pytest`) | **227 PASSED, 3 SKIPPED, 3 warnings** in `269.52s` *(Phase 2 baseline; unchanged in Phase 3–4)* (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped on Windows host without local Redis/Postgres; CI `backend-tests` service containers enforce `skipped == 0`) | `python -m pytest cloud/backend -q --tb=short -rs` | **L1 / L2 (SQLite)** — `test_b1_redis_multiworker.py` (22 passed) + full backend suite |
+| Web Console (`Vitest` + `Vite` + `npm audit`) | **11 files, 47 / 47 PASSED** (`3.78s`) *(Phase 3 baseline; unchanged in Phase 4)* + production `vite build` (`772ms`; fail-closed without env confirmed) + `npm audit --audit-level=high` (`0 vulnerabilities`) | `npm --prefix cloud/frontend test -- --run`, `npm --prefix cloud/frontend run build`, `npm --prefix cloud/frontend audit --audit-level=high` | **L1 / L0** — Phase 3 Exit (`248af2f`) |
 
 ---
 
@@ -38,6 +39,6 @@
 | **F5** | Outbox capacity pruning evicting unsynced/active SOS & P10 queue crowding | `FIXED` | `0d46fcb` | Protect `cloudSynced=0`, active `PENDING`/`SENT`, and P10+ SOS queue entries with overflow warning |
 | **F6a** | Premature `pending_messages` removal before `sendPayload` `onSuccess` | `FIXED` | `33990e9` | Remove targeted pending entries only in `onSuccess` via `confirmPendingDispatched` |
 | **F6b** | Peer receipt ACK dropped when `SosViewModel` inactive | `FIXED` | **Task 1.5b** | `MeshRouter.decryptAndPersist` calls `sosRepository?.recordHopAck` in Room |
-| **F7** | 3s GPS window, boot recovery (`EXTRA_BOOT_RECOVERY`), BT OFF->ON beacon restart | `DEFERRED` | Phase 4 | Deferred to Phase 4 field lifecycle & reboot hardening |
+| **F7** | 3s GPS window, boot recovery (`EXTRA_BOOT_RECOVERY`), BT OFF->ON beacon restart | `FIXED` | `71dd7af` (Phase 4) | Late GPS follow-up enrichment, `MainActivity` boot recovery resume+sync, and `SosBeaconAdvertiser` suspended-payload BT resume |
 | **F8a** | `GatewaySyncWorker` attributing gateway ID to `packetsToSync.first().senderId` | `FIXED` | `027534a` | Use `keyProvider.deviceId` for `gatewayDeviceId` and `X-Device-Id` on relayed uploads |
 | **F8b/c** | Backend `RELAYED` (`409`), LoRa `uuid`/`ROUTED_CHAT`, responder-ACK downlink, v18 | `FIXED` | **Task 1.5b** | Backend `"RELAYED"` -> `"REPORTED"` fix, `sos_acks` Responder-ACK downlink, Room v18, and LoRa SOS/UUID fix |
