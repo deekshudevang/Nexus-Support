@@ -1,21 +1,21 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 2 COMPLETE (Next: Phase 3 — awaiting `"go"`)  
+**Phase:** PHASE 3 COMPLETE (Next: Phase 4 — awaiting `"go"`)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 3–9 LAUNCH GATES (Phase 2 complete — Protobuf-lite 0x4E 0x01 binary wire format <=180B encrypted SOS, wireCaps handshake negotiation, 1-release JSON read-compat, bounded 0x4E 0xF1 MTU fragmentation/reassembly, untouched Tink/ECIES envelopes, golden vectors & ADR-0008 verified)`
+**Classification:** `HOLD FOR PHASE 4–9 LAUNCH GATES (Phase 3 complete — 569 Android XML keys + 194 Web i18next keys across en/hi/kn/ta/te/bn/mr, synthetic pseudo-locale + verifyComposeStringsLint + lintDebug gates, WCAG AA DARK/LIGHT/SUNLIGHT contrast, TalkBack/RTL/200% font-scale Compose tests, DRAFT native-review ledger in docs/TRANSLATION_STATUS.md)`
 
 ---
 
-## 1. Verified Test Baselines (Updated 2026-12-09 — Phase 2 Exit)
+## 1. Verified Test Baselines (Updated 2026-12-10 — Phase 3 Exit)
 
 | Suite / Gate | Exact Executed Result | Command | Evidence & Level |
 |---|---|---|---|
-| Android Debug + Domain JVM Unit, Lint & Staging R8 APK | **545 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 279, `:core:mesh`: 171, `:core:data`: 38, `:core:crypto`: 31, `:core:domain`: 26) + `lintDebug` + non-debuggable R8 `assembleStaging` | `.\gradlew.bat testDebugUnitTest testStagingUnitTest :core:domain:test lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — XML test reports after Commit 2.2 (`726591d`) |
-| Android Staging & Release JVM Unit Tests | **279 / 279 PASSED** in `:app:testStagingUnitTest` (`0 failed, 0 skipped`) & **519 / 519 PASSED** across `Release` Android suites (`:app`: 279, `:core:mesh`: 171, `:core:data`: 38, `:core:crypto`: 31; `0 failed, 0 skipped`) | `.\gradlew.bat testReleaseUnitTest -PallowUnsignedRelease --no-daemon --console=plain` | **L1** — XML test reports under `*/build/test-results/` |
-| Cloud Backend (`pytest`) | **227 PASSED, 3 SKIPPED, 3 warnings** in `269.52s` (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped on Windows host without local Redis/Postgres; CI `backend-tests` service containers enforce `skipped == 0`) | `python -m pytest cloud/backend -q --tb=short -rs` | **L1 / L2 (SQLite)** — `test_b1_redis_multiworker.py` (22 passed) + full backend suite |
-| Web Console (`Vitest` + `Vite`) | **10 files, 45 / 45 PASSED** (`5.38s`) + production `vite build` (`1.24s`; `index.js` chunk `509.18 kB > 500 kB` warning; fail-closed without env confirmed) | `npm --prefix cloud/frontend test -- --run` & `npm --prefix cloud/frontend run build` | **L1 / L0** — `docs/evidence/v1_0_beta_baseline_2026-12-08.md` |
+| Android Debug + Domain JVM Unit, Lint & Staging R8 APK | **554 PASSED, 0 FAILED, 0 SKIPPED** (`:app`: 288, `:core:mesh`: 171, `:core:data`: 38, `:core:crypto`: 31, `:core:domain`: 26) + `verifyComposeStringsLint` + `lintDebug` + non-debuggable R8 `assembleStaging` | `.\gradlew.bat verifyComposeStringsLint testDebugUnitTest testStagingUnitTest :core:domain:test lintDebug assembleStaging --no-daemon --console=plain` | **L1 / L0** — XML test reports after Commit 3.3 (`248af2f`) |
+| Android Staging & Release JVM Unit Tests | **288 / 288 PASSED** in `:app:testStagingUnitTest` (`38/38` in `:core:data:testStagingUnitTest`) & **528 / 528 PASSED** across `Release` Android suites (`:app`: 288, `:core:mesh`: 171, `:core:data`: 38, `:core:crypto`: 31; `0 failed, 0 skipped`) | `.\gradlew.bat testReleaseUnitTest -PallowUnsignedRelease --no-daemon --console=plain` | **L1** — XML test reports under `*/build/test-results/` |
+| Cloud Backend (`pytest`) | **227 PASSED, 3 SKIPPED, 3 warnings** in `269.52s` *(Phase 2 baseline; unchanged in Phase 3)* (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped on Windows host without local Redis/Postgres; CI `backend-tests` service containers enforce `skipped == 0`) | `python -m pytest cloud/backend -q --tb=short -rs` | **L1 / L2 (SQLite)** — `test_b1_redis_multiworker.py` (22 passed) + full backend suite |
+| Web Console (`Vitest` + `Vite` + `npm audit`) | **11 files, 47 / 47 PASSED** (`3.78s`) + production `vite build` (`772ms`; `index.js` chunk `672.57 kB > 500 kB` warning; fail-closed without env confirmed) + `npm audit --audit-level=high` (`0 vulnerabilities`) | `npm --prefix cloud/frontend test -- --run`, `npm --prefix cloud/frontend run build`, `npm --prefix cloud/frontend audit --audit-level=high` | **L1 / L0** — Phase 3 Exit (`248af2f`) |
 
 ---
 
