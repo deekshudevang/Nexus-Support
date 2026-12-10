@@ -344,5 +344,71 @@ git diff --staged
 
 ---
 
+## Production Alerts & SLO Runbook
+
+Every alert rule in [prometheus-alerts.yml](file:///c:/Users/deeks/NEXUS%20SUPPORT/cloud/monitoring/prometheus-alerts.yml) and [meshlink-slos.yml](file:///c:/Users/deeks/NEXUS%20SUPPORT/ops/alerts/meshlink-slos.yml) links directly to one of the sections below.
+
+#### Alert: MeshLinkBackendDown
+- **Severity:** critical (`up{job="meshlink-backend"} == 0` for `1m`)
+- **Impact:** Cloud gateway sync (`POST /api/v1/sync/sos`) and dispatch console APIs are unreachable; Android field nodes buffer packets in local SQLCipher outbox and mesh relays continue offline.
+- **Triage:** Run `docker compose ps`, inspect `docker compose logs --tail=200 backend`, and test `curl -f http://127.0.0.1:8000/healthz`.
+- **Mitigation:** Restart the unhealthy container (`docker compose up -d backend`), verify `GET /readyz` returns `200 READY`, and confirm queued outbox packets drain.
+
+#### Alert: MeshLinkDependencyDown
+- **Severity:** critical (`meshlink_dependency_up == 0` for `1m`)
+- **Impact:** PostgreSQL/PostGIS or Redis readiness probe failed; strict environments refuse WS tickets and persistence.
+- **Triage:** Identify `component` label (`postgres` or `redis`), check `docker compose ps db redis`, and query `GET /readyz`.
+- **Mitigation:** Restore the failing `db` or `redis` container, verify disk space and credentials, and run `alembic upgrade head` if schema startup was interrupted.
+
+#### Alert: MeshLinkHighHttp5xxRate
+- **Severity:** critical (HTTP 5xx ratio > 5% over `5m` for `3m`)
+- **Impact:** API clients and field gateways are receiving unexpected server errors.
+- **Triage:** Query structured JSON logs filtered by `"status_code":500` and inspect linked OpenTelemetry `trace_id` and `request_id` fields across spans.
+- **Mitigation:** Check recent deployment changes, DB connection pool exhaustion, or invalid config; roll back if error rate remains elevated after restarting workers.
+
+#### Alert: MeshLinkHighAverageLatency
+- **Severity:** warning (mean HTTP duration > 1.0s over `5m`)
+- **Impact:** Console UI and gateway sync requests are experiencing degraded response times.
+- **Triage:** Inspect Grafana API latency panels by normalized `path`, check Postgres `pg_stat_activity` locks, and review OTel spans for slow DB/Redis calls.
+- **Mitigation:** Verify PostGIS GiST indexes (`ix_incidents_spatial_geog`) are active via `EXPLAIN ANALYZE` and scale backend workers (`UVICORN_WORKERS`) if CPU-bound.
+
+#### Alert: MeshLinkPushDlqBacklog
+- **Severity:** warning (`meshlink_push_dlq_pending > 10` for `5m`)
+- **Impact:** Fallback push notifications for offline responders failed delivery and are waiting in `push_dead_letter_queue`.
+- **Triage:** Inspect `push_dead_letter_queue` error reasons (`last_error`, `attempts`) and verify FCM/WebPush credentials and outbound TLS connectivity.
+- **Mitigation:** Fix upstream push credentials/connectivity and replay pending DLQ entries once upstream recovers.
+
+#### Alert: MeshLinkOutboxBacklog
+- **Severity:** warning (`meshlink_outbox_unpublished > 25` for `3m`)
+- **Impact:** Domain outbox events are queuing faster than `process_outbox_batch` is publishing them to `stream_events` / WebSockets.
+- **Triage:** Query `SELECT COUNT(*), MIN(created_at) FROM outbox_events WHERE published_at IS NULL;` and inspect Redis Pub/Sub connectivity.
+- **Mitigation:** Trigger a `/api/v1/sync/sos` or worker publish cycle, clear DB locks, and verify Redis Pub/Sub subscriber count across Uvicorn workers.
+
+#### Alert: MeshLinkSosIngestLatencySloBreach
+- **Severity:** critical (`histogram_quantile(0.95, sum(rate(meshlink_sos_ingest_duration_seconds_bucket[5m])) by (le)) > 0.25` for `3m`)
+- **Impact:** SOS gateway ingestion p95 exceeded the 250ms SLO budget, risking Android `GatewaySyncWorker` timeouts on poor links.
+- **Triage:** Inspect OTel `sos.ingest` spans in your trace backend, check `meshlink_sos_ingest_duration_seconds` buckets in Grafana, and check Postgres write contention.
+- **Mitigation:** Reduce synchronous batch size (`<= 100` packets), inspect slow spatial triggers or locks, and increase backend worker concurrency if CPU-saturated.
+
+#### Alert: MeshLinkSosIngestAvailabilitySloBreach
+- **Severity:** critical (SOS ingest handler error ratio > 0.1% over `5m` for `2m`, violating 99.9% SLO)
+- **Impact:** Field SOS packets failed server persistence with HTTP 5xx.
+- **Triage:** Filter logs for `Failed to sync SOS packets` with matching `trace_id`, check `system_errors` table, and verify database schema health.
+- **Mitigation:** Restore DB connectivity or roll back faulty release; Android gateways will retry persisted SQLCipher outbox rows idempotently once fixed.
+
+#### Alert: MeshLinkWsDeliveryLatencySloBreach
+- **Severity:** warning (`histogram_quantile(0.95, sum(rate(meshlink_ws_delivery_duration_seconds_bucket[5m])) by (le)) > 0.5` for `3m`)
+- **Impact:** Dispatcher WebSocket fan-out p95 exceeded the 500ms SLO target.
+- **Triage:** Check `meshlink_ws_active_connections`, Redis Pub/Sub round-trip health, and `ws.broadcast` / `ws.deliver` OpenTelemetry spans.
+- **Mitigation:** Verify Redis latency (`redis-cli --latency`), check slow/stalled dashboard WebSocket consumers, and scale horizontally with Redis Pub/Sub enabled.
+
+#### Alert: MeshLinkBackupStaleOrMissing
+- **Severity:** warning (no verified Postgres backup recorded or last backup > 3600s old)
+- **Impact:** RPO target (`<= 15m` / hourly automated snapshot) is breached.
+- **Triage:** Check systemd timer / cron logs for [`scripts/backup_postgres.sh`](file:///c:/Users/deeks/NEXUS%20SUPPORT/scripts/backup_postgres.sh) and inspect `./backups/postgres/` `.sha256` artifacts.
+- **Mitigation:** Run [`scripts/backup_postgres.sh`](file:///c:/Users/deeks/NEXUS%20SUPPORT/scripts/backup_postgres.sh) immediately, export `MESHLINK_LAST_BACKUP_TIMESTAMP`, and test recovery with [`scripts/restore_postgres.sh`](file:///c:/Users/deeks/NEXUS%20SUPPORT/scripts/restore_postgres.sh).
+
+---
+
 *See PROJECT_RULES.md for canonical rules.*
 *See docs/model-selection-playbook.md for model guidance.*

@@ -1,8 +1,16 @@
 import asyncio
 import json
 import logging
+import time
 from typing import Dict, Optional, Set
 from fastapi import WebSocket
+
+from app.core.observability import (
+    extract_trace_context,
+    get_tracer,
+    inject_trace_context,
+    metrics_registry,
+)
 
 logger = logging.getLogger("rescuemesh.alert_manager")
 
@@ -89,10 +97,24 @@ class AlertConnectionManager:
             if self._loop is not None and self._loop.is_running():
                 asyncio.run_coroutine_threadsafe(self.disconnect_user(user_id), self._loop)
 
+    @staticmethod
+    def _serialize_traced_envelope(envelope: dict) -> str:
+        enriched = dict(envelope)
+        enriched.setdefault("_enqueued_at", time.time())
+        carrier: Dict[str, str] = {}
+        inject_trace_context(carrier)
+        if "traceparent" in carrier:
+            enriched.setdefault("traceparent", carrier["traceparent"])
+        return json.dumps(enriched)
+
     async def send_local_payload(self, payload: str) -> None:
         if not self.active_connections:
             return
+        send_started = time.perf_counter()
         target_org: Optional[str] = None
+        enqueued_at: Optional[float] = None
+        wire_payload = payload
+        parent_ctx = None
         try:
             decoded = json.loads(payload)
             if isinstance(decoded, dict):
@@ -101,6 +123,12 @@ class AlertConnectionManager:
                     if isinstance(decoded.get("packet"), dict)
                     else None
                 )
+                raw_ts = decoded.pop("_enqueued_at", None)
+                if raw_ts is not None:
+                    enqueued_at = float(raw_ts)
+                if "traceparent" in decoded:
+                    parent_ctx = extract_trace_context({"traceparent": decoded["traceparent"]})
+                wire_payload = json.dumps(decoded)
         except Exception:
             decoded = None
 
@@ -110,41 +138,62 @@ class AlertConnectionManager:
                 conn for conn in list(self.active_connections)
                 if not target_org or self.connection_orgs.get(conn, "org-default") == target_org
             ]
-        dead_connections = []
-        for connection in recipients:
-            try:
-                await connection.send_text(payload)
-            except Exception:
-                dead_connections.append(connection)
-        if dead_connections:
-            async with lock:
-                for dead in dead_connections:
-                    self.active_connections.discard(dead)
-                    self.connection_orgs.pop(dead, None)
-                    self.connection_users.pop(dead, None)
+        if not recipients:
+            return
+
+        tracer = get_tracer("meshlink.alert_manager")
+        with tracer.start_as_current_span(
+            "ws.deliver",
+            context=parent_ctx,
+            attributes={"ws.recipient_count": len(recipients), "org.id": target_org or "org-default"},
+        ):
+            dead_connections = []
+            for connection in recipients:
+                t_conn = time.perf_counter()
+                try:
+                    await connection.send_text(wire_payload)
+                    now_wall = time.time()
+                    if enqueued_at is not None and 0.0 <= (now_wall - enqueued_at) <= 300.0:
+                        delivery_sec = now_wall - enqueued_at
+                    else:
+                        delivery_sec = time.perf_counter() - t_conn
+                    metrics_registry.record_ws_delivery(delivery_sec, outcome="delivered")
+                except Exception:
+                    dead_connections.append(connection)
+                    metrics_registry.record_ws_delivery(time.perf_counter() - send_started, outcome="failed")
+            if dead_connections:
+                async with lock:
+                    for dead in dead_connections:
+                        self.active_connections.discard(dead)
+                        self.connection_orgs.pop(dead, None)
+                        self.connection_users.pop(dead, None)
 
     async def broadcast_sos(self, packet: dict):
         from app.core.redis_state import publish_ws_broadcast
 
-        payload = json.dumps({"type": "sos_alert", "packet": packet})
-        published = publish_ws_broadcast(payload)
-        if not published or self._pubsub_task is None or self._pubsub_task.done():
-            await self.send_local_payload(payload)
+        tracer = get_tracer("meshlink.alert_manager")
+        with tracer.start_as_current_span("ws.broadcast", attributes={"ws.event_type": "sos_alert"}):
+            payload = self._serialize_traced_envelope({"type": "sos_alert", "packet": packet})
+            published = publish_ws_broadcast(payload)
+            if not published or self._pubsub_task is None or self._pubsub_task.done():
+                await self.send_local_payload(payload)
 
     async def broadcast_event(self, event_data: dict):
         """Broadcast arbitrary structured domain event to all live command dashboard subscribers."""
         from app.core.redis_state import publish_ws_broadcast
 
-        msg = json.dumps(event_data)
-        published = publish_ws_broadcast(msg)
-        if not published or self._pubsub_task is None or self._pubsub_task.done():
-            await self.send_local_payload(msg)
+        tracer = get_tracer("meshlink.alert_manager")
+        with tracer.start_as_current_span("ws.broadcast", attributes={"ws.event_type": str(event_data.get("event_type", "event"))}):
+            msg = self._serialize_traced_envelope(event_data)
+            published = publish_ws_broadcast(msg)
+            if not published or self._pubsub_task is None or self._pubsub_task.done():
+                await self.send_local_payload(msg)
 
     def schedule_broadcast_event(self, event_data: dict) -> None:
         """Thread-safe dispatch helper for sync worker threads and async FastAPI handlers."""
         from app.core.redis_state import publish_ws_broadcast
 
-        msg = json.dumps(event_data)
+        msg = self._serialize_traced_envelope(event_data)
         published = publish_ws_broadcast(msg)
         if published and self._pubsub_task is not None and not self._pubsub_task.done():
             return

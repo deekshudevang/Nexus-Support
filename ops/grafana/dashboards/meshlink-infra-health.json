@@ -1,0 +1,83 @@
+{
+  "uid": "meshlink-infra-health",
+  "title": "Nexus Support — Backend Dependencies, Outbox & Disaster Recovery",
+  "tags": ["nexus-support", "meshlink", "infra"],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Dependency Readiness (Postgres / Redis)",
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{component}}",
+          "expr": "meshlink_dependency_up"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Active WebSocket Subscribers & Deliveries",
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "active_ws",
+          "expr": "meshlink_ws_active_connections"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "ws_{{outcome}}/s",
+          "expr": "sum(rate(meshlink_ws_deliveries_total[5m])) by (outcome)"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Outbox Lag & Push Dead-Letter Queue",
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "outbox_unpublished",
+          "expr": "meshlink_outbox_unpublished"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "push_dlq_pending",
+          "expr": "meshlink_push_dlq_pending"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Offline Map Regions by Status & Last Backup Age (s)",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "maps_{{status}}",
+          "expr": "meshlink_map_regions"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "backup_age_sec",
+          "expr": "time() - meshlink_backup_last_success_timestamp_seconds"
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ groups:
         annotations:
           summary: "MeshLink backend scrape failing"
           description: "Prometheus cannot scrape /metrics from the MeshLink backend for > 1 minute."
+          runbook_url: "docs/runbook.md#alert-meshlinkbackenddown"
 
       - alert: MeshLinkDependencyDown
         expr: meshlink_dependency_up == 0
@@ -18,6 +19,7 @@ groups:
         annotations:
           summary: "Core dependency down ({{ $labels.component }})"
           description: "PostgreSQL or Redis dependency readiness gauge has remained 0 for 1 minute."
+          runbook_url: "docs/runbook.md#alert-meshlinkdependencydown"
 
       - alert: MeshLinkHighHttp5xxRate
         expr: |
@@ -32,6 +34,7 @@ groups:
         annotations:
           summary: "High backend 5xx error ratio (> 5%)"
           description: "Server errors exceed 5% over a 5-minute window."
+          runbook_url: "docs/runbook.md#alert-meshlinkhighhttp5xxrate"
 
       - alert: MeshLinkHighAverageLatency
         expr: |
@@ -46,6 +49,7 @@ groups:
         annotations:
           summary: "Backend mean request latency > 1s"
           description: "Average API response latency exceeded 1.0s over 5 minutes."
+          runbook_url: "docs/runbook.md#alert-meshlinkhighaveragelatency"
 
       - alert: MeshLinkPushDlqBacklog
         expr: meshlink_push_dlq_pending > 10
@@ -55,6 +59,7 @@ groups:
         annotations:
           summary: "Unreplayed push DLQ backlog"
           description: "More than 10 failed emergency push notifications remain un-replayed in push_dead_letter_queue."
+          runbook_url: "docs/runbook.md#alert-meshlinkpushdlqbacklog"
 
       - alert: MeshLinkOutboxBacklog
         expr: meshlink_outbox_unpublished > 25
@@ -64,3 +69,4 @@ groups:
         annotations:
           summary: "Outbox publisher backlog growing"
           description: "More than 25 domain outbox events are awaiting publication."
+          runbook_url: "docs/runbook.md#alert-meshlinkoutboxbacklog"

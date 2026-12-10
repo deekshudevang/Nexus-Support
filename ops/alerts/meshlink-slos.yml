@@ -1,0 +1,65 @@
+groups:
+  - name: meshlink_slo_alerts
+    rules:
+      - alert: MeshLinkSosIngestLatencySloBreach
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(meshlink_sos_ingest_duration_seconds_bucket[5m])) by (le)
+          ) > 0.25
+        for: 3m
+        labels:
+          severity: critical
+          slo: sos_ingest_latency_p95
+        annotations:
+          summary: "SOS ingest p95 latency breached 250ms SLO"
+          description: "95th percentile SOS gateway ingestion duration exceeded 0.25s over a 5m window."
+          runbook_url: "docs/runbook.md#alert-meshlinksosingestlatencyslobreach"
+
+      - alert: MeshLinkSosIngestAvailabilitySloBreach
+        expr: |
+          (
+            sum(rate(meshlink_sos_ingest_total{outcome="error"}[5m]))
+            /
+            clamp_min(sum(rate(meshlink_sos_ingest_total[5m])), 1e-6)
+          ) > 0.001
+        for: 2m
+        labels:
+          severity: critical
+          slo: sos_ingest_availability_99_9
+        annotations:
+          summary: "SOS ingest error rate breached 99.9% SLO (> 0.1%)"
+          description: "Server-side SOS ingestion errors exceeded 0.1% over 5 minutes."
+          runbook_url: "docs/runbook.md#alert-meshlinksosingestavailabilityslobreach"
+
+      - alert: MeshLinkWsDeliveryLatencySloBreach
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(meshlink_ws_delivery_duration_seconds_bucket[5m])) by (le)
+          ) > 0.5
+        for: 3m
+        labels:
+          severity: warning
+          slo: ws_delivery_latency_p95
+        annotations:
+          summary: "WebSocket alert delivery p95 latency breached 500ms SLO"
+          description: "95th percentile WebSocket dispatch fan-out latency exceeded 0.5s over 5 minutes."
+          runbook_url: "docs/runbook.md#alert-meshlinkwsdeliverylatencyslobreach"
+
+      - alert: MeshLinkBackupStaleOrMissing
+        expr: |
+          (
+            meshlink_backup_last_success_timestamp_seconds > 0
+            and (time() - meshlink_backup_last_success_timestamp_seconds) > 3600
+          )
+          or
+          (meshlink_backup_last_success_timestamp_seconds == 0)
+        for: 15m
+        labels:
+          severity: warning
+          slo: backup_freshness_1h
+        annotations:
+          summary: "PostgreSQL backup stale or not yet recorded"
+          description: "Last verified backup timestamp is missing or older than 1 hour."
+          runbook_url: "docs/runbook.md#alert-meshlinkbackupstaleormissing"

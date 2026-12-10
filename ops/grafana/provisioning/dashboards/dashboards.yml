@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: meshlink-dashboards
+    orgId: 1
+    folder: Nexus Support
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

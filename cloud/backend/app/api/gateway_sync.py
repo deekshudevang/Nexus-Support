@@ -1,5 +1,6 @@
 """Gateway synchronization, SOS ingestion, node telemetry, location sync, and push ACK routes."""
 
+from contextlib import ExitStack
 import logging
 import time
 import uuid
@@ -9,6 +10,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.core.legacy_db import get_db
+from app.core.observability import get_tracer, metrics_registry
+from opentelemetry.trace import Status, StatusCode
 from app.core.rbac import AuthenticatedActor, Permission, require_permission, verify_gateway_actor
 from app.models.assignment import AssignmentModel
 from app.models.device import DeviceModel
@@ -294,8 +297,22 @@ async def sync_sos(
         raise HTTPException(status_code=403, detail="Cross-tenant organization query spoofing rejected")
     dev_id = actor.device_id or x_device_id or device_id or "unspecified"
     explicit_dev_id = actor.device_id or x_device_id or device_id
+    ingest_started = time.perf_counter()
+    tracer = get_tracer("meshlink.gateway_sync")
 
-    with get_db() as db:
+    with ExitStack() as span_stack:
+        ingest_span = span_stack.enter_context(
+            tracer.start_as_current_span(
+                "sos.ingest",
+                attributes={
+                    "sos.packet_count": len(packets),
+                    "org.id": caller_org,
+                    "gateway.device_id": dev_id,
+                },
+            )
+        )
+        db_ctx = get_db()
+        db = db_ctx.__enter__()
         count = 0
         receipts = []
         try:
@@ -648,20 +665,35 @@ async def sync_sos(
             db.commit()
         except Exception as e:
             db.rollback()
+            metrics_registry.record_sos_ingest(time.perf_counter() - ingest_started, outcome="error")
+            ingest_span.record_exception(e)
+            ingest_span.set_status(Status(StatusCode.ERROR, str(e)))
             record_system_error("sync_sos", str(e))
             logger.error("Failed to sync SOS packets: %s", str(e))
             raise HTTPException(status_code=500, detail="Database insertion error")
+        finally:
+            db_ctx.__exit__(None, None, None)
 
-    ws_subscribers = len(alert_manager.active_connections)
-    for ep in enriched_packets:
-        await alert_manager.broadcast_sos(ep)
-        if ws_subscribers == 0 or (ep.get("severity") and ep["severity"] >= 4):
-            await push_fallback_service.dispatch_push_fallback(ep)
+        ws_subscribers = len(alert_manager.active_connections)
+        for ep in enriched_packets:
+            await alert_manager.broadcast_sos(ep)
+            if ws_subscribers == 0 or (ep.get("severity") and ep["severity"] >= 4):
+                await push_fallback_service.dispatch_push_fallback(ep)
 
-    with get_db() as outbox_db:
-        process_outbox_batch(outbox_db)
+        with get_db() as outbox_db:
+            process_outbox_batch(outbox_db)
 
-    return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list, "sos_acks": sos_acks}
+        rejected_count = sum(1 for r in receipts if not r.get("synced"))
+        ingest_span.set_attribute("sos.accepted_count", count)
+        ingest_span.set_attribute("sos.rejected_count", rejected_count)
+        metrics_registry.record_sos_ingest(
+            time.perf_counter() - ingest_started,
+            outcome="success",
+            accepted=count,
+            rejected=rejected_count,
+        )
+
+        return {"status": "success", "synced_count": count, "receipts": receipts, "downlinks": downlink_list, "sos_acks": sos_acks}
 
 
 @router.post("/api/v1/sync/assignments/{assignment_id}/ack")

@@ -36,10 +36,16 @@ from app.core.config import (
     validate_push_configuration,
 )
 from app.core.legacy_db import get_db, get_migration_head, init_db
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from app.core.observability import (
     actor_id_var,
     configure_structured_logging,
+    configure_tracing,
+    extract_trace_context,
+    get_tracer,
+    inject_trace_context,
     metrics_registry,
+    normalize_metrics_path,
     organization_id_var,
     request_id_var,
     sanitize_request_id,
@@ -55,6 +61,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 configure_structured_logging()
+configure_tracing()
 logger = logging.getLogger("meshlink.backend")
 
 if os.getenv("SKIP_IMPORT_INIT_DB", "0").strip() != "1":
@@ -143,94 +150,123 @@ def _resolve_client_ip(request: Request) -> str:
     return hops[0]
 
 
+def _attach_correlation_headers(resp: Response, req_id: str) -> Response:
+    resp.headers["X-Request-ID"] = req_id
+    carrier: Dict[str, str] = {}
+    inject_trace_context(carrier)
+    if "traceparent" in carrier:
+        resp.headers["traceparent"] = carrier["traceparent"]
+    return resp
+
+
 async def rate_limit_middleware(request: Request, call_next):
     req_id = sanitize_request_id(request.headers.get("x-request-id")) or uuid.uuid4().hex[:16]
     req_token = request_id_var.set(req_id)
     actor_token = actor_id_var.set("-")
     org_token = organization_id_var.set("-")
     started = time.perf_counter()
-    try:
-        path = request.url.path
-        if path.startswith("/health") or path in ("/healthz", "/readyz", "/metrics"):
-            resp = await call_next(request)
-        else:
-            raw_content_length = request.headers.get("content-length")
-            if raw_content_length is not None:
-                try:
-                    if int(raw_content_length) > MAX_REQUEST_BODY_BYTES:
+    path = request.url.path
+    norm_path = normalize_metrics_path(path)
+    parent_ctx = extract_trace_context(request.headers)
+    tracer = get_tracer("meshlink.backend")
+    with tracer.start_as_current_span(
+        f"HTTP {request.method.upper()} {norm_path}",
+        context=parent_ctx,
+        kind=SpanKind.SERVER,
+        attributes={
+            "http.request.method": request.method.upper(),
+            "url.path": norm_path,
+            "meshlink.request_id": req_id,
+        },
+    ) as span:
+        try:
+            if path.startswith("/health") or path in ("/healthz", "/readyz", "/metrics"):
+                resp = await call_next(request)
+            else:
+                raw_content_length = request.headers.get("content-length")
+                if raw_content_length is not None:
+                    try:
+                        if int(raw_content_length) > MAX_REQUEST_BODY_BYTES:
+                            resp = Response(
+                                content=json.dumps({"detail": "Request payload exceeds maximum allowed size"}),
+                                status_code=413,
+                                media_type="application/json",
+                            )
+                            span.set_attribute("http.response.status_code", 413)
+                            return _attach_correlation_headers(resp, req_id)
+                    except ValueError:
                         resp = Response(
-                            content=json.dumps({"detail": "Request payload exceeds maximum allowed size"}),
-                            status_code=413,
+                            content=json.dumps({"detail": "Invalid Content-Length header"}),
+                            status_code=400,
                             media_type="application/json",
                         )
-                        resp.headers["X-Request-ID"] = req_id
-                        return resp
-                except ValueError:
-                    resp = Response(
-                        content=json.dumps({"detail": "Invalid Content-Length header"}),
-                        status_code=400,
-                        media_type="application/json",
+                        span.set_attribute("http.response.status_code", 400)
+                        return _attach_correlation_headers(resp, req_id)
+                client_ip = _resolve_client_ip(request)
+                if path in _AUTH_RATE_LIMITED_PATHS and request.method.upper() == "POST":
+                    auth_key = f"auth:{client_ip}:{path}"
+                    auth_allowed, _ = check_sliding_window_rate_limit(
+                        bucket=auth_key,
+                        limit=AUTH_RATE_LIMIT_REQUESTS,
+                        window_sec=AUTH_RATE_LIMIT_WINDOW_SEC,
+                        in_memory_store=_auth_request_history,
                     )
-                    resp.headers["X-Request-ID"] = req_id
-                    return resp
-            client_ip = _resolve_client_ip(request)
-            if path in _AUTH_RATE_LIMITED_PATHS and request.method.upper() == "POST":
-                auth_key = f"auth:{client_ip}:{path}"
-                auth_allowed, _ = check_sliding_window_rate_limit(
-                    bucket=auth_key,
-                    limit=AUTH_RATE_LIMIT_REQUESTS,
-                    window_sec=AUTH_RATE_LIMIT_WINDOW_SEC,
-                    in_memory_store=_auth_request_history,
+                    if not auth_allowed:
+                        logger.warning("Auth rate limit exceeded for %s on %s", client_ip, path)
+                        resp = Response(
+                            content=json.dumps({"detail": "Too many authentication attempts. Please retry later."}),
+                            status_code=429,
+                            media_type="application/json",
+                            headers={"Retry-After": str(AUTH_RATE_LIMIT_WINDOW_SEC)},
+                        )
+                        span.set_attribute("http.response.status_code", 429)
+                        return _attach_correlation_headers(resp, req_id)
+
+                ip_allowed, _ = check_sliding_window_rate_limit(
+                    bucket=f"ip:{client_ip}",
+                    limit=RATE_LIMIT_REQUESTS,
+                    window_sec=RATE_LIMIT_WINDOW_SEC,
+                    in_memory_store=_ip_request_history,
                 )
-                if not auth_allowed:
-                    logger.warning("Auth rate limit exceeded for %s on %s", client_ip, path)
+                if not ip_allowed:
+                    logger.warning("Rate limit exceeded for client %s", client_ip)
                     resp = Response(
-                        content=json.dumps({"detail": "Too many authentication attempts. Please retry later."}),
+                        content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
                         status_code=429,
                         media_type="application/json",
-                        headers={"Retry-After": str(AUTH_RATE_LIMIT_WINDOW_SEC)},
                     )
-                    resp.headers["X-Request-ID"] = req_id
-                    return resp
+                    span.set_attribute("http.response.status_code", 429)
+                    return _attach_correlation_headers(resp, req_id)
 
-            ip_allowed, _ = check_sliding_window_rate_limit(
-                bucket=f"ip:{client_ip}",
-                limit=RATE_LIMIT_REQUESTS,
-                window_sec=RATE_LIMIT_WINDOW_SEC,
-                in_memory_store=_ip_request_history,
+                resp = await call_next(request)
+
+            elapsed = time.perf_counter() - started
+            metrics_registry.record_request(request.method, path, resp.status_code, elapsed)
+            span.set_attribute("http.response.status_code", resp.status_code)
+            if resp.status_code >= 500:
+                span.set_status(Status(StatusCode.ERROR, f"HTTP {resp.status_code}"))
+            _attach_correlation_headers(resp, req_id)
+            logger.info(
+                "http_request",
+                extra={
+                    "request_id": req_id,
+                    "actor_id": getattr(request.state, "actor_id", None) or actor_id_var.get("-"),
+                    "organization_id": getattr(request.state, "organization_id", None) or organization_id_var.get("-"),
+                    "method": request.method,
+                    "path": path,
+                    "status_code": resp.status_code,
+                    "duration_ms": round(elapsed * 1000.0, 2),
+                },
             )
-            if not ip_allowed:
-                logger.warning("Rate limit exceeded for client %s", client_ip)
-                resp = Response(
-                    content=json.dumps({"detail": "Rate limit exceeded. Please try again later."}),
-                    status_code=429,
-                    media_type="application/json",
-                )
-                resp.headers["X-Request-ID"] = req_id
-                return resp
-
-            resp = await call_next(request)
-
-        elapsed = time.perf_counter() - started
-        metrics_registry.record_request(request.method, path, resp.status_code, elapsed)
-        resp.headers["X-Request-ID"] = req_id
-        logger.info(
-            "http_request",
-            extra={
-                "request_id": req_id,
-                "actor_id": getattr(request.state, "actor_id", None) or actor_id_var.get("-"),
-                "organization_id": getattr(request.state, "organization_id", None) or organization_id_var.get("-"),
-                "method": request.method,
-                "path": path,
-                "status_code": resp.status_code,
-                "duration_ms": round(elapsed * 1000.0, 2),
-            },
-        )
-        return resp
-    finally:
-        request_id_var.reset(req_token)
-        actor_id_var.reset(actor_token)
-        organization_id_var.reset(org_token)
+            return resp
+        except Exception as exc:
+            span.record_exception(exc)
+            span.set_status(Status(StatusCode.ERROR, str(exc)))
+            raise
+        finally:
+            request_id_var.reset(req_token)
+            actor_id_var.reset(actor_token)
+            organization_id_var.reset(org_token)
 
 
 async def security_headers_middleware(request: Request, call_next):
