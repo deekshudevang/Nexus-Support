@@ -23,11 +23,13 @@ import androidx.work.WorkerParameters
 import com.meshlink.app.data.remote.MeshBackendService
 import com.meshlink.app.domain.map.MapBoundingBox
 import com.meshlink.app.domain.map.MapGridSnapper
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
@@ -56,6 +58,13 @@ class OfflineMapSyncWorker @AssistedInject constructor(
         val autoEnabled = settingsRepository.autoDownloadOfflineMaps.first()
         if (!manualTrigger && !autoEnabled) {
             return Result.success()
+        }
+        if (!manualTrigger) {
+            val powerMode = runCatching { settingsRepository.powerOperationMode.firstOrNull() }.getOrNull()
+            if (powerMode == PowerOperationMode.SOS_ONLY) {
+                Timber.i("OfflineMapSyncWorker: skipping background map sync in SOS-Only battery mode")
+                return Result.success()
+            }
         }
 
         val wifiOnly = settingsRepository.offlineMapWifiOnly.first()

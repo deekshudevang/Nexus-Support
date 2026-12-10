@@ -9,15 +9,15 @@
 
 ## 1. Android Resource Catalog Status (`app/src/main/res/values*/strings.xml`)
 
-| Locale | Resource Folder | Keys Present | Non-Emergency Copy | Emergency-Critical Copy (`115` keys) | Verification Gate |
+| Locale | Resource Folder | Keys Present | Non-Emergency Copy | Emergency-Critical Copy (`140` keys) | Verification Gate |
 |---|---|---:|---|---|---|
-| **English (`en`)** | `values/strings.xml` | 569 / 569 | `VERIFIED` (Source) | `VERIFIED` (Source) | Base canonical copy |
-| **Hindi (`hi`)** | `values-hi/strings.xml` | 569 / 569 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Kannada (`kn`)** | `values-kn/strings.xml` | 569 / 569 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Tamil (`ta`)** | `values-ta/strings.xml` | 569 / 569 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Telugu (`te`)** | `values-te/strings.xml` | 569 / 569 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Bengali (`bn`)** | `values-bn/strings.xml` | 569 / 569 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Marathi (`mr`)** | `values-mr/strings.xml` | 569 / 569 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **English (`en`)** | `values/strings.xml` | 604 / 604 | `VERIFIED` (Source) | `VERIFIED` (Source) | Base canonical copy |
+| **Hindi (`hi`)** | `values-hi/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Kannada (`kn`)** | `values-kn/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Tamil (`ta`)** | `values-ta/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Telugu (`te`)** | `values-te/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Bengali (`bn`)** | `values-bn/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Marathi (`mr`)** | `values-mr/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
 | **Pseudo-Locales (`en-rXA`, `ar-rXB`)** | Synthetic (AGP `debug`) | Complete | `AUTO` | `AUTO` | Verified in `AccessibilityAndLocalizationUiTest` (RTL + expansion) |
 
 ---

@@ -3,7 +3,11 @@ package com.meshlink.app.ui.settings
 import com.meshlink.app.BuildConfig
 import com.meshlink.app.R
 import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.meshlink.app.domain.model.HardwareSosGesture
+import com.meshlink.app.domain.model.PowerOperationMode
+import com.meshlink.app.ui.sos.LockScreenSosActivity
 import com.meshlink.app.ui.components.KeystoreDegradationBanner
 import com.meshlink.app.ui.components.NexusCard
 
@@ -192,6 +196,100 @@ fun SettingsScreen(
                         checked = isMasterPaused,
                         onCheckedChange = { viewModel.toggleMasterScanning(it) }
                     )
+                }
+            }
+
+            val powerMode by viewModel.powerOperationMode.collectAsState()
+            NexusCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_power_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val options = listOf(
+                            PowerOperationMode.BALANCED to R.string.settings_power_balanced,
+                            PowerOperationMode.BATTERY_SAVER to R.string.settings_power_saver,
+                            PowerOperationMode.SOS_ONLY to R.string.settings_power_sos_only
+                        )
+                        options.forEach { (mode, labelRes) ->
+                            FilterChip(
+                                selected = powerMode == mode,
+                                onClick = { viewModel.setPowerOperationMode(mode) },
+                                label = { Text(stringResource(labelRes), maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val settingsContext = LocalContext.current
+            val hwGesture by viewModel.hardwareSosGesture.collectAsState()
+            val cancelWindowSec by viewModel.sosCancelWindowSec.collectAsState()
+            Text(
+                text = stringResource(R.string.settings_quick_sos_section),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            NexusCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_hw_gesture_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            HardwareSosGesture.DISABLED to R.string.settings_gesture_off,
+                            HardwareSosGesture.TRIPLE_VOLUME_DOWN to R.string.settings_gesture_triple,
+                            HardwareSosGesture.VOLUME_CHORD to R.string.settings_gesture_chord
+                        ).forEach { (gesture, labelRes) ->
+                            FilterChip(
+                                selected = hwGesture == gesture,
+                                onClick = { viewModel.setHardwareSosGesture(gesture) },
+                                label = { Text(stringResource(labelRes), maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_cancel_window_label, cancelWindowSec),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = cancelWindowSec.toFloat(),
+                        onValueChange = { viewModel.setSosCancelWindowSec(it.toInt()) },
+                        valueRange = 3f..15f,
+                        steps = 11
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            settingsContext.startActivity(
+                                android.content.Intent(settingsContext, LockScreenSosActivity::class.java)
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.settings_open_lock_sos))
+                    }
                 }
             }
 

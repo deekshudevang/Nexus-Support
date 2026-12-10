@@ -9,11 +9,14 @@ import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.MeshErrorEvent
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.location.LocationTracker
+import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.sync.GatewaySyncWorker
@@ -34,7 +37,7 @@ import javax.inject.Inject
 import javax.inject.Named
 
 @HiltViewModel
-class SosViewModel @Inject constructor(
+class SosViewModel private constructor(
     @ApplicationContext private val context: Context,
     @Named("localDeviceId") private val myDeviceId: String,
     private val locationTracker: LocationTracker,
@@ -45,8 +48,51 @@ class SosViewModel @Inject constructor(
     private val handshakeManager: HandshakeManager,
     private val sosBeaconAdvertiser: SosBeaconAdvertiser,
     private val sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator,
-    private val aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator
+    private val aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator,
+    private val settingsRepository: SettingsRepository?,
+    private val batteryMonitor: BatteryMonitor?,
+    @Suppress("UNUSED_PARAMETER") marker: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @Named("localDeviceId") myDeviceId: String,
+        locationTracker: LocationTracker,
+        meshRouter: MeshRouter,
+        nearbyRepository: NearbyRepository,
+        sosRepository: SosRepository,
+        deviceRepository: DeviceRepository,
+        handshakeManager: HandshakeManager,
+        sosBeaconAdvertiser: SosBeaconAdvertiser,
+        sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator,
+        aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator,
+        settingsRepository: SettingsRepository,
+        batteryMonitor: BatteryMonitor
+    ) : this(
+        context, myDeviceId, locationTracker, meshRouter, nearbyRepository, sosRepository,
+        deviceRepository, handshakeManager, sosBeaconAdvertiser, sosNonceGenerator, aiCoordinator,
+        settingsRepository, batteryMonitor, Unit
+    )
+
+    @androidx.annotation.VisibleForTesting
+    constructor(
+        context: Context,
+        myDeviceId: String,
+        locationTracker: LocationTracker,
+        meshRouter: MeshRouter,
+        nearbyRepository: NearbyRepository,
+        sosRepository: SosRepository,
+        deviceRepository: DeviceRepository,
+        handshakeManager: HandshakeManager,
+        sosBeaconAdvertiser: SosBeaconAdvertiser,
+        sosNonceGenerator: com.meshlink.app.mesh.transport.SosNonceGenerator,
+        aiCoordinator: com.meshlink.app.ai.domain.OfflineAiCoordinator
+    ) : this(
+        context, myDeviceId, locationTracker, meshRouter, nearbyRepository, sosRepository,
+        deviceRepository, handshakeManager, sosBeaconAdvertiser, sosNonceGenerator, aiCoordinator,
+        null, null, Unit
+    )
 
     private val _isBroadcasting = MutableStateFlow(false)
     val isBroadcasting: StateFlow<Boolean> = _isBroadcasting
@@ -144,6 +190,15 @@ class SosViewModel @Inject constructor(
 
     private val _quickTriggerCountdownSec = MutableStateFlow<Int?>(null)
     val quickTriggerCountdownSec: StateFlow<Int?> = _quickTriggerCountdownSec
+
+    val powerStatus: StateFlow<BatteryMonitor.BatteryStatus> =
+        (settingsRepository?.powerOperationMode ?: MutableStateFlow(PowerOperationMode.BALANCED))
+            .map { pref -> batteryMonitor?.readBatteryStatus(pref) ?: BatteryMonitor.BatteryStatus(effectiveMode = pref) }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                BatteryMonitor.BatteryStatus()
+            )
 
     val ackStage: StateFlow<SosPacketData.AckStage> = combine(_deliveryStatus, _activeSosRecord) { state, record ->
         when {

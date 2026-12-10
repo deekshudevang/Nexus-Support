@@ -1,5 +1,6 @@
 package com.meshlink.app.mesh.battery
 
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.ScanStrategy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,9 +33,13 @@ class AdaptiveScanController @Inject constructor() {
     private val _scanStrategy = MutableStateFlow(ScanStrategy.CONTINUOUS)
     val scanStrategy: StateFlow<ScanStrategy> = _scanStrategy.asStateFlow()
 
+    private val _powerMode = MutableStateFlow(PowerOperationMode.BALANCED)
+    val powerMode: StateFlow<PowerOperationMode> = _powerMode.asStateFlow()
+
     private var currentBatteryLevel = 100
     private var isOptimizationEnabled = true
     private var isManualPause = false
+    private var configuredPowerMode = PowerOperationMode.BALANCED
 
     /** Returns the delay to wait before restarting advertising + discovery. */
     val nextRestartDelayMs: Long get() = currentDelayMs
@@ -55,11 +60,28 @@ class AdaptiveScanController @Inject constructor() {
         updateStrategy()
     }
 
+    /**
+     * Applies resolved [PowerOperationMode]:
+     * - [PowerOperationMode.SOS_ONLY]: pauses continuous background discovery ([ScanStrategy.PAUSED])
+     *   while leaving outbound SOS, BLE SOS beacon, and durable sync unaffected.
+     * - [PowerOperationMode.BATTERY_SAVER]: throttles discovery to [ScanStrategy.INTERMITTENT].
+     */
+    fun setPowerMode(newMode: PowerOperationMode) {
+        configuredPowerMode = newMode
+        _powerMode.value = newMode
+        if (newMode == PowerOperationMode.BATTERY_SAVER && mode == ScanMode.FAST) {
+            mode = ScanMode.SLOW
+            currentDelayMs = SLOW_INITIAL_DELAY_MS
+        }
+        updateStrategy()
+    }
+
     private fun updateStrategy() {
         val newStrategy = when {
             isManualPause -> ScanStrategy.PAUSED
+            configuredPowerMode == PowerOperationMode.SOS_ONLY -> ScanStrategy.PAUSED
             isOptimizationEnabled && currentBatteryLevel <= CRITICAL_BATTERY_PCT -> ScanStrategy.PAUSED
-            mode == ScanMode.SLOW -> ScanStrategy.INTERMITTENT
+            configuredPowerMode == PowerOperationMode.BATTERY_SAVER || mode == ScanMode.SLOW -> ScanStrategy.INTERMITTENT
             else -> ScanStrategy.CONTINUOUS
         }
         if (_scanStrategy.value != newStrategy) {

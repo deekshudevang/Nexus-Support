@@ -125,6 +125,8 @@ class PeerVerificationUiTest {
             every { receivedSosAlerts } returns MutableStateFlow(listOf(sosAlert))
             every { peerVerificationMap } returns peerMetaFlow
             every { quarantinedBeacons } returns MutableStateFlow(emptyList())
+            every { quickTriggerCountdownSec } returns MutableStateFlow(null)
+            every { powerStatus } returns MutableStateFlow(BatteryMonitor.BatteryStatus())
             every { verifyPeer(unverifiedPeerId) } answers {
                 peerMetaFlow.value = mapOf(
                     unverifiedPeerId to SosViewModel.PeerVerificationMeta(

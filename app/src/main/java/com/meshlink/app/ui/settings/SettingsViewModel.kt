@@ -8,6 +8,8 @@ import androidx.work.WorkManager
 import com.meshlink.app.data.BuildConfig as DataBuildConfig
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.remote.MeshBackendService
+import com.meshlink.app.domain.model.HardwareSosGesture
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.SyncTelemetry
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.NearbyRepository
@@ -138,9 +140,38 @@ class SettingsViewModel private constructor(
     val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.DARK)
 
+    val powerOperationMode: StateFlow<PowerOperationMode> = settingsRepository.powerOperationMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PowerOperationMode.BALANCED)
+
+    val hardwareSosGesture: StateFlow<HardwareSosGesture> = settingsRepository.hardwareSosGesture
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HardwareSosGesture.TRIPLE_VOLUME_DOWN)
+
+    val sosCancelWindowSec: StateFlow<Int> = settingsRepository.sosCancelWindowSec
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 5)
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(mode)
+        }
+    }
+
+    fun setPowerOperationMode(mode: PowerOperationMode) {
+        viewModelScope.launch {
+            settingsRepository.setPowerOperationMode(mode)
+            val status = batteryMonitor.readBatteryStatus(mode)
+            adaptiveScanController.setPowerMode(status.effectiveMode)
+        }
+    }
+
+    fun setHardwareSosGesture(gesture: HardwareSosGesture) {
+        viewModelScope.launch {
+            settingsRepository.setHardwareSosGesture(gesture)
+        }
+    }
+
+    fun setSosCancelWindowSec(seconds: Int) {
+        viewModelScope.launch {
+            settingsRepository.setSosCancelWindowSec(seconds.coerceIn(3, 15))
         }
     }
 

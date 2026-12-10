@@ -21,7 +21,11 @@ import androidx.work.WorkManager
 import com.meshlink.app.MainActivity
 import com.meshlink.app.R
 import com.meshlink.app.domain.model.ConnectionState
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.domain.repository.SettingsRepository
+import com.meshlink.app.mesh.battery.AdaptiveScanController
+import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.util.MeshEnvironmentChecker
@@ -52,9 +56,12 @@ class NearbyService : Service() {
 
     @Inject lateinit var nearbyRepository: NearbyRepository
     @Inject lateinit var sosBeaconAdvertiser: SosBeaconAdvertiser
+    @Inject lateinit var adaptiveScanController: AdaptiveScanController
+    @Inject lateinit var settingsRepository: SettingsRepository
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile private var preferredPowerMode: PowerOperationMode = PowerOperationMode.BALANCED
 
     private fun acquireWakeLock() {
         try {
@@ -97,12 +104,19 @@ class NearbyService : Service() {
                     val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                                      status == BatteryManager.BATTERY_STATUS_FULL
 
-                    if (percent < BATTERY_PAUSE_THRESHOLD && !isCharging) {
+                    val effectiveMode = BatteryMonitor.effectivePowerMode(
+                        preferredMode = preferredPowerMode,
+                        batteryPercent = percent,
+                        isCharging = isCharging
+                    )
+                    adaptiveScanController.setPowerMode(effectiveMode)
+
+                    if ((percent < BATTERY_PAUSE_THRESHOLD && !isCharging) || effectiveMode == PowerOperationMode.SOS_ONLY) {
                         if (!pausedByBattery) {
                             pausedByBattery = true
-                            Timber.w("Battery low ($percent%) — pausing scanning")
+                            Timber.w("Low-Battery SOS-Only ($percent%, mode=$effectiveMode) — pausing passive scanning")
                             nearbyRepository.pauseScanning()
-                            updateNotification("Battery low — discovery paused")
+                            updateNotification("SOS-Only mode ($percent% battery) — mesh scan paused")
                         }
                     } else if (pausedByBattery && (isCharging || percent >= BATTERY_PAUSE_THRESHOLD)) {
                         pausedByBattery = false
@@ -174,6 +188,22 @@ class NearbyService : Service() {
         nearbyRepository.startAdvertisingAndDiscovery()
         acquireWakeLock()
         registerReceivers()
+
+        serviceScope.launch {
+            settingsRepository.powerOperationMode.collect { mode ->
+                preferredPowerMode = mode
+                adaptiveScanController.setPowerMode(mode)
+                if (mode == PowerOperationMode.SOS_ONLY && !pausedByBattery) {
+                    pausedByBattery = true
+                    nearbyRepository.pauseScanning()
+                    updateNotification("Low-Battery SOS-Only mode active")
+                } else if (mode != PowerOperationMode.SOS_ONLY && pausedByBattery && !pausedByBluetooth) {
+                    pausedByBattery = false
+                    nearbyRepository.resumeScanning()
+                    updateNotification("Looking for people nearby…")
+                }
+            }
+        }
 
         serviceScope.launch {
             nearbyRepository.scanStrategy.collect { strategy ->

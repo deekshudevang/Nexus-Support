@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.meshlink.app.R
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.ui.components.VerifyPeerDialog
 import java.text.SimpleDateFormat
@@ -108,6 +109,8 @@ fun SosScreen(
     val receivedSosAlerts by viewModel.receivedSosAlerts.collectAsState()
     val peerVerificationMap by viewModel.peerVerificationMap.collectAsState()
     val quarantinedBeacons by viewModel.quarantinedBeacons.collectAsState()
+    val quickCountdownSec by viewModel.quickTriggerCountdownSec.collectAsState()
+    val powerStatus by viewModel.powerStatus.collectAsState()
     var verifyDialogTarget by remember { mutableStateOf<Pair<String, SosViewModel.PeerVerificationMeta>?>(null) }
 
     val bg = MaterialTheme.colorScheme.background
@@ -127,6 +130,22 @@ fun SosScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(20.dp))
+
+        if (powerStatus.effectiveMode != PowerOperationMode.BALANCED) {
+            SosPowerModeBanner(
+                effectiveMode = powerStatus.effectiveMode,
+                batteryPercent = powerStatus.levelPercent
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        if (quickCountdownSec != null) {
+            QuickSosCountdownBanner(
+                remainingSeconds = quickCountdownSec ?: 0,
+                onCancel = { viewModel.cancelQuickSosCountdown() }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         AnimatedVisibility(
             visible = isBroadcasting || deliveryStatus != SosViewModel.SosDeliveryState.IDLE,
@@ -256,6 +275,14 @@ fun SosScreen(
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 viewModel.toggleSos()
             }
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        WhatHappensNextCard(
+            isBroadcasting = isBroadcasting,
+            deliveryStatus = deliveryStatus,
+            ackStage = ackStage
         )
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -980,6 +1007,184 @@ private fun QuarantinedBeaconCard(beacon: com.meshlink.app.domain.model.Quaranti
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+internal fun SosPowerModeBanner(
+    effectiveMode: PowerOperationMode,
+    batteryPercent: Int
+) {
+    val isSosOnly = effectiveMode == PowerOperationMode.SOS_ONLY
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSosOnly) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(
+            1.dp,
+            if (isSosOnly) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(
+                    if (isSosOnly) R.string.sos_power_mode_sos_only else R.string.sos_power_mode_saver,
+                    batteryPercent
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (isSosOnly) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            if (isSosOnly) {
+                Text(
+                    text = stringResource(R.string.sos_power_mode_sos_only_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickSosCountdownBanner(
+    remainingSeconds: Int,
+    onCancel: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.error)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.lock_sos_countdown, remainingSeconds),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Button(
+                onClick = onCancel,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(stringResource(R.string.lock_sos_cancel_now), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WhatHappensNextCard(
+    isBroadcasting: Boolean,
+    deliveryStatus: SosViewModel.SosDeliveryState,
+    ackStage: SosPacketData.AckStage
+) {
+    val activeStepIndex = when {
+        !isBroadcasting && deliveryStatus == SosViewModel.SosDeliveryState.IDLE -> -1
+        ackStage == SosPacketData.AckStage.RESPONDER_ACKED ||
+            deliveryStatus == SosViewModel.SosDeliveryState.RESPONDER_ACKNOWLEDGED -> 3
+        ackStage == SosPacketData.AckStage.GATEWAY_ACKED ||
+            deliveryStatus == SosViewModel.SosDeliveryState.GATEWAY_ACKNOWLEDGED ||
+            deliveryStatus == SosViewModel.SosDeliveryState.DELIVERED -> 2
+        ackStage == SosPacketData.AckStage.HOP_ACKED ||
+            deliveryStatus == SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED ||
+            deliveryStatus == SosViewModel.SosDeliveryState.TRANSMITTING -> 1
+        else -> 0
+    }
+
+    val steps = listOf(
+        R.string.sos_whn_step1_title to R.string.sos_whn_step1_desc,
+        R.string.sos_whn_step2_title to R.string.sos_whn_step2_desc,
+        R.string.sos_whn_step3_title to R.string.sos_whn_step3_desc,
+        R.string.sos_whn_step4_title to R.string.sos_whn_step4_desc
+    )
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.sos_whn_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            steps.forEachIndexed { idx, (titleRes, descRes) ->
+                val isCompleted = activeStepIndex > idx || (idx == 3 && activeStepIndex == 3)
+                val isCurrent = activeStepIndex == idx
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 5.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isCompleted -> MaterialTheme.colorScheme.tertiary
+                                    isCurrent -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                }
+                            )
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isCurrent || isCompleted) FontWeight.Bold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isCurrent) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.sos_whn_active_tag),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = stringResource(descRes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }
