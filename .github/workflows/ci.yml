@@ -100,6 +100,14 @@ jobs:
       - name: Assemble Non-Debuggable Staging R8 APK
         run: ./gradlew assembleStaging
 
+      - name: Compile Macrobenchmark Module
+        run: ./gradlew :benchmark:compileBenchmarkKotlin
+
+      - name: Verify Baseline Profile & Performance Budgets
+        run: |
+          python3 -m unittest scripts/test_check_perf_budgets.py -v
+          python3 scripts/check_perf_budgets.py --verify-config --apk app/build/outputs/apk/staging/app-staging.apk
+
       - name: Upload Lint Reports
         if: always()
         uses: actions/upload-artifact@v4

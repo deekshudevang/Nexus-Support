@@ -1,0 +1,25 @@
+# ART Baseline Profile rules for Nexus Support (startup, emergency SOS access, mesh routing & Room)
+HSPLcom/meshlink/app/MeshLinkApp;->**(**)**
+HSPLcom/meshlink/app/MainActivity;->**(**)**
+HSPLcom/meshlink/app/ui/sos/LockScreenSosActivity;->**(**)**
+HSPLcom/meshlink/app/service/SosQuickTileService;->**(**)**
+HSPLcom/meshlink/app/service/NearbyService;->**(**)**
+HSPLcom/meshlink/app/ui/sos/SosScreenKt;->**(**)**
+HSPLcom/meshlink/app/ui/sos/SosViewModel;->**(**)**
+HSPLcom/meshlink/app/ui/sos/HardwareSosGestureDetector;->**(**)**
+HSPLcom/meshlink/app/ui/home/HomeScreenKt;->**(**)**
+HSPLcom/meshlink/app/ui/navigation/MeshLinkNavHostKt;->**(**)**
+HSPLcom/meshlink/app/ui/theme/ThemeKt;->**(**)**
+HSPLcom/meshlink/app/mesh/routing/MeshRouter;->**(**)**
+HSPLcom/meshlink/app/mesh/repository/NearbyRepositoryImpl;->**(**)**
+HSPLcom/meshlink/app/mesh/util/MeshPacketSerializer;->**(**)**
+HSPLcom/meshlink/app/mesh/battery/BatteryMonitor;->**(**)**
+HSPLcom/meshlink/app/mesh/battery/AdaptiveScanController;->**(**)**
+HSPLcom/meshlink/app/data/local/AppDatabase;->**(**)**
+HSPLcom/meshlink/app/data/repository/SosRepositoryImpl;->**(**)**
+HSPLcom/meshlink/app/data/repository/SettingsRepositoryImpl;->**(**)**
+Lcom/meshlink/app/MainActivity;
+Lcom/meshlink/app/ui/sos/LockScreenSosActivity;
+Lcom/meshlink/app/service/SosQuickTileService;
+Lcom/meshlink/app/ui/sos/SosViewModel;
+Lcom/meshlink/app/mesh/routing/MeshRouter;

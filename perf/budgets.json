@@ -1,0 +1,19 @@
+{
+  "startup_cold_median_ms_max": 900.0,
+  "startup_cold_p90_ms_max": 1300.0,
+  "frame_duration_p95_ms_max": 16.6,
+  "frame_duration_p99_ms_max": 24.0,
+  "memory_rss_max_mb": 160.0,
+  "memory_java_heap_max_mb": 64.0,
+  "wakelock_timeout_ms_max": 600000,
+  "critical_sos_only_battery_pct_min": 15,
+  "required_baseline_profile_symbols": [
+    "MainActivity",
+    "LockScreenSosActivity",
+    "SosQuickTileService",
+    "SosScreenKt",
+    "SosViewModel",
+    "MeshRouter",
+    "AppDatabase"
+  ]
+}
