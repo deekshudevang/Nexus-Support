@@ -33,6 +33,17 @@ interface SosPacketDao {
     suspend fun updateStatusIfNotTerminal(uuid: String, status: String)
 
     @Query(
+        "UPDATE sos_packets SET latitude = :latitude, longitude = :longitude, message = :message, cloudSynced = 0 " +
+            "WHERE uuid = :uuid AND status NOT IN ('CANCELLED', 'EXPIRED')"
+    )
+    suspend fun updateCoordinatesIfActive(
+        uuid: String,
+        latitude: Double,
+        longitude: Double,
+        message: String
+    ): Int
+
+    @Query(
         "UPDATE sos_packets SET " +
             "hopAckAt = COALESCE(hopAckAt, :timestampMs), " +
             "status = CASE WHEN status IN ('PENDING', 'SENT', 'FAILED') THEN 'ACKNOWLEDGED' ELSE status END " +

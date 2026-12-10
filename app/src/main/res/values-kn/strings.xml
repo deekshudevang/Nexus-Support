@@ -569,4 +569,15 @@
     <string name="admin_db_connected_cd">ಕ್ಲೌಡ್ ಡೇಟಾಬೇಸ್ ಸಂಪರ್ಕಗೊಂಡಿದೆ</string>
     <string name="admin_db_disconnected_cd">ಕ್ಲೌಡ್ ಡೇಟಾಬೇಸ್ ಸಂಪರ್ಕ ಕಡಿತಗೊಂಡಿದೆ</string>
     <string name="disc_peer_icon_cd">ಹತ್ತಿರದ ಮೆಶ್ ಪೀರ್</string>
+    <string name="qs_tile_label">ನೆಕ್ಸಸ್ SOS</string>
+    <string name="qs_tile_active_sub">SOS ಸಕ್ರಿಯ</string>
+    <string name="qs_tile_ready_sub">SOS ಕಳುಹಿಸಲು ಟ್ಯಾಪ್ ಮಾಡಿ</string>
+    <string name="lock_sos_title">ಲಾಕ್-ಸ್ಕ್ರೀನ್ SOS</string>
+    <string name="lock_sos_subtitle">ಸಾಧನವು ಲಾಕ್ ಆಗಿಯೇ ಇರುತ್ತದೆ. ಚಾಟ್‌ಗಳು ಮತ್ತು ಸಂಪರ್ಕಗಳು ಸುರಕ್ಷಿತವಾಗಿರುತ್ತವೆ.</string>
+    <string name="lock_sos_countdown">%1$d ಸೆ.ಗಳಲ್ಲಿ SOS ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...</string>
+    <string name="lock_sos_cancel_now">ಈಗಲೇ SOS ರದ್ದುಮಾಡಿ</string>
+    <string name="lock_sos_trigger_now">SOS ಪ್ರಾರಂಭಿಸಿ (%1$dಸೆ ರದ್ದು ಅವಧಿ)</string>
+    <string name="lock_sos_stop_active">ಸಕ್ರಿಯ SOS ನಿಲ್ಲಿಸಿ</string>
+    <string name="lock_sos_disclaimer">ಸ್ಥಳೀಯ ತುರ್ತು ಸೇವೆಗಳಿಗೆ ಪೂರಕ — ನೆಟ್‌ವರ್ಕ್ ಲಭ್ಯವಿದ್ದರೆ 112 / ಸ್ಥಳೀಯ ಸಂಖ್ಯೆಗೆ ಕರೆ ಮಾಡಿ.</string>
+    <string name="lock_sos_close">ಲಾಕ್-ಸ್ಕ್ರೀನ್ SOS ಮುಚ್ಚಿ</string>
 </resources>

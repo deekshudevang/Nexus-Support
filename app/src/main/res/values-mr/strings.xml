@@ -569,4 +569,15 @@
     <string name="admin_db_connected_cd">क्लाउड डेटाबेस कनेक्ट केलेले आहे</string>
     <string name="admin_db_disconnected_cd">क्लाउड डेटाबेस डिस्कनेक्ट आहे</string>
     <string name="disc_peer_icon_cd">जवळचा मेश पीअर</string>
+    <string name="qs_tile_label">नेक्सस SOS</string>
+    <string name="qs_tile_active_sub">SOS सक्रिय</string>
+    <string name="qs_tile_ready_sub">SOS पाठवण्यासाठी टॅप करा</string>
+    <string name="lock_sos_title">लॉक-स्क्रीन SOS</string>
+    <string name="lock_sos_subtitle">डिव्हाइस लॉक राहते. चॅट्स आणि संपर्क सुरक्षित राहतात.</string>
+    <string name="lock_sos_countdown">%1$d सेकंदांत SOS पाठवले जात आहे...</string>
+    <string name="lock_sos_cancel_now">आत्ताच SOS रद्द करा</string>
+    <string name="lock_sos_trigger_now">SOS पाठवा (%1$dसे रद्द कालावधी)</string>
+    <string name="lock_sos_stop_active">सक्रिय SOS थांबवा</string>
+    <string name="lock_sos_disclaimer">स्थानिक आपत्कालीन सेवांना पूरक — नेटवर्क उपलब्ध असल्यास 112 / स्थानिक क्रमांकावर कॉल करा.</string>
+    <string name="lock_sos_close">लॉक-स्क्रीन SOS बंद करा</string>
 </resources>

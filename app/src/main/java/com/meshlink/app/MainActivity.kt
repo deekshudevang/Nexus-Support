@@ -2,7 +2,9 @@ package com.meshlink.app
 
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,16 +44,26 @@ import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
 import android.Manifest
+import androidx.lifecycle.lifecycleScope
+import androidx.work.ExistingWorkPolicy
+import androidx.work.WorkManager
+import com.meshlink.app.domain.model.HardwareSosGesture
 import com.meshlink.app.map.OfflineMapSyncWorker
+import com.meshlink.app.service.BootCompletedReceiver
 import com.meshlink.app.service.NearbyService
+import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.ui.components.KeystoreDegradationBanner
 import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.MeshBottomNavBar
 import com.meshlink.app.ui.navigation.bottomNavItems
+import com.meshlink.app.ui.sos.HardwareSosGestureDetector
+import com.meshlink.app.ui.sos.LockScreenSosActivity
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -65,6 +77,9 @@ class MainActivity : ComponentActivity() {
     private var missingPermissionNames by mutableStateOf<List<String>>(emptyList())
     private var hasRequestedPermissionsOnce = false
     private var hasScheduledMapAutoSync = false
+    private val hardwareGestureDetector = HardwareSosGestureDetector()
+    @Volatile private var currentHardwareGesture = HardwareSosGesture.TRIPLE_VOLUME_DOWN
+    @Volatile private var currentCancelWindowSec = LockScreenSosActivity.DEFAULT_CANCEL_WINDOW_SEC
 
     private val requiredPermissions: Array<String>
         get() = MeshEnvironmentChecker.requiredNearbyPermissionsForApi(Build.VERSION.SDK_INT).toTypedArray()
@@ -103,7 +118,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            settingsRepository.hardwareSosGesture.collect { currentHardwareGesture = it }
+        }
+        lifecycleScope.launch {
+            settingsRepository.sosCancelWindowSec.collect { currentCancelWindowSec = it }
+        }
         refreshPermissionsAndService()
+        handleBootRecoveryIfPresent(intent)
 
         setContent {
             val themeMode by settingsRepository.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DARK)
@@ -228,8 +250,59 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleBootRecoveryIfPresent(intent)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (hardwareGestureDetector.onKeyEvent(keyCode, event.action, event.repeatCount, currentHardwareGesture)) {
+            startActivity(LockScreenSosActivity.createCountdownIntent(this, currentCancelWindowSec))
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun handleBootRecoveryIfPresent(intent: Intent?) {
+        processBootRecoveryIntent(
+            intent = intent,
+            hasMeshPermissions = permissionsGranted,
+            startMeshService = { NearbyService.start(this) },
+            enqueueImmediateSync = {
+                runCatching {
+                    WorkManager.getInstance(this).enqueueUniqueWork(
+                        GatewaySyncWorker.WORK_NAME_IMMEDIATE,
+                        ExistingWorkPolicy.REPLACE,
+                        GatewaySyncWorker.buildWorkRequest()
+                    )
+                }.onFailure { err ->
+                    Timber.d(err, "MainActivity: unable to enqueue boot-recovery GatewaySyncWorker")
+                }
+            }
+        )
+    }
+
     override fun onResume() {
         super.onResume()
         refreshPermissionsAndService()
+    }
+
+    companion object {
+        internal fun processBootRecoveryIntent(
+            intent: Intent?,
+            hasMeshPermissions: Boolean,
+            startMeshService: () -> Unit,
+            enqueueImmediateSync: () -> Unit
+        ): Boolean {
+            if (intent?.getBooleanExtra(BootCompletedReceiver.EXTRA_BOOT_RECOVERY, false) != true) {
+                return false
+            }
+            if (hasMeshPermissions) {
+                startMeshService()
+            }
+            enqueueImmediateSync()
+            return true
+        }
     }
 }

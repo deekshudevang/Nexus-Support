@@ -137,6 +137,24 @@ class SosDeliveryDurabilityTest {
                 }
             )
         }
+        override suspend fun updateCoordinatesIfActive(
+            uuid: String,
+            latitude: Double,
+            longitude: Double,
+            message: String
+        ): Int = synchronized(lock) {
+            var updated = 0
+            val rows = readAll().map {
+                if (it.uuid == uuid && it.status != "CANCELLED" && it.status != "EXPIRED") {
+                    updated = 1
+                    it.copy(latitude = latitude, longitude = longitude, message = message, cloudSynced = false)
+                } else {
+                    it
+                }
+            }
+            if (updated > 0) writeAll(rows)
+            updated
+        }
         override suspend fun deleteOlderThan(cutoffTimestamp: Long) = synchronized(lock) {
             writeAll(readAll().filter { it.timestamp >= cutoffTimestamp })
         }

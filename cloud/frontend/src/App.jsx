@@ -40,9 +40,9 @@ export default function App() {
   const [dispatchModalMode, setDispatchModalMode] = useState('assign');
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
-  const closeWsRef = useRef(() => {});
-  const resetTacticalRef = useRef(() => {});
-  const clearStreamRef = useRef(() => {});
+  const closeWsRef = useRef(() => { });
+  const resetTacticalRef = useRef(() => { });
+  const clearStreamRef = useRef(() => { });
 
   const handleFullReset = useCallback(() => {
     closeWsRef.current();
@@ -276,17 +276,17 @@ export default function App() {
                 setMobileTab(tab.id);
                 handleSelectWorkspace(['HANDOVER', 'HEALTH', 'ADMIN', 'AUDIT'].includes(tab.id) ? tab.id : 'OPS');
               }
-            }
+              }
               className={`min-h-[44px] px-3 py-2 text-[11px] font-bold font-mono tracking-wider uppercase whitespace-nowrap border-b-2 transition-colors ${isCurrent
-              ? 'border-[var(--accent-cyan)] text-[var(--text-main)] bg-[var(--bg-panel)]'
-              : 'border-transparent text-[var(--text-muted)]'
-              }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </nav>
+                ? 'border-[var(--accent-cyan)] text-[var(--text-main)] bg-[var(--bg-panel)]'
+                : 'border-transparent text-[var(--text-muted)]'
+                }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
 
       {activeWorkspace === 'HANDOVER' ? (
         <div className="flex-1 min-h-0 flex flex-col">

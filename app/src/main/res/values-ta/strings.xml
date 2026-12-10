@@ -569,4 +569,15 @@
     <string name="admin_db_connected_cd">கிளவுட் தரவுத்தளம் இணைக்கப்பட்டுள்ளது</string>
     <string name="admin_db_disconnected_cd">கிளவுட் தரவுத்தளம் துண்டிக்கப்பட்டது</string>
     <string name="disc_peer_icon_cd">அருகிலுள்ள மெஷ் பயனர்</string>
+    <string name="qs_tile_label">நெக்ஸஸ் SOS</string>
+    <string name="qs_tile_active_sub">SOS செயலில்</string>
+    <string name="qs_tile_ready_sub">SOS அனுப்பத் தட்டவும்</string>
+    <string name="lock_sos_title">பூட்டுத் திரை SOS</string>
+    <string name="lock_sos_subtitle">சாதனம் பூட்டப்பட்டே இருக்கும். அரட்டைகள் &amp; தொடர்புகள் பாதுகாக்கப்படும்.</string>
+    <string name="lock_sos_countdown">%1$d வினாடிகளில் SOS அனுப்பப்படுகிறது...</string>
+    <string name="lock_sos_cancel_now">இப்போதே SOS ரத்து செய்</string>
+    <string name="lock_sos_trigger_now">SOS அனுப்பு (%1$dவி ரத்து நேரம்)</string>
+    <string name="lock_sos_stop_active">செயலில் உள்ள SOS ஐ நிறுத்து</string>
+    <string name="lock_sos_disclaimer">உள்ளூர் அவசர சேவைகளுக்குத் துணை — சிக்னல் இருந்தால் 112 / உள்ளூர் எண்ணை அழைக்கவும்.</string>
+    <string name="lock_sos_close">பூட்டுத் திரை SOS ஐ மூடு</string>
 </resources>

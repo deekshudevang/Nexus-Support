@@ -569,4 +569,15 @@
     <string name="admin_db_connected_cd">క్లౌడ్ డేటాబేస్ కనెక్ట్ చేయబడింది</string>
     <string name="admin_db_disconnected_cd">క్లౌడ్ డేటాబేస్ డిస్‌కనెక్ట్ అయింది</string>
     <string name="disc_peer_icon_cd">సమీప మెష్ పీర్</string>
+    <string name="qs_tile_label">నెక్సస్ SOS</string>
+    <string name="qs_tile_active_sub">SOS సక్రియం</string>
+    <string name="qs_tile_ready_sub">SOS పంపడానికి నొక్కండి</string>
+    <string name="lock_sos_title">లాక్-స్క్రీన్ SOS</string>
+    <string name="lock_sos_subtitle">పరికరం లాక్‌లోనే ఉంటుంది. చాట్‌లు &amp; పరిచయాలు సురక్షితంగా ఉంటాయి.</string>
+    <string name="lock_sos_countdown">%1$d సెకన్లలో SOS పంపుతోంది...</string>
+    <string name="lock_sos_cancel_now">ఇప్పుడే SOS రద్దు చేయి</string>
+    <string name="lock_sos_trigger_now">SOS పంపండి (%1$dసె రద్దు వ్యవధి)</string>
+    <string name="lock_sos_stop_active">సక్రియ SOS ఆపండి</string>
+    <string name="lock_sos_disclaimer">స్థానిక అత్యవసర సేవలకు అనుబంధం — సిగ్నల్ ఉంటే 112 / స్థానిక నంబర్‌కు కాల్ చేయండి.</string>
+    <string name="lock_sos_close">లాక్-స్క్రీన్ SOS మూసివేయి</string>
 </resources>

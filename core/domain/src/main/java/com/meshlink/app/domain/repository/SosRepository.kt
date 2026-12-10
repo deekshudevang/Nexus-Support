@@ -46,6 +46,14 @@ interface SosRepository {
     /** Cancels an active local SOS broadcast. */
     suspend fun cancelSos(uuid: String)
 
+    /** Attaches a late-acquired GPS fix onto a non-cancelled/non-expired SOS record. */
+    suspend fun updateSosCoordinates(
+        uuid: String,
+        latitude: Double,
+        longitude: Double,
+        updatedMessage: String
+    ): Boolean = false
+
     /** Deletes expired SOS packets older than [cutoffTimestamp]. */
     suspend fun deleteOlderThan(cutoffTimestamp: Long)
 }

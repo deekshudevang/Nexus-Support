@@ -97,6 +97,25 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.sos.LockScreenSosActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true" />
+
+        <service
+            android:name=".service.SosQuickTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_sos_tile"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".service.NearbyService"
             android:foregroundServiceType="connectedDevice"

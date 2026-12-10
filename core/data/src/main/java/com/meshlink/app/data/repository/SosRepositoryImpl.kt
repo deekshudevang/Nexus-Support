@@ -81,6 +81,15 @@ class SosRepositoryImpl @Inject constructor(
         sosPacketDao.updateStatus(uuid, SosPacketData.SosStatus.CANCELLED.name)
     }
 
+    override suspend fun updateSosCoordinates(
+        uuid: String,
+        latitude: Double,
+        longitude: Double,
+        updatedMessage: String
+    ): Boolean {
+        return sosPacketDao.updateCoordinatesIfActive(uuid, latitude, longitude, updatedMessage) > 0
+    }
+
     override suspend fun deleteOlderThan(cutoffTimestamp: Long) {
         sosPacketDao.deleteOlderThan(cutoffTimestamp)
     }

@@ -1,5 +1,7 @@
 package com.meshlink.app.domain.repository
 
+import com.meshlink.app.domain.model.HardwareSosGesture
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.SyncTelemetry
 import com.meshlink.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,12 @@ interface SettingsRepository {
         get() = kotlinx.coroutines.flow.flowOf(20)
     val offlineMapCacheMaxMb: Flow<Int>
         get() = kotlinx.coroutines.flow.flowOf(512)
+    val hardwareSosGesture: Flow<HardwareSosGesture>
+        get() = kotlinx.coroutines.flow.flowOf(HardwareSosGesture.TRIPLE_VOLUME_DOWN)
+    val sosCancelWindowSec: Flow<Int>
+        get() = kotlinx.coroutines.flow.flowOf(5)
+    val powerOperationMode: Flow<PowerOperationMode>
+        get() = kotlinx.coroutines.flow.flowOf(PowerOperationMode.BALANCED)
 
     val backendBaseUrl: Flow<String>
     val gatewayKey: Flow<String>
@@ -39,6 +47,9 @@ interface SettingsRepository {
     suspend fun setOfflineMapWifiOnly(wifiOnly: Boolean) {}
     suspend fun setOfflineMapRadiusKm(radiusKm: Int) {}
     suspend fun setOfflineMapCacheMaxMb(maxMb: Int) {}
+    suspend fun setHardwareSosGesture(gesture: HardwareSosGesture) {}
+    suspend fun setSosCancelWindowSec(seconds: Int) {}
+    suspend fun setPowerOperationMode(mode: PowerOperationMode) {}
 
     suspend fun setBackendBaseUrl(url: String)
     suspend fun setGatewayKey(key: String)

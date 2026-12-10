@@ -22,6 +22,7 @@ import com.meshlink.app.MainActivity
 import com.meshlink.app.R
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
@@ -50,6 +51,7 @@ import javax.inject.Inject
 class NearbyService : Service() {
 
     @Inject lateinit var nearbyRepository: NearbyRepository
+    @Inject lateinit var sosBeaconAdvertiser: SosBeaconAdvertiser
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var wakeLock: PowerManager.WakeLock? = null
@@ -133,6 +135,7 @@ class NearbyService : Service() {
                         pausedByBluetooth = true
                         Timber.w("Bluetooth turned OFF — pausing discovery")
                         nearbyRepository.pauseScanning()
+                        sosBeaconAdvertiser.pauseAdvertisingForRadioOff()
                         updateNotification("Bluetooth disabled — discovery paused")
                     }
                     android.bluetooth.BluetoothAdapter.STATE_ON -> {
@@ -141,6 +144,9 @@ class NearbyService : Service() {
                         if (!pausedByBattery) {
                             nearbyRepository.resumeScanning()
                             updateNotification("Looking for people nearby…")
+                        }
+                        if (sosBeaconAdvertiser.resumeAdvertisingIfSuspended()) {
+                            Timber.i("NearbyService: restarted active SOS BLE beacon after Bluetooth ON")
                         }
                     }
                 }

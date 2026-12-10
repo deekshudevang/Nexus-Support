@@ -13,6 +13,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.meshlink.app.data.BuildConfig
 import com.meshlink.app.data.security.GatewaySecretStore
 import com.meshlink.app.data.security.TinkGatewaySecretStore
+import com.meshlink.app.domain.model.HardwareSosGesture
+import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.SyncTelemetry
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
@@ -92,6 +94,9 @@ class SettingsRepositoryImpl(
         val KEY_OFFLINE_MAP_WIFI_ONLY = booleanPreferencesKey("offline_map_wifi_only")
         val KEY_OFFLINE_MAP_RADIUS_KM = intPreferencesKey("offline_map_radius_km")
         val KEY_OFFLINE_MAP_CACHE_MAX_MB = intPreferencesKey("offline_map_cache_max_mb")
+        val KEY_HARDWARE_SOS_GESTURE = stringPreferencesKey("hardware_sos_gesture")
+        val KEY_SOS_CANCEL_WINDOW_SEC = intPreferencesKey("sos_cancel_window_sec")
+        val KEY_POWER_OPERATION_MODE = stringPreferencesKey("power_operation_mode")
         val KEY_BACKEND_BASE_URL = stringPreferencesKey("backend_base_url")
         val KEY_SYNC_LAST_ATTEMPT_MS = longPreferencesKey("sync_last_attempt_ms")
         val KEY_SYNC_LAST_SUCCESS_MS = longPreferencesKey("sync_last_success_ms")
@@ -131,6 +136,15 @@ class SettingsRepositoryImpl(
     override val offlineMapWifiOnly: Flow<Boolean> = safeData.map { it[KEY_OFFLINE_MAP_WIFI_ONLY] ?: true }
     override val offlineMapRadiusKm: Flow<Int> = safeData.map { (it[KEY_OFFLINE_MAP_RADIUS_KM] ?: 20).coerceIn(5, 30) }
     override val offlineMapCacheMaxMb: Flow<Int> = safeData.map { (it[KEY_OFFLINE_MAP_CACHE_MAX_MB] ?: 512).coerceIn(100, 4096) }
+    override val hardwareSosGesture: Flow<HardwareSosGesture> = safeData.map {
+        HardwareSosGesture.fromString(it[KEY_HARDWARE_SOS_GESTURE])
+    }
+    override val sosCancelWindowSec: Flow<Int> = safeData.map {
+        (it[KEY_SOS_CANCEL_WINDOW_SEC] ?: 5).coerceIn(3, 15)
+    }
+    override val powerOperationMode: Flow<PowerOperationMode> = safeData.map {
+        PowerOperationMode.fromString(it[KEY_POWER_OPERATION_MODE])
+    }
 
     override val backendBaseUrl: Flow<String> = safeData.map { prefs ->
         val raw = prefs[KEY_BACKEND_BASE_URL]?.trim()
@@ -188,6 +202,18 @@ class SettingsRepositoryImpl(
 
     override suspend fun setOfflineMapCacheMaxMb(maxMb: Int) {
         dataStore.edit { it[KEY_OFFLINE_MAP_CACHE_MAX_MB] = maxMb.coerceIn(100, 4096) }
+    }
+
+    override suspend fun setHardwareSosGesture(gesture: HardwareSosGesture) {
+        dataStore.edit { it[KEY_HARDWARE_SOS_GESTURE] = gesture.name }
+    }
+
+    override suspend fun setSosCancelWindowSec(seconds: Int) {
+        dataStore.edit { it[KEY_SOS_CANCEL_WINDOW_SEC] = seconds.coerceIn(3, 15) }
+    }
+
+    override suspend fun setPowerOperationMode(mode: PowerOperationMode) {
+        dataStore.edit { it[KEY_POWER_OPERATION_MODE] = mode.name }
     }
 
     override suspend fun setBackendBaseUrl(url: String) {

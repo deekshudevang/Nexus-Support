@@ -569,4 +569,15 @@
     <string name="admin_db_connected_cd">Cloud database connected</string>
     <string name="admin_db_disconnected_cd">Cloud database disconnected</string>
     <string name="disc_peer_icon_cd">Nearby mesh peer</string>
+    <string name="qs_tile_label">Nexus SOS</string>
+    <string name="qs_tile_active_sub">SOS Active</string>
+    <string name="qs_tile_ready_sub">Tap to trigger SOS</string>
+    <string name="lock_sos_title">LOCK-SCREEN SOS</string>
+    <string name="lock_sos_subtitle">Device stays locked. Chats &amp; contacts remain protected.</string>
+    <string name="lock_sos_countdown">Sending SOS in %1$ds...</string>
+    <string name="lock_sos_cancel_now">CANCEL SOS NOW</string>
+    <string name="lock_sos_trigger_now">TRIGGER SOS (%1$ds CANCEL WINDOW)</string>
+    <string name="lock_sos_stop_active">STOP ACTIVE SOS</string>
+    <string name="lock_sos_disclaimer">Supplements local emergency services — dial 112 / local number if cellular signal is available.</string>
+    <string name="lock_sos_close">Dismiss Lock-Screen SOS</string>
 </resources>

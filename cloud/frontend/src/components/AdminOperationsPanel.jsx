@@ -64,14 +64,14 @@ export default function AdminOperationsPanel({
           tasks.push(
             api.fetchAdminPushDeliveries(token)
               .then((res) => setPushSummary(res?.summary || null))
-              .catch(() => {})
+              .catch(() => { })
           );
         }
         if (canReadAudit && typeof api.fetchAdminPushDlq === 'function') {
           tasks.push(
             api.fetchAdminPushDlq(token)
               .then((rows) => setPushDlq(Array.isArray(rows) ? rows : []))
-              .catch(() => {})
+              .catch(() => { })
           );
         }
         await Promise.all(tasks);
@@ -465,11 +465,10 @@ export default function AdminOperationsPanel({
                         <button
                           type="button"
                           onClick={() => handleToggleDevice(d)}
-                          className={`min-h-[44px] px-3 rounded text-xs font-bold flex items-center gap-1.5 ${
-                            isRevoked
+                          className={`min-h-[44px] px-3 rounded text-xs font-bold flex items-center gap-1.5 ${isRevoked
                               ? 'bg-[var(--accent-healthy)] text-white'
                               : 'bg-[var(--accent-sos)] text-white'
-                          }`}
+                            }`}
                         >
                           <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{isRevoked ? t('admin.reactivate') : t('admin.revoke')}</span>
@@ -559,11 +558,10 @@ export default function AdminOperationsPanel({
                             type="button"
                             data-testid={`toggle-user-active-${u.id}`}
                             onClick={() => handleToggleUserActive(u)}
-                            className={`min-h-[44px] px-3 rounded text-xs font-bold ${
-                              userActive
+                            className={`min-h-[44px] px-3 rounded text-xs font-bold ${userActive
                                 ? 'bg-[var(--accent-sos)] text-white'
                                 : 'bg-[var(--accent-healthy)] text-white'
-                            }`}
+                              }`}
                           >
                             {userActive ? t('admin.deactivate') : t('admin.reactivate')}
                           </button>

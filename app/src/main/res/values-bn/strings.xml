@@ -569,4 +569,15 @@
     <string name="admin_db_connected_cd">ক্লাউড ডেটাবেস সংযুক্ত</string>
     <string name="admin_db_disconnected_cd">ক্লাউড ডেটাবেস বিচ্ছিন্ন</string>
     <string name="disc_peer_icon_cd">নিকটবর্তী মেশ পিয়ার</string>
+    <string name="qs_tile_label">নেক্সাস SOS</string>
+    <string name="qs_tile_active_sub">SOS সক্রিয়</string>
+    <string name="qs_tile_ready_sub">SOS পাঠাতে ট্যাপ করুন</string>
+    <string name="lock_sos_title">লক-স্ক্রিন SOS</string>
+    <string name="lock_sos_subtitle">ডিভাইস লক থাকে। চ্যাট ও পরিচিতি সুরক্ষিত থাকে।</string>
+    <string name="lock_sos_countdown">%1$d সেকেন্ডে SOS পাঠানো হচ্ছে...</string>
+    <string name="lock_sos_cancel_now">এখনই SOS বাতিল করুন</string>
+    <string name="lock_sos_trigger_now">SOS পাঠান (%1$dসে বাতিল সময়)</string>
+    <string name="lock_sos_stop_active">সক্রিয় SOS বন্ধ করুন</string>
+    <string name="lock_sos_disclaimer">স্থানীয় জরুরি পরিষেবার পরিপূরক — নেটওয়ার্ক থাকলে ১১২ / স্থানীয় নম্বরে কল করুন।</string>
+    <string name="lock_sos_close">লক-স্ক্রিন SOS বন্ধ করুন</string>
 </resources>

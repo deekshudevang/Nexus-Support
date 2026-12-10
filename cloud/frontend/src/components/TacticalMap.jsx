@@ -270,11 +270,10 @@ export default function TacticalMap({
               key={preset.id}
               type="button"
               onClick={() => setTileMode(preset.id)}
-              className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold ${
-                tileMode === preset.id
+              className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold ${tileMode === preset.id
                   ? 'bg-[var(--accent-blue)] text-white'
                   : 'text-[var(--text-muted)] hover:bg-[var(--bg-panel)]'
-              }`}
+                }`}
             >
               {preset.label}
             </button>
@@ -283,11 +282,10 @@ export default function TacticalMap({
             <button
               type="button"
               onClick={() => setTileMode('LOCAL')}
-              className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold ${
-                tileMode === 'LOCAL'
+              className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-bold ${tileMode === 'LOCAL'
                   ? 'bg-emerald-700 text-white'
                   : 'text-[var(--text-muted)] hover:bg-[var(--bg-panel)]'
-              }`}
+                }`}
             >
               {t('map.local_offline')}
             </button>
@@ -297,21 +295,20 @@ export default function TacticalMap({
         <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
           <div
             data-testid="tile-source-badge"
-            className={`min-h-[44px] px-2.5 py-1 rounded border text-[11px] font-mono font-bold flex items-center gap-1.5 shadow ${
-              tileSourceStatus === 'ONLINE TILES'
+            className={`min-h-[44px] px-2.5 py-1 rounded border text-[11px] font-mono font-bold flex items-center gap-1.5 shadow ${tileSourceStatus === 'ONLINE TILES'
                 ? 'bg-[var(--bg-surface)]/95 text-[var(--accent-healthy)] border-[var(--border-tactical)]'
                 : tileSourceStatus === 'OFFLINE TILES'
-                ? 'bg-[var(--bg-surface)]/95 text-[var(--accent-cyan)] border-[var(--accent-cyan)]'
-                : 'bg-red-950/95 text-red-100 border-red-500'
-            }`}
+                  ? 'bg-[var(--bg-surface)]/95 text-[var(--accent-cyan)] border-[var(--accent-cyan)]'
+                  : 'bg-red-950/95 text-red-100 border-red-500'
+              }`}
           >
             {tileSourceStatus === 'NO MAP TILES' && <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />}
             <span>
               {tileSourceStatus === 'ONLINE TILES'
                 ? t('map.status_online')
                 : tileSourceStatus === 'OFFLINE TILES'
-                ? t('map.status_offline')
-                : t('map.status_no_tiles')}
+                  ? t('map.status_offline')
+                  : t('map.status_no_tiles')}
             </span>
           </div>
 

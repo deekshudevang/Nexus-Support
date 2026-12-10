@@ -38,8 +38,9 @@ class SosBeaconAdvertiser(private val context: Context) {
     private val _detectedBeacons = MutableSharedFlow<SosBeaconCodec.SosBeacon>(extraBufferCapacity = 32)
     val detectedBeacons: SharedFlow<SosBeaconCodec.SosBeacon> = _detectedBeacons
 
-    private var isAdvertising = false
-    private var lastAdvertisedPayload: ByteArray? = null
+    @Volatile private var isAdvertising = false
+    @Volatile private var lastAdvertisedPayload: ByteArray? = null
+    @Volatile private var suspendedPayload: ByteArray? = null
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
@@ -69,13 +70,15 @@ class SosBeaconAdvertiser(private val context: Context) {
      * Start broadcasting an SOS beacon with the given parameters.
      */
     fun startAdvertising(beaconData: ByteArray) {
+        suspendedPayload = null
         if (isAdvertising && lastAdvertisedPayload?.contentEquals(beaconData) == true) return
         if (isAdvertising) {
-            stopAdvertising()
+            stopAdvertisingInternal(clearSuspended = false)
         }
 
-        val adv = bluetoothAdapter?.bluetoothLeAdvertiser ?: run {
+        val adv = bluetoothManager?.adapter?.bluetoothLeAdvertiser ?: bluetoothAdapter?.bluetoothLeAdvertiser ?: run {
             Timber.w("BLE advertiser not available")
+            suspendedPayload = beaconData.copyOf()
             return
         }
         advertiser = adv
@@ -104,7 +107,42 @@ class SosBeaconAdvertiser(private val context: Context) {
     }
 
     fun stopAdvertising() {
-        if (!isAdvertising) return
+        stopAdvertisingInternal(clearSuspended = true)
+    }
+
+    /**
+     * Preserves any active SOS beacon payload when Bluetooth hardware disables so
+     * [resumeAdvertisingIfSuspended] can restart it as soon as the radio returns ON.
+     */
+    fun pauseAdvertisingForRadioOff() {
+        val activePayload = lastAdvertisedPayload ?: suspendedPayload
+        if (activePayload != null) {
+            suspendedPayload = activePayload.copyOf()
+        }
+        stopAdvertisingInternal(clearSuspended = false)
+    }
+
+    /**
+     * Re-starts an active SOS BLE beacon after Bluetooth transitions from OFF back to ON.
+     */
+    fun resumeAdvertisingIfSuspended(): Boolean {
+        val payload = suspendedPayload ?: return false
+        isAdvertising = false
+        lastAdvertisedPayload = null
+        startAdvertising(payload)
+        return true
+    }
+
+    fun hasSuspendedBeacon(): Boolean = suspendedPayload != null
+
+    private fun stopAdvertisingInternal(clearSuspended: Boolean) {
+        if (clearSuspended) {
+            suspendedPayload = null
+        }
+        if (!isAdvertising) {
+            lastAdvertisedPayload = null
+            return
+        }
         try {
             advertiser?.stopAdvertising(advertiseCallback)
         } catch (se: SecurityException) {

@@ -142,6 +142,9 @@ class SosViewModel @Inject constructor(
     private val _activeSosRecord = MutableStateFlow<SosPacketData?>(null)
     val activeSosRecord: StateFlow<SosPacketData?> = _activeSosRecord
 
+    private val _quickTriggerCountdownSec = MutableStateFlow<Int?>(null)
+    val quickTriggerCountdownSec: StateFlow<Int?> = _quickTriggerCountdownSec
+
     val ackStage: StateFlow<SosPacketData.AckStage> = combine(_deliveryStatus, _activeSosRecord) { state, record ->
         when {
             state == SosDeliveryState.RESPONDER_ACKNOWLEDGED || record?.ackStage == SosPacketData.AckStage.RESPONDER_ACKED ->
@@ -158,6 +161,8 @@ class SosViewModel @Inject constructor(
     @Volatile private var activeSosMessageId: String? = null
     private var broadcastJob: Job? = null
     private var retryJob: Job? = null
+    private var countdownJob: Job? = null
+    private var gpsEnrichmentJob: Job? = null
     @Volatile private var lastToggleTimestampMs: Long = 0L
 
     private val random = Random()
@@ -299,6 +304,11 @@ class SosViewModel @Inject constructor(
         }
         lastToggleTimestampMs = now
 
+        if (_quickTriggerCountdownSec.value != null) {
+            cancelQuickSosCountdown()
+            return
+        }
+
         if (_isBroadcasting.value) {
             cancelSos()
         } else {
@@ -306,8 +316,43 @@ class SosViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Starts an accidental-trigger protection countdown ([windowSec] coerced to 3..15s) before
+     * activating an SOS broadcast. Calling [cancelQuickSosCountdown] aborts before transmission.
+     */
+    fun triggerQuickSosWithCountdown(windowSec: Int = 5) {
+        if (_isBroadcasting.value || countdownJob?.isActive == true) {
+            return
+        }
+        val clamped = windowSec.coerceIn(3, 15)
+        countdownJob = viewModelScope.launch {
+            try {
+                for (remaining in clamped downTo 1) {
+                    _quickTriggerCountdownSec.value = remaining
+                    delay(1_000L)
+                }
+                _quickTriggerCountdownSec.value = null
+                if (!_isBroadcasting.value) {
+                    activateSos()
+                }
+            } finally {
+                _quickTriggerCountdownSec.value = null
+            }
+        }
+    }
+
+    fun cancelQuickSosCountdown() {
+        countdownJob?.cancel()
+        countdownJob = null
+        _quickTriggerCountdownSec.value = null
+        Timber.i("SosViewModel: Quick SOS trigger cancelled during safety countdown window")
+    }
+
     private fun cancelSos() {
         val currentId = activeSosMessageId
+        cancelQuickSosCountdown()
+        gpsEnrichmentJob?.cancel()
+        gpsEnrichmentJob = null
         _isBroadcasting.value = false
         _deliveryStatus.value = SosDeliveryState.IDLE
         _activeSosRecord.value = null
@@ -431,12 +476,60 @@ class SosViewModel @Inject constructor(
             // Schedule immediate gateway upload when internet/LAN link is available
             enqueueGatewaySync()
 
+            if (lat == null && _includeGps.value && _isBroadcasting.value) {
+                launchLateGpsEnrichment(packetData, message.trim())
+            }
+
             if (!_isBroadcasting.value) {
                 Timber.w("SosViewModel: SOS broadcasting was cancelled while enqueuing; aborting retry loop")
                 return@launch
             }
 
             startRetryLoop(packetData)
+        }
+    }
+
+    /**
+     * F7: When the initial 3s GPS fix times out, transmit immediately without blocking and follow up
+     * once if a valid GPS fix locks shortly afterward so coordinates still reach peers & gateway.
+     */
+    private fun launchLateGpsEnrichment(packetData: SosPacketData, baseMessage: String) {
+        gpsEnrichmentJob?.cancel()
+        gpsEnrichmentJob = viewModelScope.launch {
+            delay(LATE_GPS_POLL_DELAY_MS)
+            if (!_isBroadcasting.value || !_includeGps.value) return@launch
+            val lateLocation = locationTracker.getCurrentLocation(timeoutMs = LATE_GPS_WINDOW_MS)
+                ?: return@launch
+            val lat = lateLocation.latitude
+            val lon = lateLocation.longitude
+            if (lat.isNaN() || lon.isNaN() || lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) {
+                return@launch
+            }
+            if (!_isBroadcasting.value) return@launch
+            _gpsFixAvailable.value = true
+            val mapsUrl = locationTracker.formatLocationUrl(lateLocation)
+            val updatedMsg = if (baseMessage.contains("Location: unavailable (no GPS fix)")) {
+                baseMessage.replace("Location: unavailable (no GPS fix)", "Location: $mapsUrl")
+            } else {
+                "$baseMessage\nLocation: $mapsUrl"
+            }
+            val updatedPacket = packetData.copy(
+                latitude = lat,
+                longitude = lon,
+                message = updatedMsg
+            )
+            if (sosRepository.updateSosCoordinates(packetData.uuid, lat, lon, updatedMsg)) {
+                enqueueGatewaySync()
+                runCatching {
+                    if (_activeUplink.value == UplinkType.LORA_RF) {
+                        nearbyRepository.sendSosViaLoRa(updatedPacket.toJson())
+                    } else {
+                        nearbyRepository.sendSos(updatedPacket.toJson())
+                    }
+                }.onFailure { err ->
+                    Timber.w(err, "SosViewModel: failed sending late GPS enrichment packet")
+                }
+            }
         }
     }
 
@@ -506,5 +599,7 @@ class SosViewModel @Inject constructor(
         const val BACKOFF_MULTIPLIER = 2.0
         const val MAX_BACKOFF_MS = 30000L
         const val MAX_RETRY_ATTEMPTS = 5
+        const val LATE_GPS_POLL_DELAY_MS = 2_000L
+        const val LATE_GPS_WINDOW_MS = 10_000L
     }
 }
