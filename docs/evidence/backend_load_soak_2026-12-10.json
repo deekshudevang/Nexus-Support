@@ -1,0 +1,92 @@
+{
+  "metadata": {
+    "measured_at_utc": "2026-12-10T16:19:40Z",
+    "python_version": "3.14.6",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cpu_count": 22,
+    "db_dialect": "sqlite",
+    "mode": "in_process_asgi",
+    "concurrency": 8
+  },
+  "sos_ingestion": {
+    "samples": 200,
+    "p50_ms": 43.12,
+    "p95_ms": 75.33,
+    "p99_ms": 3087.35,
+    "min_ms": 37.87,
+    "max_ms": 3190.52,
+    "mean_ms": 124.0,
+    "throughput_req_sec": 8.06
+  },
+  "concurrent_sos_load": {
+    "samples": 160,
+    "p50_ms": 387.46,
+    "p95_ms": 3397.7,
+    "p99_ms": 3407.52,
+    "min_ms": 329.36,
+    "max_ms": 3409.09,
+    "mean_ms": 999.65,
+    "concurrency": 8,
+    "errors": 0,
+    "error_rate": 0.0,
+    "throughput_req_sec": 7.99,
+    "wall_sec": 20.034
+  },
+  "ack_processing": {
+    "samples": 100,
+    "p50_ms": 18.7,
+    "p95_ms": 24.22,
+    "p99_ms": 113.33,
+    "min_ms": 15.44,
+    "max_ms": 3042.2,
+    "mean_ms": 50.4
+  },
+  "incident_creation": {
+    "samples": 50,
+    "p50_ms": 10.04,
+    "p95_ms": 17.71,
+    "p99_ms": 1641.21,
+    "min_ms": 9.06,
+    "max_ms": 3031.64,
+    "mean_ms": 74.96
+  },
+  "dispatch_assignment": {
+    "samples": 50,
+    "p50_ms": 11.49,
+    "p95_ms": 16.84,
+    "p99_ms": 24.98,
+    "min_ms": 10.53,
+    "max_ms": 28.86,
+    "mean_ms": 12.41
+  },
+  "websocket_fanout": {
+    "subscribers": 25,
+    "delivered_messages": 1250,
+    "samples": 50,
+    "p50_ms": 0.113,
+    "p95_ms": 0.135,
+    "p99_ms": 0.205,
+    "max_ms": 0.262,
+    "mean_ms": 0.118
+  },
+  "soak_stability": {
+    "samples": 144,
+    "p50_ms": 455.03,
+    "p95_ms": 3437.1,
+    "p99_ms": 3441.92,
+    "min_ms": 341.21,
+    "max_ms": 3449.87,
+    "mean_ms": 1126.04,
+    "duration_sec": 20.365,
+    "total_iterations": 18,
+    "total_requests": 288,
+    "ws_events_delivered": 288,
+    "errors": 0,
+    "error_rate": 0.0,
+    "throughput_req_sec": 14.14,
+    "start_rss_mb": 170.3,
+    "peak_rss_mb": 180.71,
+    "end_rss_mb": 180.71,
+    "rss_delta_mb": 10.41
+  }
+}
