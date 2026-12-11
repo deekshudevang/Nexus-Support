@@ -17,11 +17,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 
-fun Modifier.bounceClick(
-    enabled: Boolean = true,
-    scaleDown: Float = 0.95f,
-    onClick: () -> Unit
-) = composed {
+fun Modifier.bounceClick(enabled: Boolean = true, scaleDown: Float = 0.95f, onClick: () -> Unit) = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current

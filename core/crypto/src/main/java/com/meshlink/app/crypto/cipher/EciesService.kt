@@ -2,7 +2,6 @@ package com.meshlink.app.crypto.cipher
 
 import android.util.Base64
 import com.meshlink.app.crypto.identity.KeyProvider
-import timber.log.Timber
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
@@ -11,6 +10,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * Elliptic Curve Integrated Encryption Scheme (ECIES) for multi-hop E2E messaging.
@@ -42,13 +42,13 @@ class EciesService @Inject constructor(
     private val encryptionService: EncryptionService
 ) {
     companion object {
-        private const val EC_ALGORITHM   = "EC"
-        private const val CURVE          = "secp256r1"
+        private const val EC_ALGORITHM = "EC"
+        private const val CURVE = "secp256r1"
         private const val ECDH_ALGORITHM = "ECDH"
-        private const val HMAC_SHA256    = "HmacSHA256"
+        private const val HMAC_SHA256 = "HmacSHA256"
 
         // X.509 DER length for a P-256 public key — fixed, used for wire format parsing
-        private const val PUB_KEY_BYTES  = 91
+        private const val PUB_KEY_BYTES = 91
     }
 
     /**
@@ -77,11 +77,13 @@ class EciesService @Inject constructor(
         // 3. HKDF-SHA256 → 32-byte AES-256 session key
         val sessionKeyBytes = hkdf(
             inputKeyMaterial = sharedSecret,
-            salt             = "meshlink-ecies".toByteArray(Charsets.UTF_8), // lgtm [kt/hardcoded-credentials]
-            info             = "ecies-v1".toByteArray(Charsets.UTF_8), // lgtm [kt/hardcoded-credentials]
-            length           = 32
+            // lgtm [kt/hardcoded-credentials]
+            salt = "meshlink-ecies".toByteArray(Charsets.UTF_8),
+            // lgtm [kt/hardcoded-credentials]
+            info = "ecies-v1".toByteArray(Charsets.UTF_8),
+            length = 32
         )
-        sharedSecret.fill(0)  // zero ephemeral secret immediately
+        sharedSecret.fill(0) // zero ephemeral secret immediately
 
         val sessionKey = SecretKeySpec(sessionKeyBytes, "AES")
 
@@ -89,7 +91,7 @@ class EciesService @Inject constructor(
         val encryptedPart = encryptionService.encrypt(plaintext, sessionKey)
 
         // 5. Wire = ephemeralPubKey[91] || encryptedPart
-        val ephemeralPubKeyBytes = ephemeralKeyPair.public.encoded  // 91 bytes for P-256
+        val ephemeralPubKeyBytes = ephemeralKeyPair.public.encoded // 91 bytes for P-256
         return ephemeralPubKeyBytes + encryptedPart
     }
 
@@ -108,7 +110,7 @@ class EciesService @Inject constructor(
         return try {
             // 1. Extract ephemeral public key
             val ephemeralPubKeyBytes = wireBytes.copyOfRange(0, PUB_KEY_BYTES)
-            val encryptedPart        = wireBytes.copyOfRange(PUB_KEY_BYTES, wireBytes.size)
+            val encryptedPart = wireBytes.copyOfRange(PUB_KEY_BYTES, wireBytes.size)
 
             // 2. ECDH: myPrivate × ephemeralPublic → 32-byte shared secret
             val kf = KeyFactory.getInstance(EC_ALGORITHM)
@@ -122,9 +124,11 @@ class EciesService @Inject constructor(
             // 3. HKDF-SHA256 → same 32-byte AES key
             val sessionKeyBytes = hkdf(
                 inputKeyMaterial = sharedSecret,
-                salt             = "meshlink-ecies".toByteArray(Charsets.UTF_8), // lgtm [kt/hardcoded-credentials]
-                info             = "ecies-v1".toByteArray(Charsets.UTF_8), // lgtm [kt/hardcoded-credentials]
-                length           = 32
+                // lgtm [kt/hardcoded-credentials]
+                salt = "meshlink-ecies".toByteArray(Charsets.UTF_8),
+                // lgtm [kt/hardcoded-credentials]
+                info = "ecies-v1".toByteArray(Charsets.UTF_8),
+                length = 32
             )
             sharedSecret.fill(0)
 
@@ -158,21 +162,15 @@ class EciesService @Inject constructor(
         return decrypt(decoded)
     }
 
-
-    private fun hkdf(
-        inputKeyMaterial: ByteArray,
-        salt: ByteArray,
-        info: ByteArray,
-        length: Int
-    ): ByteArray {
+    private fun hkdf(inputKeyMaterial: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
         // Extract
         val prk = hmacSha256(salt, inputKeyMaterial)
 
         // Expand
-        val output    = ByteArray(length)
-        var prev      = ByteArray(0)
-        var filled    = 0
-        var counter   = 1
+        val output = ByteArray(length)
+        var prev = ByteArray(0)
+        var filled = 0
+        var counter = 1
         while (filled < length) {
             val block = hmacSha256(prk, prev + info + byteArrayOf(counter.toByte()))
             val toCopy = minOf(block.size, length - filled)

@@ -6,21 +6,21 @@ package com.meshlink.app.ai.inference
 
 import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import com.meshlink.app.ai.domain.LocalAiEngine
 import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.ai.security.AiLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
-import com.google.mediapipe.tasks.genai.llminference.ProgressListener
-import java.io.File
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Concrete on-device LLM engine using Google MediaPipe Tasks GenAI (LiteRT).
@@ -86,7 +86,12 @@ class MediaPipeLocalAiEngine @Inject constructor(
             }
 
             try {
-                val inputTokens = try { engine.sizeInTokens(prompt) } catch (e: Throwable) { 0 }
+                val inputTokens = try {
+                    engine.sizeInTokens(prompt)
+                } catch (e: Throwable) {
+                    AiLogger.w("Failed to count input tokens: ${e.message}")
+                    0
+                }
                 AiLogger.i("Executing LLM generation with input tokens: $inputTokens (max: 2048)")
 
                 val startTime = System.currentTimeMillis()

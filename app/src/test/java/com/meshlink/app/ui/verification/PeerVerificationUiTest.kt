@@ -17,7 +17,6 @@ import com.meshlink.app.domain.message.ChatListItem
 import com.meshlink.app.domain.message.DeliveryState
 import com.meshlink.app.domain.message.MessageUiModel
 import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.model.KnownDevice
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.SosPacketData
@@ -72,18 +71,6 @@ class PeerVerificationUiTest {
     @Test
     fun `unverified peer SOS is still displayed with UNVERIFIED PEER warning and verifies via QR-SAS`() {
         val unverifiedPeerId = "peer-unverified-001"
-        val peerPubKey = ByteArray(32) { (it + 5).toByte() }
-        val knownDevices = MutableStateFlow(
-            listOf(
-                KnownDevice(
-                    deviceId = unverifiedPeerId,
-                    displayName = "Hiker Bob",
-                    publicKey = peerPubKey,
-                    lastSeen = 1000L,
-                    isVerified = false
-                )
-            )
-        )
         val sosAlert = SosPacketData(
             uuid = "sos-unverified-1",
             senderId = unverifiedPeerId,

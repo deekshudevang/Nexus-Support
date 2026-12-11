@@ -33,8 +33,7 @@ object MessageContentMapper {
 
     private val cacheLock = Any()
     private val parseCache = object : LinkedHashMap<CacheKey, MessageUiModel>(CACHE_CAPACITY, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, MessageUiModel>?): Boolean =
-            size > CACHE_CAPACITY
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, MessageUiModel>?): Boolean = size > CACHE_CAPACITY
     }
 
     fun clearCache() {
@@ -201,9 +200,11 @@ object MessageContentMapper {
         }
 
         val obj = parsedElement.asJsonObject
-        val rawType = (obj.optString("type")
-            ?: obj.optString("event_type")
-            ?: obj.optString("packetType"))
+        val rawType = (
+            obj.optString("type")
+                ?: obj.optString("event_type")
+                ?: obj.optString("packetType")
+            )
             ?.uppercase(Locale.US)
             ?.trim()
 
@@ -370,8 +371,10 @@ object MessageContentMapper {
             }
 
             rawType == "LOCATION_SYNC" || rawType == "LOCATION" ||
-                ((obj.has("latitude") || obj.has("lat")) && (obj.has("longitude") || obj.has("lon")) &&
-                    !obj.has("emergencyType") && !obj.has("severity")) -> {
+                (
+                    (obj.has("latitude") || obj.has("lat")) && (obj.has("longitude") || obj.has("lon")) &&
+                        !obj.has("emergencyType") && !obj.has("severity")
+                    ) -> {
                 buildLocationFromJson(obj, message, deliveryState, isOutgoing)
             }
 
@@ -393,12 +396,7 @@ object MessageContentMapper {
         }
     }
 
-    private fun parseJsonArray(
-        arr: JsonArray,
-        message: Message,
-        deliveryState: DeliveryState,
-        isOutgoing: Boolean
-    ): MessageUiModel {
+    private fun parseJsonArray(arr: JsonArray, message: Message, deliveryState: DeliveryState, isOutgoing: Boolean): MessageUiModel {
         val count = arr.size()
         if (count == 0) {
             return unknownFallback(message, deliveryState, isOutgoing, "Unsupported message", "Empty JSON array")
@@ -598,8 +596,7 @@ object MessageContentMapper {
         debugPayloadSummary = debugSummary
     )
 
-    private fun sanitizePlainText(value: String): String =
-        value.trim().let { if (it.startsWith("{") || it.startsWith("[")) "" else it }
+    private fun sanitizePlainText(value: String): String = value.trim().let { if (it.startsWith("{") || it.startsWith("[")) "" else it }
 
     private fun isMostlyBinaryControl(text: String): Boolean {
         if (text.isEmpty()) return false
@@ -632,6 +629,5 @@ object MessageContentMapper {
         return runCatching { el.asDouble }.getOrNull()?.takeIf { !it.isNaN() && !it.isInfinite() }
     }
 
-    private fun JsonObject.optCoordinate(primary: String, fallback: String): Double? =
-        optDouble(primary) ?: optDouble(fallback)
+    private fun JsonObject.optCoordinate(primary: String, fallback: String): Double? = optDouble(primary) ?: optDouble(fallback)
 }

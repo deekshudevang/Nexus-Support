@@ -3,9 +3,9 @@ package com.meshlink.app.ai.fakes
 import com.meshlink.app.ai.domain.LocalAiEngine
 import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import java.io.File
 
 /**
  * Test-only fake for LocalAiEngine. Strictly isolated to test source set.

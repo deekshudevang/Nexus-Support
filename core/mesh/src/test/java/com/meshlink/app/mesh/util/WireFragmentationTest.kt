@@ -94,7 +94,13 @@ class WireFragmentationTest {
 
         // Two chunks whose summed payload exceeds MAX_PACKET_BYTES
         val giantHalf = ByteArray(MAX_PACKET_BYTES / 2 + 64) { 0x41 }
-        val oversizeFrag0 = WireFragmenter.fragment(ByteArray(MAX_PACKET_BYTES) { 0x41 }, maxFrameBytes = MAX_PACKET_BYTES / 2 + 20, messageTag = 88)
+        val oversizeFrag0 = WireFragmenter.fragment(
+            ByteArray(MAX_PACKET_BYTES) {
+                0x41
+            },
+            maxFrameBytes = MAX_PACKET_BYTES / 2 + 20,
+            messageTag = 88
+        )
         assertEquals(2, oversizeFrag0.size)
         // Craft header with chunk exceeding MAX_PACKET_BYTES/2 + 64 on each half
         val crafted0 = oversizeFrag0[0].copyOf(WireFragmenter.HEADER_BYTES + giantHalf.size)

@@ -1,13 +1,13 @@
 package com.meshlink.app.mesh.util
 
 import com.meshlink.app.domain.model.MeshPacket
+import kotlin.random.Random
+import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
-import kotlin.system.measureTimeMillis
 
 /**
  * Property-based, malformed-corpus, and fuzz tests for [MeshPacketSerializer] (`toBytes` / `toMeshPacket`).
@@ -148,7 +148,6 @@ class MeshPacketFuzzTest {
     @Test
     fun `oversized payloads reject in bounded time and bounded memory`() {
         val runtime = Runtime.getRuntime()
-        System.gc()
         val beforeBytes = runtime.totalMemory() - runtime.freeMemory()
 
         val sizes = listOf(MAX_PACKET_BYTES + 1, 512 * 1024, 4 * 1024 * 1024)

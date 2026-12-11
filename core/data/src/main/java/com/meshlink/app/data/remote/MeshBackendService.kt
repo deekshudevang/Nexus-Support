@@ -1,5 +1,6 @@
 package com.meshlink.app.data.remote
 
+import com.google.gson.annotations.SerializedName
 import com.meshlink.app.data.local.entity.LocationEventEntity
 import retrofit2.Response
 import retrofit2.http.Body
@@ -28,10 +29,7 @@ interface MeshBackendService {
     ): SosSyncResponseDto
 
     @POST("api/v1/sync/nodes")
-    suspend fun syncNodes(
-        @Body nodes: List<NodeSyncStatusDto>,
-        @Header("X-Gateway-Key") gatewayKey: String? = null
-    ): NodeSyncResponseDto
+    suspend fun syncNodes(@Body nodes: List<NodeSyncStatusDto>, @Header("X-Gateway-Key") gatewayKey: String? = null): NodeSyncResponseDto
 
     @POST("api/v1/sync/location")
     suspend fun uploadLocationEvents(
@@ -74,10 +72,7 @@ interface MeshBackendService {
     suspend fun listAdminUsers(@Header("Authorization") authHeader: String): List<AdminUserDto>
 
     @POST("api/v1/admin/users")
-    suspend fun createAdminUser(
-        @Body req: AdminUserCreateRequestDto,
-        @Header("Authorization") authHeader: String
-    ): AdminUserDto
+    suspend fun createAdminUser(@Body req: AdminUserCreateRequestDto, @Header("Authorization") authHeader: String): AdminUserDto
 
     @PATCH("api/v1/admin/users/{user_id}")
     suspend fun updateAdminUser(
@@ -149,17 +144,17 @@ interface MeshBackendService {
     ): MapRegionResponseDto
 
     @GET("api/v1/maps/health")
-    suspend fun getMapsHealth(
-        @Header("X-Gateway-Key") gatewayKey: String? = null
-    ): MapsHealthDto
+    suspend fun getMapsHealth(@Header("X-Gateway-Key") gatewayKey: String? = null): MapsHealthDto
 }
 
 data class HealthResponseDto(
     val status: String = "unknown",
     val version: String? = null,
     val environment: String? = null,
-    val database_connected: Boolean = false,
-    val migration_head: String? = null,
+    @SerializedName("database_connected")
+    val databaseConnected: Boolean = false,
+    @SerializedName("migration_head")
+    val migrationHead: String? = null,
     val timestamp: Long? = null,
     val service: String? = null
 )
@@ -167,7 +162,8 @@ data class HealthResponseDto(
 data class HealthReadyResponseDto(
     val status: String = "unknown",
     val database: String? = null,
-    val outbox_lag: Int? = null
+    @SerializedName("outbox_lag")
+    val outboxLag: Int? = null
 )
 
 data class SosSyncPacketDto(
@@ -193,22 +189,30 @@ data class SosSyncReceiptDto(
     val uuid: String,
     val status: String = "ACKNOWLEDGED",
     val synced: Boolean = true,
-    val incident_status: String? = null,
-    val responder_ack_at: Long? = null
+    @SerializedName("incident_status")
+    val incidentStatus: String? = null,
+    @SerializedName("responder_ack_at")
+    val responderAckAt: Long? = null
 )
 
 data class SosAckUpdateDto(
     val uuid: String,
-    val incident_status: String = "DISPATCHED",
-    val responder_status: String? = null,
-    val responder_ack_at: Long? = null
+    @SerializedName("incident_status")
+    val incidentStatus: String = "DISPATCHED",
+    @SerializedName("responder_status")
+    val responderStatus: String? = null,
+    @SerializedName("responder_ack_at")
+    val responderAckAt: Long? = null
 )
 
 data class SosDownlinkAssignmentDto(
     val id: String? = null,
-    val assignment_id: String? = null,
-    val incident_id: String? = null,
-    val responder_id: String? = null,
+    @SerializedName("assignment_id")
+    val assignmentId: String? = null,
+    @SerializedName("incident_id")
+    val incidentId: String? = null,
+    @SerializedName("responder_id")
+    val responderId: String? = null,
     val status: String? = null,
     val role: String? = null,
     val notes: String? = null,
@@ -217,15 +221,18 @@ data class SosDownlinkAssignmentDto(
     val longitude: Double? = null,
     val severity: Int = 5,
     val priority: Int = 3,
-    val offered_at: Long = 0L
+    @SerializedName("offered_at")
+    val offeredAt: Long = 0L
 )
 
 data class SosSyncResponseDto(
     val status: String = "success",
-    val synced_count: Int = 0,
+    @SerializedName("synced_count")
+    val syncedCount: Int = 0,
     val receipts: List<SosSyncReceiptDto> = emptyList(),
     val downlinks: List<SosDownlinkAssignmentDto> = emptyList(),
-    val sos_acks: List<SosAckUpdateDto> = emptyList()
+    @SerializedName("sos_acks")
+    val sosAcks: List<SosAckUpdateDto> = emptyList()
 )
 
 data class SyncResponse(
@@ -235,14 +242,18 @@ data class SyncResponse(
 
 data class AssignmentStatusUpdateRequest(
     val status: String,
-    val device_id: String? = null
+    @SerializedName("device_id")
+    val deviceId: String? = null
 )
 
 data class AssignmentStatusUpdateResponse(
     val status: String,
-    val assignment_id: String,
-    val assignment_status: String,
-    val responder_availability: String? = null
+    @SerializedName("assignment_id")
+    val assignmentId: String,
+    @SerializedName("assignment_status")
+    val assignmentStatus: String,
+    @SerializedName("responder_availability")
+    val responderAvailability: String? = null
 )
 
 data class AdminLoginRequest(
@@ -257,11 +268,14 @@ data class AdminLoginResponse(
 )
 
 data class AdminDeviceHealthDto(
-    val device_id: String,
+    @SerializedName("device_id")
+    val deviceId: String,
     val role: String = "field_node",
     val status: String = "ACTIVE",
-    val last_seen_at: Long? = null,
-    val battery_level: Int? = null
+    @SerializedName("last_seen_at")
+    val lastSeenAt: Long? = null,
+    @SerializedName("battery_level")
+    val batteryLevel: Int? = null
 )
 
 data class AdminLastErrorDto(
@@ -271,19 +285,26 @@ data class AdminLastErrorDto(
 )
 
 data class AdminHealthDto(
-    val backend_status: String = "unknown",
-    val database_status: String = "unknown",
-    val websocket_subscribers: Int = 0,
-    val outbox_queue_size: Int = 0,
+    @SerializedName("backend_status")
+    val backendStatus: String = "unknown",
+    @SerializedName("database_status")
+    val databaseStatus: String = "unknown",
+    @SerializedName("websocket_subscribers")
+    val websocketSubscribers: Int = 0,
+    @SerializedName("outbox_queue_size")
+    val outboxQueueSize: Int = 0,
     val devices: List<AdminDeviceHealthDto> = emptyList(),
-    val last_error: AdminLastErrorDto? = null,
-    val server_time: Long = 0L
+    @SerializedName("last_error")
+    val lastError: AdminLastErrorDto? = null,
+    @SerializedName("server_time")
+    val serverTime: Long = 0L
 )
 
 data class ResponderDto(
     val id: String,
     val callsign: String,
-    val responder_type: String = "SAR",
+    @SerializedName("responder_type")
+    val responderType: String = "SAR",
     val availability: String = "AVAILABLE"
 )
 
@@ -295,14 +316,19 @@ data class StatusChainStepDto(
 )
 
 data class IncidentProvenanceDto(
-    val origin_channel: String = "DIRECT_CLOUD",
-    val hop_count: Int = 0,
-    val gateway_device_id: String? = null,
-    val relay_device_id: String? = null
+    @SerializedName("origin_channel")
+    val originChannel: String = "DIRECT_CLOUD",
+    @SerializedName("hop_count")
+    val hopCount: Int = 0,
+    @SerializedName("gateway_device_id")
+    val gatewayDeviceId: String? = null,
+    @SerializedName("relay_device_id")
+    val relayDeviceId: String? = null
 )
 
 data class IncidentStatusChainDto(
-    val incident_id: String,
+    @SerializedName("incident_id")
+    val incidentId: String,
     val status: String = "REPORTED",
     val priority: Int = 3,
     val provenance: IncidentProvenanceDto = IncidentProvenanceDto(),
@@ -310,14 +336,18 @@ data class IncidentStatusChainDto(
 )
 
 data class DispatchAssignmentRequest(
-    val responder_id: String,
-    val team_id: String? = null
+    @SerializedName("responder_id")
+    val responderId: String,
+    @SerializedName("team_id")
+    val teamId: String? = null
 )
 
 data class DispatchAssignmentResponse(
     val id: String,
-    val incident_id: String,
-    val responder_id: String,
+    @SerializedName("incident_id")
+    val incidentId: String,
+    @SerializedName("responder_id")
+    val responderId: String,
     val status: String
 )
 
@@ -326,14 +356,17 @@ data class EscalateRequest(
 )
 
 data class ReassignRequest(
-    val responder_id: String,
-    val team_id: String? = null,
+    @SerializedName("responder_id")
+    val responderId: String,
+    @SerializedName("team_id")
+    val teamId: String? = null,
     val reason: String? = null
 )
 
 data class CloseIncidentRequest(
     val notes: String,
-    val target_status: String = "CLOSED"
+    @SerializedName("target_status")
+    val targetStatus: String = "CLOSED"
 )
 
 data class AdminActionResponse(
@@ -344,32 +377,43 @@ data class AdminActionResponse(
 
 data class MapRegionRequestDto(
     val cell: String,
-    val radius_km: Int
+    @SerializedName("radius_km")
+    val radiusKm: Int
 )
 
 data class MapRegionResponseDto(
-    val region_id: String,
+    @SerializedName("region_id")
+    val regionId: String,
     val cell: String,
-    val radius_km: Int,
+    @SerializedName("radius_km")
+    val radiusKm: Int,
     val status: String,
     val bbox: List<Double> = emptyList(),
-    val size_bytes: Long = 0L,
+    @SerializedName("size_bytes")
+    val sizeBytes: Long = 0L,
     val sha256: String? = null,
-    val data_version: String = "india-v1",
-    val updated_at: Long = 0L,
-    val expires_at: Long? = null,
-    val error_message: String? = null
+    @SerializedName("data_version")
+    val dataVersion: String = "india-v1",
+    @SerializedName("updated_at")
+    val updatedAt: Long = 0L,
+    @SerializedName("expires_at")
+    val expiresAt: Long? = null,
+    @SerializedName("error_message")
+    val errorMessage: String? = null
 )
 
 data class MapsHealthDto(
     val country: String = "india",
-    val data_version: String = "india-v1",
+    @SerializedName("data_version")
+    val dataVersion: String = "india-v1",
     val queued: Int = 0,
     val building: Int = 0,
     val ready: Int = 0,
     val failed: Int = 0,
-    val cache_used_bytes: Long = 0L,
-    val cache_max_bytes: Long = 0L
+    @SerializedName("cache_used_bytes")
+    val cacheUsedBytes: Long = 0L,
+    @SerializedName("cache_max_bytes")
+    val cacheMaxBytes: Long = 0L
 )
 
 data class NodeSyncStatusDto(
@@ -385,17 +429,22 @@ data class NodeSyncStatusDto(
 
 data class NodeSyncResponseDto(
     val status: String = "success",
-    val synced_count: Int = 0
+    @SerializedName("synced_count")
+    val syncedCount: Int = 0
 )
 
 data class DeviceSummaryDto(
     val id: String = "",
-    val device_id: String,
+    @SerializedName("device_id")
+    val deviceId: String,
     val role: String = "field_node",
     val status: String = "ACTIVE",
-    val organization_id: String = "org-default",
-    val last_seen_at: Long? = null,
-    val created_at: Long = 0L
+    @SerializedName("organization_id")
+    val organizationId: String = "org-default",
+    @SerializedName("last_seen_at")
+    val lastSeenAt: Long? = null,
+    @SerializedName("created_at")
+    val createdAt: Long = 0L
 )
 
 data class DeviceStatusUpdateRequestDto(
@@ -408,10 +457,14 @@ data class AdminUserDto(
     val email: String? = null,
     val role: String,
     val status: String = "active",
-    val organization_id: String = "org-default",
-    val is_active: Boolean = true,
-    val last_login: Long? = null,
-    val created_at: Long = 0L
+    @SerializedName("organization_id")
+    val organizationId: String = "org-default",
+    @SerializedName("is_active")
+    val isActive: Boolean = true,
+    @SerializedName("last_login")
+    val lastLogin: Long? = null,
+    @SerializedName("created_at")
+    val createdAt: Long = 0L
 )
 
 data class AdminUserCreateRequestDto(
@@ -423,16 +476,23 @@ data class AdminUserCreateRequestDto(
 
 data class AdminUserUpdateRequestDto(
     val role: String? = null,
-    val is_active: Boolean? = null
+    @SerializedName("is_active")
+    val isActive: Boolean? = null
 )
 
 data class AuditLogDto(
     val id: Int,
-    val event_type: String,
-    val actor_id: String? = null,
-    val organization_id: String = "org-default",
-    val target_type: String? = null,
-    val target_id: String? = null,
+    @SerializedName("event_type")
+    val eventType: String,
+    @SerializedName("actor_id")
+    val actorId: String? = null,
+    @SerializedName("organization_id")
+    val organizationId: String = "org-default",
+    @SerializedName("target_type")
+    val targetType: String? = null,
+    @SerializedName("target_id")
+    val targetId: String? = null,
     val details: Map<String, Any?> = emptyMap(),
-    val created_at: Long = 0L
+    @SerializedName("created_at")
+    val createdAt: Long = 0L
 )

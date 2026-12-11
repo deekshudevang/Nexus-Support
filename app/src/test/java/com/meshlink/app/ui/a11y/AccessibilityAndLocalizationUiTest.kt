@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.meshlink.app.R
-import com.meshlink.app.crypto.storage.KeystoreSecurityStatus
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
 import com.meshlink.app.crypto.session.HandshakeManager
+import com.meshlink.app.crypto.storage.KeystoreSecurityStatus
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.KnownDevice
 import com.meshlink.app.domain.model.MeshPacket
@@ -34,9 +34,9 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.location.LocationTracker
+import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosNonceGenerator
-import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.testing.MainDispatcherRule
 import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.broadcast.BroadcastScreen
@@ -51,6 +51,7 @@ import com.meshlink.app.ui.sos.SosViewModel
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import io.mockk.every
 import io.mockk.mockk
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +63,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)

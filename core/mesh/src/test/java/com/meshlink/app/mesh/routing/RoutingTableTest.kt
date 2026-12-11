@@ -33,7 +33,7 @@ class RoutingTableTest {
         table.addLink(myDeviceId, "device-A")
         table.updateLinks("device-A", listOf("device-B"), 100)
         table.updateLinks("device-B", listOf("device-C"), 100)
-        
+
         assertEquals("device-A", table.getNextHop("device-C"))
         assertEquals("device-A", table.getNextHop("device-B"))
     }
@@ -44,11 +44,11 @@ class RoutingTableTest {
         // ME -> C -> D
         table.addLink(myDeviceId, "device-A")
         table.addLink(myDeviceId, "device-C")
-        
+
         table.updateLinks("device-A", listOf("device-B"), 100)
         table.updateLinks("device-B", listOf("device-D"), 100)
         table.updateLinks("device-C", listOf("device-D"), 100)
-        
+
         // Path via C is shorter (2 hops vs 3 hops)
         assertEquals("device-C", table.getNextHop("device-D"))
     }
@@ -58,7 +58,7 @@ class RoutingTableTest {
         table.addLink(myDeviceId, "device-A")
         table.addLink(myDeviceId, "device-B")
         table.updateLinks("device-B", listOf("device-C"), 100)
-        
+
         table.removeRoutesFor("device-B")
 
         assertEquals("device-A", table.getNextHop("device-A"))
@@ -70,7 +70,7 @@ class RoutingTableTest {
     fun `knownDestinations returns all nodes in graph`() {
         table.addLink(myDeviceId, "device-A")
         table.updateLinks("device-A", listOf("device-B", "device-C"), 100)
-        
+
         val known = table.knownDestinations()
         assertTrue(known.contains(myDeviceId))
         assertTrue(known.contains("device-A"))

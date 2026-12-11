@@ -1,17 +1,17 @@
 package com.meshlink.app.data.di
 
 import com.meshlink.app.data.repository.DeviceRepositoryImpl
+import com.meshlink.app.data.repository.EmergencyGuideRepositoryImpl
 import com.meshlink.app.data.repository.MessageRepositoryImpl
 import com.meshlink.app.data.repository.PendingMessageRepositoryImpl
+import com.meshlink.app.data.repository.SettingsRepositoryImpl
 import com.meshlink.app.data.repository.UserProfileManagerImpl
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.EmergencyGuideRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
-import com.meshlink.app.domain.repository.UserProfileManager
-import com.meshlink.app.data.repository.EmergencyGuideRepositoryImpl
-import com.meshlink.app.data.repository.SettingsRepositoryImpl
 import com.meshlink.app.domain.repository.SettingsRepository
+import com.meshlink.app.domain.repository.UserProfileManager
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -40,8 +40,12 @@ abstract class RepositoryModule {
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
 
     @Binds
-    abstract fun bindSosRepository(impl: com.meshlink.app.data.repository.SosRepositoryImpl): com.meshlink.app.domain.repository.SosRepository
+    abstract fun bindSosRepository(
+        impl: com.meshlink.app.data.repository.SosRepositoryImpl
+    ): com.meshlink.app.domain.repository.SosRepository
 
     @Binds
-    abstract fun bindAssignmentRepository(impl: com.meshlink.app.data.repository.AssignmentRepositoryImpl): com.meshlink.app.domain.repository.AssignmentRepository
+    abstract fun bindAssignmentRepository(
+        impl: com.meshlink.app.data.repository.AssignmentRepositoryImpl
+    ): com.meshlink.app.domain.repository.AssignmentRepository
 }

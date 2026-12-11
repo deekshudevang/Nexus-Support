@@ -7,6 +7,7 @@ import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.AppDatabase
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.domain.model.SosPacketData
+import java.security.KeyPair
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -19,7 +20,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.security.KeyPair
 
 @RunWith(RobolectricTestRunner::class)
 class SosRepositoryImplTest {

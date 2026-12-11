@@ -1,5 +1,7 @@
 package com.meshlink.app.mesh.routing
 
+import android.app.NotificationManager
+import android.content.Context
 import com.meshlink.app.crypto.cipher.EciesService
 import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.session.SessionKeyStore
@@ -16,8 +18,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import android.content.Context
-import android.app.NotificationManager
 
 class MeshRouterTest {
 
@@ -39,7 +39,7 @@ class MeshRouterTest {
     @Before
     fun setup() {
         every { context.getSystemService(Context.NOTIFICATION_SERVICE) } returns notificationManager
-        
+
         meshRouter = MeshRouter(
             context = context,
             myDeviceId = myDeviceId,
@@ -62,7 +62,8 @@ class MeshRouterTest {
             receiverId = "DEVICE_C",
             content = "Hello",
             timestamp = 1000L,
-            hopCount = 7, // TTL limit reached
+            // TTL limit reached
+            hopCount = 7,
             maxHops = 7
         )
 
@@ -226,7 +227,9 @@ class MeshRouterTest {
         val meshSosPacket = MeshPacket(
             senderId = "DEVICE_B",
             receiverId = MeshPacket.BROADCAST_DEST,
-            content = """{"uuid":"SOS-UUID-AUTH-999","senderId":"DEVICE_B","emergencyType":"MEDICAL","severity":5,"latitude":12.9716,"longitude":77.5946,"message":"Help!","beaconKey":"$beaconId"}""",
+            content = "{\"uuid\":\"SOS-UUID-AUTH-999\",\"senderId\":\"DEVICE_B\",\"emergencyType\":\"MEDICAL\"," +
+                "\"severity\":5,\"latitude\":12.9716,\"longitude\":77.5946,\"message\":\"Help!\"," +
+                "\"beaconKey\":\"$beaconId\"}",
             timestamp = 1010L,
             type = MeshPacket.PacketType.SOS,
             messageId = "SOS-UUID-AUTH-999",
@@ -260,7 +263,9 @@ class MeshRouterTest {
         val meshSosPacket = MeshPacket(
             senderId = "DEVICE_B",
             receiverId = MeshPacket.BROADCAST_DEST,
-            content = """{"uuid":"SOS-UUID-REVERSE-1","senderId":"DEVICE_B","emergencyType":"FIRE","severity":4,"latitude":13.0,"longitude":77.6,"message":"Fire in sector 4","beaconKey":"$beaconId"}""",
+            content = "{\"uuid\":\"SOS-UUID-REVERSE-1\",\"senderId\":\"DEVICE_B\",\"emergencyType\":\"FIRE\"," +
+                "\"severity\":4,\"latitude\":13.0,\"longitude\":77.6,\"message\":\"Fire in sector 4\"," +
+                "\"beaconKey\":\"$beaconId\"}",
             timestamp = 1000L,
             type = MeshPacket.PacketType.SOS,
             messageId = "SOS-UUID-REVERSE-1",
@@ -317,7 +322,9 @@ class MeshRouterTest {
         stored.add(
             com.meshlink.app.domain.model.PendingMessage(
                 id = "low-prio-1",
-                packetJson = """{"messageId":"low-1","senderId":"DEVICE_A","receiverId":"DEVICE_Z","content":"hello","timestamp":1000,"type":"CHAT","originId":"DEVICE_A","finalDestId":"DEVICE_Z","hopCount":0,"maxHops":7,"routeHistory":[],"priority":0}""",
+                packetJson = "{\"messageId\":\"low-1\",\"senderId\":\"DEVICE_A\",\"receiverId\":\"DEVICE_Z\"," +
+                    "\"content\":\"hello\",\"timestamp\":1000,\"type\":\"CHAT\",\"originId\":\"DEVICE_A\"," +
+                    "\"finalDestId\":\"DEVICE_Z\",\"hopCount\":0,\"maxHops\":7,\"routeHistory\":[],\"priority\":0}",
                 targetDeviceId = "DEVICE_Z",
                 enqueuedAt = 1000L,
                 expiresAt = System.currentTimeMillis() + 60_000L,
@@ -344,7 +351,8 @@ class MeshRouterTest {
             stored.add(
                 com.meshlink.app.domain.model.PendingMessage(
                     id = "chat-$i",
-                    packetJson = """{"messageId":"msg-$i","senderId":"DEVICE_A","receiverId":"DEST","content":"c","timestamp":${1000L + i},"type":"CHAT"}""",
+                    packetJson = "{\"messageId\":\"msg-$i\",\"senderId\":\"DEVICE_A\",\"receiverId\":\"DEST\"," +
+                        "\"content\":\"c\",\"timestamp\":${1000L + i},\"type\":\"CHAT\"}",
                     targetDeviceId = "DEST",
                     enqueuedAt = 1000L + i,
                     expiresAt = System.currentTimeMillis() + 60_000L,
@@ -377,7 +385,8 @@ class MeshRouterTest {
             stored.add(
                 com.meshlink.app.domain.model.PendingMessage(
                     id = "sos-existing-$i",
-                    packetJson = """{"messageId":"sos-msg-$i","senderId":"DEVICE_$i","receiverId":"*","content":"sos","timestamp":${1000L + i},"type":"SOS","priority":10}""",
+                    packetJson = "{\"messageId\":\"sos-msg-$i\",\"senderId\":\"DEVICE_$i\",\"receiverId\":\"*\"," +
+                        "\"content\":\"sos\",\"timestamp\":${1000L + i},\"type\":\"SOS\",\"priority\":10}",
                     targetDeviceId = "*",
                     enqueuedAt = 1000L + i,
                     expiresAt = System.currentTimeMillis() + 60_000L,
@@ -424,7 +433,9 @@ class MeshRouterTest {
         val stored = mutableListOf(
             com.meshlink.app.domain.model.PendingMessage(
                 id = "pend-defer-1",
-                packetJson = """{"messageId":"msg-defer-1","senderId":"DEVICE_A","receiverId":"DEVICE_Z","content":"hi","timestamp":1000,"type":"CHAT","originId":"DEVICE_A","finalDestId":"DEVICE_Z","hopCount":0,"maxHops":7,"routeHistory":[],"priority":0}""",
+                packetJson = "{\"messageId\":\"msg-defer-1\",\"senderId\":\"DEVICE_A\",\"receiverId\":\"DEVICE_Z\"," +
+                    "\"content\":\"hi\",\"timestamp\":1000,\"type\":\"CHAT\",\"originId\":\"DEVICE_A\"," +
+                    "\"finalDestId\":\"DEVICE_Z\",\"hopCount\":0,\"maxHops\":7,\"routeHistory\":[],\"priority\":0}",
                 targetDeviceId = "DEVICE_Z",
                 enqueuedAt = 1000L,
                 expiresAt = System.currentTimeMillis() + 60_000L,
@@ -522,7 +533,8 @@ class MeshRouterTest {
         val incomingSos = MeshPacket(
             senderId = "NODE_ORIGIN",
             receiverId = MeshPacket.BROADCAST_DEST,
-            content = """{"uuid":"SOS-MULE-001","senderId":"NODE_ORIGIN","emergencyType":"TRAPPED","severity":5,"message":"Hold and relay"}""",
+            content = "{\"uuid\":\"SOS-MULE-001\",\"senderId\":\"NODE_ORIGIN\",\"emergencyType\":\"TRAPPED\"," +
+                "\"severity\":5,\"message\":\"Hold and relay\"}",
             timestamp = 1000L,
             type = MeshPacket.PacketType.SOS,
             messageId = "SOS-MULE-001",

@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.test.core.app.ApplicationProvider
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
-import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import org.robolectric.Shadows
 

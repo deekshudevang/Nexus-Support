@@ -68,7 +68,8 @@ class MeshtasticProtoSerializationTest {
 
     @Test
     fun `toDomainMeshPacket preserves SOS type and original SOS UUID instead of defaulting to ROUTED_CHAT`() {
-        val sosJson = """{"uuid":"sos-lora-uuid-42","senderId":"node-alpha","emergencyType":"TRAPPED","severity":5,"message":"Roof collapsed"}"""
+        val sosJson = "{\"uuid\":\"sos-lora-uuid-42\",\"senderId\":\"node-alpha\"," +
+            "\"emergencyType\":\"TRAPPED\",\"severity\":5,\"message\":\"Roof collapsed\"}"
         val outbound = MeshPacket(
             senderId = "node-alpha",
             receiverId = MeshPacket.BROADCAST_DEST,
@@ -114,4 +115,3 @@ class MeshtasticProtoSerializationTest {
         assertEquals("Plain LoRa text check-in", decoded.content)
     }
 }
-

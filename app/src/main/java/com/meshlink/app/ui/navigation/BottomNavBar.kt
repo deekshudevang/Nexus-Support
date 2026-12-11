@@ -44,65 +44,61 @@ import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 
 data class BottomNavItem(
-    val screen:         Screen,
-    val route:          String,
-    val label:          String,
-    val selectedIcon:   ImageVector,
+    val screen: Screen,
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
-    val isSos:          Boolean = false,
-    val labelRes:       Int? = null
+    val isSos: Boolean = false,
+    val labelRes: Int? = null
 )
 
 val bottomNavItems = listOf(
     BottomNavItem(
-        screen         = Screen.Home,
-        route          = Screen.Home.route,
-        label          = "CHATS",
-        selectedIcon   = Icons.Filled.Forum,
+        screen = Screen.Home,
+        route = Screen.Home.route,
+        label = "CHATS",
+        selectedIcon = Icons.Filled.Forum,
         unselectedIcon = Icons.Outlined.Forum,
-        labelRes       = com.meshlink.app.R.string.nav_chats
+        labelRes = com.meshlink.app.R.string.nav_chats
     ),
     BottomNavItem(
-        screen         = Screen.Discovery,
-        route          = Screen.Discovery.route,
-        label          = "DISCOVER",
-        selectedIcon   = Icons.Filled.WifiTethering,
+        screen = Screen.Discovery,
+        route = Screen.Discovery.route,
+        label = "DISCOVER",
+        selectedIcon = Icons.Filled.WifiTethering,
         unselectedIcon = Icons.Outlined.WifiTethering,
-        labelRes       = com.meshlink.app.R.string.nav_discover
+        labelRes = com.meshlink.app.R.string.nav_discover
     ),
     BottomNavItem(
-        screen         = Screen.Map,
-        route          = Screen.Map.route,
-        label          = "MAP",
-        selectedIcon   = Icons.Filled.Map,
+        screen = Screen.Map,
+        route = Screen.Map.route,
+        label = "MAP",
+        selectedIcon = Icons.Filled.Map,
         unselectedIcon = Icons.Outlined.Map,
-        labelRes       = com.meshlink.app.R.string.nav_map
+        labelRes = com.meshlink.app.R.string.nav_map
     ),
     BottomNavItem(
-        screen         = Screen.AiAssistant,
-        route          = Screen.AiAssistant.route,
-        label          = "AI",
-        selectedIcon   = Icons.Filled.AutoAwesome,
+        screen = Screen.AiAssistant,
+        route = Screen.AiAssistant.route,
+        label = "AI",
+        selectedIcon = Icons.Filled.AutoAwesome,
         unselectedIcon = Icons.Outlined.AutoAwesome,
-        labelRes       = com.meshlink.app.R.string.nav_ai
+        labelRes = com.meshlink.app.R.string.nav_ai
     ),
     BottomNavItem(
-        screen         = Screen.Sos,
-        route          = Screen.Sos.route,
-        label          = "SOS",
-        selectedIcon   = Icons.Filled.Warning,
+        screen = Screen.Sos,
+        route = Screen.Sos.route,
+        label = "SOS",
+        selectedIcon = Icons.Filled.Warning,
         unselectedIcon = Icons.Filled.Warning,
-        isSos          = true,
-        labelRes       = com.meshlink.app.R.string.nav_sos
+        isSos = true,
+        labelRes = com.meshlink.app.R.string.nav_sos
     )
 )
 
 @Composable
-fun MeshBottomNavBar(
-    currentDestination: NavDestination?,
-    onNavigate:         (Screen) -> Unit,
-    modifier:           Modifier = Modifier
-) {
+fun MeshBottomNavBar(currentDestination: NavDestination?, onNavigate: (Screen) -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -110,12 +106,13 @@ fun MeshBottomNavBar(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        // Glassmorphic tint
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(16.dp, RoundedCornerShape(32.dp), ambientColor = MaterialTheme.colorScheme.primary),
             shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f) // Glassmorphic tint
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f)
         ) {
             Row(
                 modifier = Modifier
@@ -123,13 +120,13 @@ fun MeshBottomNavBar(
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .selectableGroup(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment     = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 bottomNavItems.forEach { item ->
                     NavItem(
-                        item     = item,
+                        item = item,
                         selected = currentDestination?.hasRoute(item.screen::class) == true,
-                        onClick  = { onNavigate(item.screen) },
+                        onClick = { onNavigate(item.screen) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -142,11 +139,7 @@ fun MeshBottomNavBar(
  * Backwards-compatible overload for string-based callers and tests.
  */
 @Composable
-fun MeshBottomNavBar(
-    currentRoute: String?,
-    onNavigate:   (String) -> Unit,
-    modifier:     Modifier = Modifier
-) {
+fun MeshBottomNavBar(currentRoute: String?, onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -167,14 +160,14 @@ fun MeshBottomNavBar(
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .selectableGroup(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment     = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 bottomNavItems.forEach { item ->
                     val isSelected = currentRoute == item.route || currentRoute == item.screen::class.qualifiedName
                     NavItem(
-                        item     = item,
+                        item = item,
                         selected = isSelected,
-                        onClick  = { onNavigate(item.route) },
+                        onClick = { onNavigate(item.route) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -184,24 +177,19 @@ fun MeshBottomNavBar(
 }
 
 @Composable
-private fun NavItem(
-    item:     BottomNavItem,
-    selected: Boolean,
-    onClick:  () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun NavItem(item: BottomNavItem, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val iconColor by animateColorAsState(
-        targetValue   = when {
+        targetValue = when {
             item.isSos -> MaterialTheme.colorScheme.error
-            selected   -> MaterialTheme.colorScheme.primary
-            else       -> MaterialTheme.colorScheme.onSurfaceVariant
+            selected -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label         = "navIconColor"
+        label = "navIconColor"
     )
 
     Column(
-        modifier            = modifier
+        modifier = modifier
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -209,23 +197,23 @@ private fun NavItem(
     ) {
         val labelText = item.labelRes?.let { stringResource(it) } ?: item.label
         Box(
-            modifier         = Modifier
+            modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
                 .background(
                     when {
                         item.isSos && selected -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f)
-                        selected               -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                        else                   -> Color.Transparent
+                        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        else -> Color.Transparent
                     }
                 )
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector        = if (selected) item.selectedIcon else item.unselectedIcon,
+                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                 contentDescription = null,
-                tint               = iconColor,
-                modifier           = Modifier.size(24.dp)
+                tint = iconColor,
+                modifier = Modifier.size(24.dp)
             )
         }
         Text(

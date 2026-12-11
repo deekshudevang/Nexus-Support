@@ -105,6 +105,5 @@ object ChatTimelineBuilder {
         return result
     }
 
-    private fun dayKey(cal: Calendar): Long =
-        cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
+    private fun dayKey(cal: Calendar): Long = cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
 }

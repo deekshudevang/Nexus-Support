@@ -8,7 +8,6 @@ import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.meshlink.app.crypto.cipher.EncryptionService
-import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.MeshPacket
@@ -77,7 +76,7 @@ class NearbyDisconnectResilienceTest {
                 every { detectedBeacons } returns MutableSharedFlow()
             },
             autoConnectOnDiscovery = false,
-            autoAcceptConnections = false,
+            autoAcceptConnections = false
         )
 
         discoveryCallback = extractField("endpointDiscoveryCallback")
@@ -200,7 +199,7 @@ class NearbyDisconnectResilienceTest {
             type = MeshPacket.PacketType.HEARTBEAT,
             messageId = "hb-1",
             originId = "local-dev-id",
-            finalDestId = MeshPacket.BROADCAST_DEST,
+            finalDestId = MeshPacket.BROADCAST_DEST
         )
 
         dispatcher.dispatchToNearby(ForwardTarget(epId, hb))

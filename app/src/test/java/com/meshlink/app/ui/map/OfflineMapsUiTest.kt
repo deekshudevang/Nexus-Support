@@ -101,7 +101,9 @@ class OfflineMapsUiTest {
         composeRule.onNodeWithText("Pause").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         listNode.performScrollToNode(hasText("Map data © OpenStreetMap contributors (ODbL). Rendered on-device via Mapsforge 0.20.0."))
-        composeRule.onNodeWithText("Map data © OpenStreetMap contributors (ODbL). Rendered on-device via Mapsforge 0.20.0.").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Map data © OpenStreetMap contributors (ODbL). Rendered on-device via Mapsforge 0.20.0."
+        ).assertIsDisplayed()
     }
 
     @Test

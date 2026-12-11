@@ -44,11 +44,7 @@ enum class ConnectivityBannerState {
 }
 
 @Composable
-fun ConnectionStatusChip(
-    state: ConnectivityBannerState,
-    connectedPeers: Int = 0,
-    modifier: Modifier = Modifier
-) {
+fun ConnectionStatusChip(state: ConnectivityBannerState, connectedPeers: Int = 0, modifier: Modifier = Modifier) {
     val animationsEnabled = rememberAnimationsEnabled()
     val label = when (state) {
         ConnectivityBannerState.OFFLINE_MESH -> stringResource(R.string.status_offline_mesh)

@@ -14,5 +14,6 @@ data class LocationEventEntity(
     val sequenceNumber: Int,
     val signature: String,
     val publicKey: String,
-    val syncStatus: Int = 0 // 0 = PENDING, 1 = UPLOADED
+    // 0 = PENDING, 1 = UPLOADED
+    val syncStatus: Int = 0
 )

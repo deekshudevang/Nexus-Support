@@ -32,9 +32,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,6 +41,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.meshlink.app.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -51,10 +51,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(
-    viewModel: DiagnosticsViewModel = hiltViewModel(),
-    onBackClick: () -> Unit
-) {
+fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel(), onBackClick: () -> Unit) {
     val uiState by viewModel.uiState.collectAsState()
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,7 +96,12 @@ fun DiagnosticsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Text(stringResource(R.string.diag_section_identity), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.diag_section_identity),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
             item {
                 val unnamedStr = stringResource(R.string.diag_unnamed)
@@ -124,7 +126,11 @@ fun DiagnosticsScreen(
                         uiState.scanStrategyName
                     ),
                     icon = Icons.Filled.WifiTethering,
-                    color = if (uiState.isAdvertising || uiState.isDiscovering) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+                    color = if (uiState.isAdvertising || uiState.isDiscovering) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    }
                 )
             }
             item {
@@ -164,7 +170,12 @@ fun DiagnosticsScreen(
 
             item {
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.diag_env_perms), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.diag_env_perms),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
             item {
                 val env = uiState.environmentStatus
@@ -197,11 +208,20 @@ fun DiagnosticsScreen(
 
             item {
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.diag_discovered_endpoints, uiState.discoveredEndpoints.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.diag_discovered_endpoints, uiState.discoveredEndpoints.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
             if (uiState.discoveredEndpoints.isEmpty() && uiState.endpointStates.isEmpty()) {
                 item {
-                    Text(stringResource(R.string.diag_no_endpoints), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.diag_no_endpoints),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 val allEndpointIds = (uiState.discoveredEndpoints.map { it.endpointId } + uiState.endpointStates.keys).distinct()
@@ -225,11 +245,20 @@ fun DiagnosticsScreen(
 
             item {
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.diag_recent_errors, uiState.recentErrors.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.diag_recent_errors, uiState.recentErrors.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
             if (uiState.recentErrors.isEmpty()) {
                 item {
-                    Text(stringResource(R.string.diag_no_errors), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.diag_no_errors),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 items(uiState.recentErrors.reversed()) { err ->
@@ -245,7 +274,12 @@ fun DiagnosticsScreen(
 
             item {
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.diag_structured_logs, uiState.recentLogs.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.diag_structured_logs, uiState.recentLogs.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
             items(uiState.recentLogs.reversed()) { line ->
                 Text(
@@ -260,8 +294,7 @@ fun DiagnosticsScreen(
 }
 
 @Composable
-private fun boolLabel(flag: Boolean): String =
-    stringResource(if (flag) R.string.common_on else R.string.common_off)
+private fun boolLabel(flag: Boolean): String = stringResource(if (flag) R.string.common_on else R.string.common_off)
 
 @Composable
 fun DiagnosticCard(title: String, value: String, icon: ImageVector, color: Color) {
@@ -283,7 +316,12 @@ fun DiagnosticCard(title: String, value: String, icon: ImageVector, color: Color
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }

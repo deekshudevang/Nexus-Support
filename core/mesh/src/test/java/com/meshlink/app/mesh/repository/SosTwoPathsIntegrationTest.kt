@@ -20,7 +20,8 @@ import com.meshlink.app.mesh.transport.SosBeaconCodec
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,11 +90,7 @@ class SosTwoPathsIntegrationTest {
         database.close()
     }
 
-    private fun createBeaconPacket(
-        deviceHash: Int = senderDeviceHash,
-        delta: Int = 500,
-        nonce: Byte = 1
-    ): MeshPacket {
+    private fun createBeaconPacket(deviceHash: Int = senderDeviceHash, delta: Int = 500, nonce: Byte = 1): MeshPacket {
         val beaconId = "sos-$deviceHash-$delta-$nonce"
         return MeshPacket(
             senderId = deviceHash.toString(),
@@ -115,9 +112,11 @@ class SosTwoPathsIntegrationTest {
         senderName: String = "Alice"
     ): MeshPacket {
         val content = if (beaconKey != null) {
-            """{"uuid":"$uuid","senderId":"$senderId","emergencyType":"MEDICAL","severity":5,"latitude":12.9716,"longitude":77.5946,"message":"Help!","beaconKey":"$beaconKey"}"""
+            "{\"uuid\":\"$uuid\",\"senderId\":\"$senderId\",\"emergencyType\":\"MEDICAL\",\"severity\":5," +
+                "\"latitude\":12.9716,\"longitude\":77.5946,\"message\":\"Help!\",\"beaconKey\":\"$beaconKey\"}"
         } else {
-            """{"uuid":"$uuid","senderId":"$senderId","emergencyType":"MEDICAL","severity":5,"latitude":12.9716,"longitude":77.5946,"message":"Help!"}"""
+            "{\"uuid\":\"$uuid\",\"senderId\":\"$senderId\",\"emergencyType\":\"MEDICAL\",\"severity\":5," +
+                "\"latitude\":12.9716,\"longitude\":77.5946,\"message\":\"Help!\"}"
         }
         return MeshPacket(
             senderId = senderId,
@@ -136,7 +135,9 @@ class SosTwoPathsIntegrationTest {
     private fun extractAcks(result: RoutingResult): List<MeshPacket> {
         return if (result is RoutingResult.Processed) {
             result.forwardTargets.map { it.packet }.filter { it.type == MeshPacket.PacketType.ACK }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
     }
 
     // S1 — Beacon, then matching mesh SOS
@@ -337,7 +338,8 @@ class SosTwoPathsIntegrationTest {
             content = """{"emergencyType":"SECURITY","severity":1}""",
             timestamp = simulatedTimeMs,
             type = MeshPacket.PacketType.SOS,
-            messageId = realBeacon.messageId, // Colliding / forged ID string
+            // Colliding / forged ID string
+            messageId = realBeacon.messageId,
             originId = attackerHash.toString(),
             finalDestId = MeshPacket.BROADCAST_DEST,
             priority = 100

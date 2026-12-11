@@ -21,5 +21,6 @@ data class LocationSyncQueueEntity(
     val eventId: String,
     val targetPeerId: String,
     val ttl: Int,
-    val status: Int = 0 // 0 = PENDING, 1 = SENT
+    // 0 = PENDING, 1 = SENT
+    val status: Int = 0
 )

@@ -41,7 +41,7 @@ protobuf {
 
 dependencies {
     implementation(project(":core:domain"))
-    implementation(project(":core:crypto"))   // Phase 3: encryption & identity
+    implementation(project(":core:crypto")) // Phase 3: encryption & identity
 
     api(libs.play.services.nearby)
 

@@ -9,12 +9,12 @@ import com.meshlink.app.mesh.wire.NexusWireProtos.WireContentEncoding
 import com.meshlink.app.mesh.wire.NexusWireProtos.WirePacketType
 import com.meshlink.app.mesh.wire.NexusWireProtos.WireSosEmergencyType
 import com.meshlink.app.mesh.wire.NexusWireProtos.WireSosStatus
-import org.json.JSONArray
-import org.json.JSONObject
-import timber.log.Timber
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
+import timber.log.Timber
 
 const val MAX_PACKET_BYTES = 65_536 // 64 KB maximum packet frame size
 const val MAX_ROUTE_HOPS = 32
@@ -28,6 +28,7 @@ const val WIRE_FRAGMENT_V1_BYTE: Byte = 0xF1.toByte()
 enum class WireVersion(val capabilityCode: Int) {
     /** Legacy UTF-8 JSON packet format (supported for read-compat during Phase 2). */
     JSON_V0(1),
+
     /** Compact Protobuf-lite v1 packet format prefixed with `[0x4E, 0x01]`. */
     PROTO_V1(2);
 
@@ -43,7 +44,7 @@ data class DecodedWirePacket(
     val wireVersion: WireVersion,
     val contentEncoding: WireContentEncoding,
     val rawContentBytes: ByteArray,
-    val offeredWireVersions: Set<Int> = emptySet(),
+    val offeredWireVersions: Set<Int> = emptySet()
 )
 
 private fun exceedsJsonDepth(utf8Bytes: ByteArray, maxDepth: Int = MAX_JSON_NESTING_DEPTH): Boolean {
@@ -114,27 +115,23 @@ fun MeshPacket.toCompactBytes(): ByteArray {
                 sos = sos,
                 envelopeSenderId = originId.ifEmpty { senderId },
                 envelopeMessageId = messageId,
-                envelopeTimestampMs = timestamp,
+                envelopeTimestampMs = timestamp
             )
             return encodeCompactEnvelope(
                 packet = this,
                 rawContent = compactSos,
-                contentEncoding = WireContentEncoding.WIRE_ENCODING_COMPACT_SOS_PROTO,
+                contentEncoding = WireContentEncoding.WIRE_ENCODING_COMPACT_SOS_PROTO
             )
         }
     }
     return encodeCompactEnvelope(
         packet = this,
         rawContent = content.toByteArray(Charsets.UTF_8),
-        contentEncoding = WireContentEncoding.WIRE_ENCODING_UTF8_TEXT,
+        contentEncoding = WireContentEncoding.WIRE_ENCODING_UTF8_TEXT
     )
 }
 
-fun encodeCompactEnvelope(
-    packet: MeshPacket,
-    rawContent: ByteArray,
-    contentEncoding: WireContentEncoding,
-): ByteArray {
+fun encodeCompactEnvelope(packet: MeshPacket, rawContent: ByteArray, contentEncoding: WireContentEncoding): ByteArray {
     val builder = NexusWirePacket.newBuilder()
         .setType(packet.type.toWireType())
         .setSenderId(packet.senderId)
@@ -181,7 +178,7 @@ fun encodeCompactSosPayload(
     sos: SosPacketData,
     envelopeSenderId: String? = null,
     envelopeMessageId: String? = null,
-    envelopeTimestampMs: Long? = null,
+    envelopeTimestampMs: Long? = null
 ): ByteArray {
     val builder = CompactSosPayload.newBuilder()
         .setEmergencyType(sos.emergencyType.toWireEmergencyType())
@@ -218,12 +215,7 @@ fun encodeCompactSosPayload(
     return builder.build().toByteArray()
 }
 
-fun decodeCompactSosPayload(
-    bytes: ByteArray,
-    fallbackUuid: String,
-    fallbackSenderId: String,
-    fallbackTimestampMs: Long,
-): SosPacketData? {
+fun decodeCompactSosPayload(bytes: ByteArray, fallbackUuid: String, fallbackSenderId: String, fallbackTimestampMs: Long): SosPacketData? {
     return try {
         val proto = CompactSosPayload.parseFrom(bytes)
         val uuid = when {
@@ -247,7 +239,7 @@ fun decodeCompactSosPayload(
             timestamp = proto.timestampMs.takeIf { it > 0L } ?: fallbackTimestampMs,
             hopCount = proto.hopCount,
             status = proto.status.toDomainSosStatus(),
-            beaconKey = proto.beaconKey.takeIf { it.isNotBlank() },
+            beaconKey = proto.beaconKey.takeIf { it.isNotBlank() }
         )
     } catch (e: Exception) {
         Timber.w(e, "Failed to parse CompactSosPayload")
@@ -298,7 +290,7 @@ private fun decodeProtobufV1(protoBytes: ByteArray): DecodedWirePacket? {
                     bytes = rawContent,
                     fallbackUuid = messageId,
                     fallbackSenderId = originId,
-                    fallbackTimestampMs = wire.timestampMs.toLong(),
+                    fallbackTimestampMs = wire.timestampMs.toLong()
                 ) ?: return null
                 sos.toJson()
             }
@@ -321,14 +313,14 @@ private fun decodeProtobufV1(protoBytes: ByteArray): DecodedWirePacket? {
             maxHops = maxHops,
             priority = wire.priority,
             routeHistory = wire.routeHistoryList.take(MAX_ROUTE_HOPS),
-            senderName = wire.senderName,
+            senderName = wire.senderName
         )
         DecodedWirePacket(
             packet = packet,
             wireVersion = WireVersion.PROTO_V1,
             contentEncoding = wire.contentEncoding,
             rawContentBytes = rawContent,
-            offeredWireVersions = setOf(WireVersion.JSON_V0.capabilityCode, WireVersion.PROTO_V1.capabilityCode),
+            offeredWireVersions = setOf(WireVersion.JSON_V0.capabilityCode, WireVersion.PROTO_V1.capabilityCode)
         )
     } catch (e: Exception) {
         Timber.e(e, "Failed to deserialize Protobuf v1 MeshPacket")
@@ -365,7 +357,14 @@ private fun ByteArray.decodeJsonV0(): DecodedWirePacket? {
         val senderId = json.getString("senderId")
         val receiverId = json.getString("receiverId")
         val packet = MeshPacket(
-            messageId = if (json.isNull("messageId")) UUID.randomUUID().toString() else json.optString("messageId", UUID.randomUUID().toString()),
+            messageId = if (json.isNull(
+                    "messageId"
+                )
+            ) {
+                UUID.randomUUID().toString()
+            } else {
+                json.optString("messageId", UUID.randomUUID().toString())
+            },
             senderId = senderId,
             receiverId = receiverId,
             content = json.getString("content"),
@@ -377,14 +376,14 @@ private fun ByteArray.decodeJsonV0(): DecodedWirePacket? {
             maxHops = json.optInt("maxHops", 7).coerceIn(0, MAX_ROUTE_HOPS),
             priority = json.optInt("priority", 0),
             routeHistory = history,
-            senderName = if (json.isNull("senderName")) "" else json.optString("senderName", ""),
+            senderName = if (json.isNull("senderName")) "" else json.optString("senderName", "")
         )
         DecodedWirePacket(
             packet = packet,
             wireVersion = WireVersion.JSON_V0,
             contentEncoding = WireContentEncoding.WIRE_ENCODING_UTF8_TEXT,
             rawContentBytes = packet.content.toByteArray(Charsets.UTF_8),
-            offeredWireVersions = offeredCaps.ifEmpty { setOf(WireVersion.JSON_V0.capabilityCode) },
+            offeredWireVersions = offeredCaps.ifEmpty { setOf(WireVersion.JSON_V0.capabilityCode) }
         )
     } catch (e: Exception) {
         Timber.e(e, "Failed to deserialize JSON v0 MeshPacket")

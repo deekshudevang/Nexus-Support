@@ -25,12 +25,7 @@ class HardwareSosGestureDetector(
      * Feeds a key event edge for the currently selected [gesture].
      * @return `true` if a complete gesture fired on this event.
      */
-    fun onKeyEvent(
-        keyCode: Int,
-        action: Int,
-        repeatCount: Int,
-        gesture: HardwareSosGesture
-    ): Boolean {
+    fun onKeyEvent(keyCode: Int, action: Int, repeatCount: Int, gesture: HardwareSosGesture): Boolean {
         if (gesture == HardwareSosGesture.DISABLED) return false
         if (action != KeyEvent.ACTION_DOWN || repeatCount > 0) return false
         if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN && keyCode != KeyEvent.KEYCODE_VOLUME_UP) {

@@ -4,10 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.meshlink.app.crypto.storage.TinkSecureStorage
 import com.meshlink.app.domain.model.EmergencyContact
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
-import java.util.UUID
 
 /**
  * Encrypts sensitive personal medical profile fields via [TinkSecureStorage] (AES-256-GCM AEAD)
@@ -69,12 +69,14 @@ internal object MedicalProfileStore {
     fun save(context: Context, state: MedicalProfileState) {
         val contactsJson = JSONArray().apply {
             state.emergencyContacts.forEach { c ->
-                put(JSONObject().apply {
-                    put("id", c.id)
-                    put("name", c.name)
-                    put("relation", c.relation)
-                    put("phone", c.phone)
-                })
+                put(
+                    JSONObject().apply {
+                        put("id", c.id)
+                        put("name", c.name)
+                        put("relation", c.relation)
+                        put("phone", c.phone)
+                    }
+                )
             }
         }.toString()
 
@@ -88,19 +90,17 @@ internal object MedicalProfileStore {
         clearLegacyPrefs(context)
     }
 
-    private fun openSecureStorage(context: Context): TinkSecureStorage? =
-        runCatching { secureStorageOpener(context) }
-            .onFailure { e -> Timber.e(e, "MedicalProfileStore: Tink secure storage unavailable (fail-closed)") }
-            .getOrNull()
+    private fun openSecureStorage(context: Context): TinkSecureStorage? = runCatching { secureStorageOpener(context) }
+        .onFailure { e -> Timber.e(e, "MedicalProfileStore: Tink secure storage unavailable (fail-closed)") }
+        .getOrNull()
 
-    private fun defaultOpenSecureStorage(context: Context): TinkSecureStorage? =
-        runCatching {
-            val prefsCheck = context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefsCheck == null) return null
-            TinkSecureStorage(context, SECURE_PREFS_NAME, MASTER_KEY_ALIAS)
-        }.onFailure { e ->
-            Timber.e(e, "MedicalProfileStore: failed opening Tink secure storage")
-        }.getOrNull()
+    private fun defaultOpenSecureStorage(context: Context): TinkSecureStorage? = runCatching {
+        val prefsCheck = context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefsCheck == null) return null
+        TinkSecureStorage(context, SECURE_PREFS_NAME, MASTER_KEY_ALIAS)
+    }.onFailure { e ->
+        Timber.e(e, "MedicalProfileStore: failed opening Tink secure storage")
+    }.getOrNull()
 
     private fun migrateLegacyIfNeeded(context: Context, secure: TinkSecureStorage?) {
         if (secure == null) return
@@ -122,8 +122,7 @@ internal object MedicalProfileStore {
         legacyPrefs(context)?.edit()?.clear()?.apply()
     }
 
-    private fun readString(secure: TinkSecureStorage?, key: String): String? =
-        secure?.getString(key, null)
+    private fun readString(secure: TinkSecureStorage?, key: String): String? = secure?.getString(key, null)
 
     private fun legacyPrefs(context: Context): SharedPreferences? =
         runCatching { context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()

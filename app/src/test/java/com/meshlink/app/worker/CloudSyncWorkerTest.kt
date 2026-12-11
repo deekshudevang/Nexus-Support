@@ -10,6 +10,7 @@ import com.meshlink.app.domain.repository.SettingsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import javax.inject.Provider
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -20,7 +21,6 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import javax.inject.Provider
 
 class CloudSyncWorkerTest {
 
@@ -144,11 +144,13 @@ class CloudSyncWorkerTest {
         assertEquals("meshlink_gw_dev_secret", fetchRequest.getHeader("X-Gateway-Key"))
 
         coVerify(exactly = 1) {
-            locationEventDao.insertEvents(match { events ->
-                events.size == 1 &&
-                events[0].eventId == "evt-cloud-02" &&
-                events[0].syncStatus == 1
-            })
+            locationEventDao.insertEvents(
+                match { events ->
+                    events.size == 1 &&
+                        events[0].eventId == "evt-cloud-02" &&
+                        events[0].syncStatus == 1
+                }
+            )
         }
     }
 

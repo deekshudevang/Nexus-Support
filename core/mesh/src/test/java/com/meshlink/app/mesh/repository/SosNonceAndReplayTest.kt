@@ -20,6 +20,7 @@ import com.meshlink.app.mesh.routing.SeenMessageCache
 import com.meshlink.app.mesh.transport.SosBeaconCodec
 import com.meshlink.app.mesh.transport.SosNonceGenerator
 import io.mockk.mockk
+import java.util.Random
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,7 +30,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.util.Random
 
 /**
  * Proof and verification tests for Defect N4: Identity, Nonce & Replay protection.

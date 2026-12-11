@@ -1,7 +1,6 @@
 package com.meshlink.app.ai.domain
 
 import com.meshlink.app.ai.model.AiCapabilityState
-import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import kotlinx.coroutines.flow.StateFlow
 
@@ -57,10 +56,7 @@ interface OfflineAiCoordinator {
      * Schedules and executes an inference block with single-flight mutex,
      * timeout bounding, and SOS preemption checking.
      */
-    suspend fun <T> executeInference(
-        timeoutMs: Long = 120000L,
-        block: suspend () -> AiResult<T>
-    ): AiResult<T>
+    suspend fun <T> executeInference(timeoutMs: Long = 120000L, block: suspend () -> AiResult<T>): AiResult<T>
 
     /**
      * Safely unloads current model and restores the retained PREVIOUS model.

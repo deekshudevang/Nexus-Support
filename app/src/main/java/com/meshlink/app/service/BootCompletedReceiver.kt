@@ -23,8 +23,8 @@ import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.util.MeshEnvironmentChecker
 import com.meshlink.app.worker.CloudSyncWorker
 import com.meshlink.app.worker.MeshCleanupWorker
-import timber.log.Timber
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * Restores periodic WorkManager synchronization after device reboot or app update and posts an
@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
  * services directly from BOOT_COMPLETED.
  */
 class BootCompletedReceiver(
-    private val workManagerFactory: (Context) -> WorkManager,
+    private val workManagerFactory: (Context) -> WorkManager
 ) : BroadcastReceiver() {
 
     constructor() : this({ WorkManager.getInstance(it) })
@@ -54,21 +54,21 @@ class BootCompletedReceiver(
             wm.enqueueUniquePeriodicWork(
                 GatewaySyncWorker.WORK_NAME_PERIODIC,
                 ExistingPeriodicWorkPolicy.KEEP,
-                GatewaySyncWorker.buildPeriodicWorkRequest(),
+                GatewaySyncWorker.buildPeriodicWorkRequest()
             )
             wm.enqueueUniquePeriodicWork(
                 "cloud_sync",
                 ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<CloudSyncWorker>(15, TimeUnit.MINUTES)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .build(),
+                    .build()
             )
             wm.enqueueUniquePeriodicWork(
                 "mesh_cleanup",
                 ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<MeshCleanupWorker>(6, TimeUnit.HOURS)
                     .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
-                    .build(),
+                    .build()
             )
             OfflineMapSyncWorker.schedulePeriodicRefresh(context, wm)
         }.onFailure { err ->
@@ -89,7 +89,7 @@ class BootCompletedReceiver(
             val channel = NotificationChannel(
                 CHANNEL_BOOT_RECOVERY,
                 "Emergency Mesh Recovery",
-                NotificationManager.IMPORTANCE_HIGH,
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Prompts operator/user to resume emergency mesh relay after device reboot."
             }
@@ -116,7 +116,7 @@ class BootCompletedReceiver(
             context,
             NOTIFICATION_ID,
             launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_BOOT_RECOVERY)

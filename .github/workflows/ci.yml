@@ -46,11 +46,11 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
-      - name: Run JVM Unit & Room Migration Tests (Debug & Staging)
+      - name: Run JVM Unit, Migration & Kover Coverage Gate Tests (Debug & Staging)
         env:
           FUZZ_SEED: '20261208'
           FUZZ_ITERATIONS: '500'
-        run: ./gradlew testDebugUnitTest testStagingUnitTest :core:domain:test --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+        run: ./gradlew testDebugUnitTest testStagingUnitTest :core:domain:test koverVerifyDebug :core:domain:koverVerifyJvm --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Run Release Variant JVM Unit Tests
         run: ./gradlew testReleaseUnitTest -PallowUnsignedRelease --continue --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
@@ -94,8 +94,8 @@ jobs:
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Run Android Lint & Compose String Gate
-        run: ./gradlew verifyComposeStringsLint lintDebug --continue
+      - name: Run Android Lint, Kotlin Style, Detekt & Compose String Gates
+        run: ./gradlew ktlintCheck detekt verifyComposeStringsLint lintDebug --continue
 
       - name: Assemble Non-Debuggable Staging R8 APK
         run: ./gradlew assembleStaging

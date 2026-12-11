@@ -33,12 +33,7 @@ object AssignmentNotificationHelper {
         }
     }
 
-    fun showAssignmentHeadsUpNotification(
-        context: Context,
-        assignmentId: String,
-        title: String,
-        notes: String
-    ) {
+    fun showAssignmentHeadsUpNotification(context: Context, assignmentId: String, title: String, notes: String) {
         try {
             createNotificationChannel(context)
 

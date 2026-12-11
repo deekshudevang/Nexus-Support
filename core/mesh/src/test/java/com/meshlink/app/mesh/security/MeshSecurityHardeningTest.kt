@@ -18,6 +18,8 @@ import com.meshlink.app.mesh.routing.SeenMessageCache
 import com.meshlink.app.mesh.util.toMeshPacket
 import io.mockk.every
 import io.mockk.mockk
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -25,8 +27,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
 
 /**
  * Mesh Security Hardening Acceptance Suite (Requirement C).
@@ -146,7 +146,8 @@ class MeshSecurityHardeningTest {
             messageId = "LOOP_MSG_001",
             hopCount = 3,
             maxHops = 7,
-            routeHistory = listOf("PEER_B", myDeviceId, "PEER_D") // Already passed through myDeviceId!
+            // Already passed through myDeviceId!
+            routeHistory = listOf("PEER_B", myDeviceId, "PEER_D")
         )
 
         val result = meshRouter.route("ep_b", loopingPacket, emptyMap())
@@ -168,7 +169,7 @@ class MeshSecurityHardeningTest {
         for (sample in corruptedJsonSamples) {
             val parsed = try {
                 sample.toMeshPacket()
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
             // Must either parse validly or return null without throwing unhandled exceptions

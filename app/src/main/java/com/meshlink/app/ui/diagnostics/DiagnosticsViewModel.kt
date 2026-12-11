@@ -12,13 +12,13 @@ import com.meshlink.app.util.MeshEnvironmentChecker
 import com.meshlink.app.util.MeshEnvironmentStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import javax.inject.Inject
 
 data class DiagnosticsUiState(
     val activeConnections: Int = 0,
@@ -66,13 +66,16 @@ class DiagnosticsViewModel @Inject constructor(
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val connStates = values[0] as Map<String, ConnectionState>
+
         @Suppress("UNCHECKED_CAST")
         val graph = values[1] as Map<String, Map<String, com.meshlink.app.domain.model.DomainLink>>
         val scanStrategy = values[2] as com.meshlink.app.domain.model.ScanStrategy
         val pendingCount = values[3] as Int
+
         @Suppress("UNCHECKED_CAST")
         val discovered = values[4] as List<DiscoveredDevice>
         val snapshot = values[5] as com.meshlink.app.domain.model.MeshDiagnosticsSnapshot
+
         @Suppress("UNCHECKED_CAST")
         val sasMap = values[6] as Map<String, String>
 

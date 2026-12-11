@@ -68,17 +68,15 @@ object ModelRuntimeCompatibility {
     /**
      * Checks whether the given format is supported by the target runtime.
      */
-    fun isFormatSupportedByRuntime(
-        format: ModelContainerFormat,
-        runtime: SupportedAiRuntime = CURRENT_PACKAGED_RUNTIME
-    ): Boolean = when (runtime) {
-        SupportedAiRuntime.TASKS_GENAI -> {
-            format == ModelContainerFormat.MEDIAPIPE_TASK || format == ModelContainerFormat.TFLITE_FLATBUFFER
+    fun isFormatSupportedByRuntime(format: ModelContainerFormat, runtime: SupportedAiRuntime = CURRENT_PACKAGED_RUNTIME): Boolean =
+        when (runtime) {
+            SupportedAiRuntime.TASKS_GENAI -> {
+                format == ModelContainerFormat.MEDIAPIPE_TASK || format == ModelContainerFormat.TFLITE_FLATBUFFER
+            }
+            SupportedAiRuntime.LITERT_LM -> {
+                format == ModelContainerFormat.LITERT_LM_CONTAINER
+            }
         }
-        SupportedAiRuntime.LITERT_LM -> {
-            format == ModelContainerFormat.LITERT_LM_CONTAINER
-        }
-    }
 
     /**
      * Inspects binary magic bytes to verify file is not corrupted or truncated.
@@ -94,18 +92,24 @@ object ModelRuntimeCompatibility {
             when (format) {
                 ModelContainerFormat.MEDIAPIPE_TASK -> {
                     // MediaPipe task bundles are zip archives
-                    (header[0] == ZIP_LOCAL_HEADER[0] && header[1] == ZIP_LOCAL_HEADER[1] &&
-                     header[2] == ZIP_LOCAL_HEADER[2] && header[3] == ZIP_LOCAL_HEADER[3]) ||
-                    (header[0] == ZIP_EMPTY_HEADER[0] && header[1] == ZIP_EMPTY_HEADER[1] &&
-                     header[2] == ZIP_EMPTY_HEADER[2] && header[3] == ZIP_EMPTY_HEADER[3]) ||
-                    (header[0] == ZIP_SPANNED_HEADER[0] && header[1] == ZIP_SPANNED_HEADER[1] &&
-                     header[2] == ZIP_SPANNED_HEADER[2] && header[3] == ZIP_SPANNED_HEADER[3])
+                    (
+                        header[0] == ZIP_LOCAL_HEADER[0] && header[1] == ZIP_LOCAL_HEADER[1] &&
+                            header[2] == ZIP_LOCAL_HEADER[2] && header[3] == ZIP_LOCAL_HEADER[3]
+                        ) ||
+                        (
+                            header[0] == ZIP_EMPTY_HEADER[0] && header[1] == ZIP_EMPTY_HEADER[1] &&
+                                header[2] == ZIP_EMPTY_HEADER[2] && header[3] == ZIP_EMPTY_HEADER[3]
+                            ) ||
+                        (
+                            header[0] == ZIP_SPANNED_HEADER[0] && header[1] == ZIP_SPANNED_HEADER[1] &&
+                                header[2] == ZIP_SPANNED_HEADER[2] && header[3] == ZIP_SPANNED_HEADER[3]
+                            )
                 }
                 ModelContainerFormat.TFLITE_FLATBUFFER -> {
                     if (bytesRead < 8) return false
                     // FlatBuffers have file identifier at offset 4..7
                     header[4] == TFLITE_MAGIC[0] && header[5] == TFLITE_MAGIC[1] &&
-                    header[6] == TFLITE_MAGIC[2] && header[7] == TFLITE_MAGIC[3]
+                        header[6] == TFLITE_MAGIC[2] && header[7] == TFLITE_MAGIC[3]
                 }
                 ModelContainerFormat.LITERT_LM_CONTAINER -> {
                     // LiteRT-LM containers typically begin with custom signature or zip/flatbuffer
@@ -180,7 +184,9 @@ object ModelRuntimeCompatibility {
             AiResult.Success(Unit)
         } else {
             AiResult.Failure(
-                AiError.Unsupported("Unknown or unsupported model architecture '$modelId'. Only verified Gemma 3 architectures are supported.")
+                AiError.Unsupported(
+                    "Unknown or unsupported model architecture '$modelId'. Only verified Gemma 3 architectures are supported."
+                )
             )
         }
     }

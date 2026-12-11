@@ -14,15 +14,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.meshlink.app.MainActivity
+import com.meshlink.app.data.di.RepositoryModule
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.repository.DeviceRepository
+import com.meshlink.app.domain.repository.EmergencyGuideRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
 import com.meshlink.app.domain.repository.UserProfileManager
-import com.meshlink.app.domain.repository.EmergencyGuideRepository
-import com.meshlink.app.data.di.RepositoryModule
 import com.meshlink.app.mesh.di.NearbyBindModule
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -30,13 +30,13 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
 import io.mockk.every
 import io.mockk.mockk
+import java.net.URLEncoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.net.URLEncoder
 
 @HiltAndroidTest
 @UninstallModules(RepositoryModule::class, NearbyBindModule::class)
@@ -81,14 +81,11 @@ class ChatScreenTest {
         hiltRule.inject()
         every { nearbyRepo.connectionStates } returns MutableStateFlow(emptyMap())
         every { nearbyRepo.peerDeviceIdForEndpoint(any()) } returns null
-        every { nearbyRepo.currentEndpointForName(any()) }  returns null
+        every { nearbyRepo.currentEndpointForName(any()) } returns null
         every { messageRepo.getMessagesByConversation(any()) } returns flowOf(emptyList())
     }
 
-    private fun launchChatScreen(
-        connectionState: ConnectionState = ConnectionState.IDLE,
-        messages: List<Message> = emptyList()
-    ) {
+    private fun launchChatScreen(connectionState: ConnectionState = ConnectionState.IDLE, messages: List<Message> = emptyList()) {
         every { nearbyRepo.connectionStates } returns MutableStateFlow(
             mapOf(testEndpointId to connectionState)
         )
@@ -96,13 +93,19 @@ class ChatScreenTest {
 
         composeRule.setContent {
             val navController = rememberNavController()
-            val encodedName   = URLEncoder.encode(testDeviceName, "UTF-8")
+            val encodedName = URLEncoder.encode(testDeviceName, "UTF-8")
             NavHost(navController = navController, startDestination = "chat") {
                 composable(
-                    route     = "chat",
+                    route = "chat",
                     arguments = listOf(
-                        navArgument("deviceId")   { type = NavType.StringType; defaultValue = testEndpointId },
-                        navArgument("deviceName") { type = NavType.StringType; defaultValue = encodedName }
+                        navArgument("deviceId") {
+                            type = NavType.StringType
+                            defaultValue = testEndpointId
+                        },
+                        navArgument("deviceName") {
+                            type = NavType.StringType
+                            defaultValue = encodedName
+                        }
                     )
                 ) {
                     val viewModel: ChatViewModel = androidx.hilt.navigation.compose.hiltViewModel()
@@ -139,12 +142,12 @@ class ChatScreenTest {
     @Test
     fun sentMessage_isDisplayedInList() {
         val msg = Message(
-            id         = "msg-1",
-            senderId   = testEndpointId,
+            id = "msg-1",
+            senderId = testEndpointId,
             receiverId = "local",
             ciphertext = "Hello MeshLink!".toByteArray(),
-            timestamp  = System.currentTimeMillis(),
-            delivered  = false
+            timestamp = System.currentTimeMillis(),
+            delivered = false
         )
         launchChatScreen(messages = listOf(msg))
         composeRule.onNodeWithText("Hello MeshLink!").assertIsDisplayed()
@@ -153,12 +156,12 @@ class ChatScreenTest {
     @Test
     fun receivedMessage_isDisplayedInList() {
         val msg = Message(
-            id         = "msg-2",
-            senderId   = "other-device",
+            id = "msg-2",
+            senderId = "other-device",
             receiverId = testEndpointId,
             ciphertext = "Hey there!".toByteArray(),
-            timestamp  = System.currentTimeMillis(),
-            delivered  = true
+            timestamp = System.currentTimeMillis(),
+            delivered = true
         )
         launchChatScreen(messages = listOf(msg))
         composeRule.onNodeWithText("Hey there!").assertIsDisplayed()

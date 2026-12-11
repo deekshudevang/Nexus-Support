@@ -7,16 +7,16 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
 import okhttp3.CertificatePinner
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okio.Buffer
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import java.security.MessageDigest
-import java.util.UUID
-import java.util.concurrent.TimeUnit
-import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -31,12 +31,7 @@ object NetworkModule {
     }
 
     @androidx.annotation.VisibleForTesting
-    fun buildCertificatePinner(
-        host: String,
-        primaryPin: String,
-        backupPin: String,
-        enforcePinning: Boolean
-    ): CertificatePinner? {
+    fun buildCertificatePinner(host: String, primaryPin: String, backupPin: String, enforcePinning: Boolean): CertificatePinner? {
         if (!enforcePinning) return null
         val cleanHost = host.trim()
         val cleanPrimary = primaryPin.trim()
@@ -45,7 +40,9 @@ object NetworkModule {
         require(cleanPrimary.startsWith("sha256/") && cleanPrimary.length > 16 && !isPlaceholderPin(cleanPrimary)) {
             "Primary TLS SPKI pin must be a real non-placeholder sha256/... pin"
         }
-        require(cleanBackup.startsWith("sha256/") && cleanBackup.length > 16 && cleanBackup != cleanPrimary && !isPlaceholderPin(cleanBackup)) {
+        require(
+            cleanBackup.startsWith("sha256/") && cleanBackup.length > 16 && cleanBackup != cleanPrimary && !isPlaceholderPin(cleanBackup)
+        ) {
             "Backup TLS SPKI pin must be a real distinct non-placeholder sha256/... pin"
         }
         return CertificatePinner.Builder()
@@ -53,27 +50,22 @@ object NetworkModule {
             .build()
     }
 
-    private fun defaultCertificatePinner(): CertificatePinner? =
-        buildCertificatePinner(
-            host = BuildConfig.TLS_PIN_HOST,
-            primaryPin = BuildConfig.TLS_PIN_PRIMARY,
-            backupPin = BuildConfig.TLS_PIN_BACKUP,
-            enforcePinning = BuildConfig.ENABLE_TLS_PINNING
-        )
+    private fun defaultCertificatePinner(): CertificatePinner? = buildCertificatePinner(
+        host = BuildConfig.TLS_PIN_HOST,
+        primaryPin = BuildConfig.TLS_PIN_PRIMARY,
+        backupPin = BuildConfig.TLS_PIN_BACKUP,
+        enforcePinning = BuildConfig.ENABLE_TLS_PINNING
+    )
 
-    fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient =
-        buildOkHttpClient(
-            settingsRepository = settingsRepository,
-            keyProvider = null,
-            certificatePinner = defaultCertificatePinner()
-        )
+    fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient = buildOkHttpClient(
+        settingsRepository = settingsRepository,
+        keyProvider = null,
+        certificatePinner = defaultCertificatePinner()
+    )
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(
-        settingsRepository: SettingsRepository,
-        keyProvider: KeyProvider
-    ): OkHttpClient = buildOkHttpClient(
+    fun provideOkHttpClient(settingsRepository: SettingsRepository, keyProvider: KeyProvider): OkHttpClient = buildOkHttpClient(
         settingsRepository = settingsRepository,
         keyProvider = keyProvider,
         certificatePinner = defaultCertificatePinner()
@@ -107,10 +99,12 @@ object NetworkModule {
                 val original = chain.request()
                 val targetBaseStr = settingsRepository.getEffectiveBackendBaseUrl()
                     .ifBlank { BuildConfig.BACKEND_BASE_URL }
+
                 @Suppress("DEPRECATION")
                 val targetBase = HttpUrl.parse(targetBaseStr)
 
                 val requestBuilder = original.newBuilder()
+
                 @Suppress("DEPRECATION")
                 val origUrl = original.url()
                 var resolvedUrl = origUrl
@@ -155,6 +149,7 @@ object NetworkModule {
                             .joinToString("") { "%02x".format(it) }
                         val ts = (System.currentTimeMillis() / 1000L).toString()
                         val nonce = UUID.randomUUID().toString()
+
                         @Suppress("DEPRECATION")
                         val path = resolvedUrl.encodedPath()
                         val canonical = "${original.method().uppercase()}:$path:$ts:$nonce:$bodyHashHex"

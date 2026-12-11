@@ -21,7 +21,7 @@ class SosBeaconCodecTest {
 
         val decoded = SosBeaconCodec.decode(encoded)
         assertNotNull(decoded)
-        
+
         // Use a small delta for float comparison
         assertEquals(37.7749f, decoded!!.latitude!!, 0.001f)
         assertEquals(-122.4194f, decoded.longitude!!, 0.001f)
@@ -44,10 +44,10 @@ class SosBeaconCodecTest {
             emergencyType = SosBeaconCodec.EmergencyType.OTHER,
             severity = 1
         )
-        
+
         // Corrupt a byte in the payload
         encoded[5] = (encoded[5].toInt() xor 0xFF).toByte()
-        
+
         assertNull(SosBeaconCodec.decode(encoded))
     }
 

@@ -1,12 +1,11 @@
 package com.meshlink.app.ui.home
 
-import androidx.compose.material.icons.automirrored.filled.Assignment
-import androidx.compose.material.icons.filled.Info
-import com.meshlink.app.ui.components.EmptyStateView
-import com.meshlink.app.ui.components.NexusCard
-
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import com.meshlink.app.ui.components.bounceClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,12 +45,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meshlink.app.R
+import com.meshlink.app.ui.components.EmptyStateView
 import com.meshlink.app.ui.components.MeshAvatar
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import com.meshlink.app.ui.components.bounceClick
 
 @Composable
 fun HomeScreen(
@@ -61,10 +59,10 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
-    val peerCount     by viewModel.peerCount.collectAsStateWithLifecycle()
-    val pendingCount  by viewModel.pendingMessageCount.collectAsStateWithLifecycle()
-    val scanStrategy  by viewModel.scanStrategy.collectAsStateWithLifecycle()
-    val networkState  by viewModel.networkState.collectAsStateWithLifecycle()
+    val peerCount by viewModel.peerCount.collectAsStateWithLifecycle()
+    val pendingCount by viewModel.pendingMessageCount.collectAsStateWithLifecycle()
+    val scanStrategy by viewModel.scanStrategy.collectAsStateWithLifecycle()
+    val networkState by viewModel.networkState.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -85,7 +83,7 @@ fun HomeScreen(
                     val broadcast = conversations.first()
                     BroadcastChannelRow(
                         conversation = broadcast,
-                        onClick      = { onConversationClick(broadcast.deviceId, broadcast.deviceName) }
+                        onClick = { onConversationClick(broadcast.deviceId, broadcast.deviceName) }
                     )
                     Divider()
                 } else {
@@ -94,13 +92,13 @@ fun HomeScreen(
                 }
             }
 
-            item { 
+            item {
                 NetworkStatusSection(
-                    peerCount = peerCount, 
+                    peerCount = peerCount,
                     pendingCount = pendingCount,
                     networkState = networkState,
                     onResumeClick = { viewModel.forceResumeScanning() }
-                ) 
+                )
                 Divider()
             }
             item { AssignmentsBannerButton(onClick = onAssignmentsClick) }
@@ -121,8 +119,8 @@ fun HomeScreen(
                 items(conversations.drop(1).ifEmpty { conversations }, key = { it.deviceId }) { conv ->
                     ActiveChannelRow(
                         conversation = conv,
-                        isOnline     = conv.isOnline,
-                        onClick      = { onConversationClick(conv.deviceId, conv.deviceName) }
+                        isOnline = conv.isOnline,
+                        onClick = { onConversationClick(conv.deviceId, conv.deviceName) }
                     )
                     Divider()
                 }
@@ -156,7 +154,7 @@ private fun ChatListHeader(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment     = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         val (headerColor, headerText) = when (networkState) {
@@ -168,19 +166,19 @@ private fun ChatListHeader(
         }
 
         Row(
-            verticalAlignment     = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 Icons.Default.WifiTethering,
                 contentDescription = null,
-                tint     = headerColor,
+                tint = headerColor,
                 modifier = Modifier.size(22.dp)
             )
             Text(
-                text       = headerText,
-                style      = MaterialTheme.typography.titleMedium,
-                color      = headerColor,
+                text = headerText,
+                style = MaterialTheme.typography.titleMedium,
+                color = headerColor,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.sp
             )
@@ -195,7 +193,7 @@ private fun ChatListHeader(
                 Icon(
                     Icons.Default.Edit,
                     contentDescription = stringResource(R.string.home_edit_profile_cd),
-                    tint     = MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -206,11 +204,11 @@ private fun ChatListHeader(
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text          = text,
-        style         = MaterialTheme.typography.labelLarge,
-        color         = MaterialTheme.colorScheme.onSurfaceVariant,
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         letterSpacing = 1.sp,
-        modifier      = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
     )
 }
 
@@ -219,10 +217,12 @@ private fun BroadcastChannelRow(conversation: Conversation, onClick: () -> Unit)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (conversation.isSos) MaterialTheme.colorScheme.error.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant)
+            .background(
+                if (conversation.isSos) MaterialTheme.colorScheme.error.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant
+            )
             .bounceClick(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment     = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box {
@@ -232,9 +232,9 @@ private fun BroadcastChannelRow(conversation: Conversation, onClick: () -> Unit)
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text       = conversation.deviceName,
-                    style      = MaterialTheme.typography.titleSmall,
-                    color      = if (conversation.isSos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    text = conversation.deviceName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (conversation.isSos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (conversation.isSos) {
@@ -242,22 +242,28 @@ private fun BroadcastChannelRow(conversation: Conversation, onClick: () -> Unit)
                         shape = RoundedCornerShape(4.dp),
                         color = MaterialTheme.colorScheme.error
                     ) {
-                        Text(stringResource(R.string.nav_sos), color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
+                        Text(
+                            stringResource(R.string.nav_sos),
+                            color = MaterialTheme.colorScheme.onError,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(3.dp))
             Text(
-                text     = conversation.lastMessage,
-                style    = MaterialTheme.typography.bodySmall,
-                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = conversation.lastMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
         Text(
-            text  = conversation.formattedTime,
+            text = conversation.formattedTime,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -281,12 +287,7 @@ private fun EmptyBroadcastRow() {
 }
 
 @Composable
-private fun NetworkStatusSection(
-    peerCount: Int, 
-    pendingCount: Int,
-    networkState: MeshNetworkState,
-    onResumeClick: () -> Unit
-) {
+private fun NetworkStatusSection(peerCount: Int, pendingCount: Int, networkState: MeshNetworkState, onResumeClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -294,21 +295,21 @@ private fun NetworkStatusSection(
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Text(
-            text          = stringResource(R.string.home_network_status),
-            style         = MaterialTheme.typography.labelLarge,
-            color         = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = stringResource(R.string.home_network_status),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             letterSpacing = 1.sp
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text       = stringResource(R.string.home_peers_upper, peerCount),
-            style      = MaterialTheme.typography.displayMedium,
-            color      = MaterialTheme.colorScheme.primary,
+            text = stringResource(R.string.home_peers_upper, peerCount),
+            style = MaterialTheme.typography.displayMedium,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.ExtraBold
         )
         Spacer(Modifier.height(6.dp))
         Row(
-            verticalAlignment     = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val (statusColor, statusText) = when (networkState) {
@@ -325,18 +326,18 @@ private fun NetworkStatusSection(
                     .background(statusColor)
             )
             Text(
-                text       = statusText,
-                style      = MaterialTheme.typography.labelLarge,
-                color      = statusColor,
+                text = statusText,
+                style = MaterialTheme.typography.labelLarge,
+                color = statusColor,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp
             )
         }
-        
+
         if (pendingCount > 0) {
             Spacer(Modifier.height(6.dp))
             Row(
-                verticalAlignment     = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
@@ -346,15 +347,15 @@ private fun NetworkStatusSection(
                         .background(MaterialTheme.colorScheme.secondary)
                 )
                 Text(
-                    text       = stringResource(R.string.home_pending_store_forward, pendingCount),
-                    style      = MaterialTheme.typography.labelLarge,
-                    color      = MaterialTheme.colorScheme.secondary,
+                    text = stringResource(R.string.home_pending_store_forward, pendingCount),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp
                 )
             }
         }
-        
+
         AnimatedVisibility(
             visible = networkState == MeshNetworkState.PAUSED,
             enter = fadeIn() + expandVertically(),
@@ -485,33 +486,33 @@ private fun BroadcastToAllButton(onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.secondary
     ) {
         Row(
-            modifier              = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment     = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Icon(
                 Icons.Default.WifiTethering,
                 contentDescription = null,
-                tint     = MaterialTheme.colorScheme.onSecondary,
+                tint = MaterialTheme.colorScheme.onSecondary,
                 modifier = Modifier.size(24.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text       = stringResource(R.string.home_broadcast_to_all),
-                    style      = MaterialTheme.typography.titleSmall,
-                    color      = MaterialTheme.colorScheme.onSecondary,
+                    text = stringResource(R.string.home_broadcast_to_all),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondary,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text  = stringResource(R.string.home_alert_all_range),
+                    text = stringResource(R.string.home_alert_all_range),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f)
                 )
             }
             Text(
-                text       = "›",
-                color      = MaterialTheme.colorScheme.onSecondary,
-                fontSize   = 24.sp,
+                text = "›",
+                color = MaterialTheme.colorScheme.onSecondary,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Light
             )
         }
@@ -519,11 +520,7 @@ private fun BroadcastToAllButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ActiveChannelRow(
-    conversation: Conversation,
-    isOnline:     Boolean,
-    onClick:      () -> Unit
-) {
+private fun ActiveChannelRow(conversation: Conversation, isOnline: Boolean, onClick: () -> Unit) {
     val bgColor = if (conversation.isSos) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else Color.Transparent
     Row(
         modifier = Modifier
@@ -531,7 +528,7 @@ private fun ActiveChannelRow(
             .background(bgColor)
             .bounceClick(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment     = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box {
@@ -548,8 +545,11 @@ private fun ActiveChannelRow(
                         .size(9.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isOnline) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.outline
+                            if (isOnline) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            }
                         )
                         .align(Alignment.Center)
                 )
@@ -558,15 +558,15 @@ private fun ActiveChannelRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Row(
-                modifier              = Modifier.fillMaxWidth(),
-                verticalAlignment     = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text       = conversation.deviceName,
-                        style      = MaterialTheme.typography.titleSmall,
-                        color      = if (conversation.isSos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        text = conversation.deviceName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (conversation.isSos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (conversation.isSos) {
@@ -574,7 +574,13 @@ private fun ActiveChannelRow(
                             shape = RoundedCornerShape(4.dp),
                             color = MaterialTheme.colorScheme.error
                         ) {
-                            Text(stringResource(R.string.nav_sos), color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontWeight = FontWeight.Bold)
+                            Text(
+                                stringResource(R.string.nav_sos),
+                                color = MaterialTheme.colorScheme.onError,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -584,16 +590,16 @@ private fun ActiveChannelRow(
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            text     = stringResource(R.string.common_offline),
-                            style    = MaterialTheme.typography.labelSmall,
-                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = stringResource(R.string.common_offline),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             letterSpacing = 0.5.sp
                         )
                     }
                 } else {
                     Text(
-                        text  = conversation.formattedTime,
+                        text = conversation.formattedTime,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -601,10 +607,13 @@ private fun ActiveChannelRow(
             }
             Spacer(Modifier.height(3.dp))
             Text(
-                text     = conversation.lastMessage,
-                style    = MaterialTheme.typography.bodySmall,
-                color    = if (isOnline) MaterialTheme.colorScheme.onSurfaceVariant
-                           else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                text = conversation.lastMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isOnline) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

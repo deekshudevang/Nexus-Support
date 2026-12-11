@@ -5,7 +5,6 @@ import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.ai.model.ModelManifest
 import java.io.File
 
-
 enum class ModelSlotRole {
     ACTIVE,
     STAGED,
@@ -39,11 +38,7 @@ interface ModelAssetManager {
      * Imports a model binary from an external URI (Storage Access Framework)
      * using atomic write to temporary file followed by SHA-256 verification.
      */
-    suspend fun importModelFromUri(
-        sourceUri: Uri,
-        expectedSha256: String,
-        manifest: ModelManifest? = null
-    ): AiResult<File>
+    suspend fun importModelFromUri(sourceUri: Uri, expectedSha256: String, manifest: ModelManifest? = null): AiResult<File>
 
     /**
      * Computes the SHA-256 checksum of the target file using buffered streaming.
@@ -90,10 +85,7 @@ interface ModelAssetManager {
      * overwriting the active baseline model. Verifies storage space, computes SHA-256,
      * and validates format.
      */
-    suspend fun stageCandidateFromUri(
-        sourceUri: Uri,
-        expectedSha256: String = ""
-    ): AiResult<File>
+    suspend fun stageCandidateFromUri(sourceUri: Uri, expectedSha256: String = ""): AiResult<File>
 
     /**
      * Validates and activates the currently staged candidate model.

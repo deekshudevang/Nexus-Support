@@ -2,14 +2,14 @@ package com.meshlink.app.monitoring
 
 import com.meshlink.app.domain.monitoring.ErrorReporter
 import com.meshlink.app.domain.repository.SettingsRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Privacy-respecting crash/error reporter scaffolding.

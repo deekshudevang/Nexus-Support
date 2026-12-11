@@ -8,8 +8,10 @@ import com.meshlink.app.data.security.SecureDbPassphraseProvider
 import com.meshlink.app.domain.model.SyncTelemetry
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import okhttp3.MediaType
 import okhttp3.Protocol
@@ -24,44 +26,43 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.security.KeyPair
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class NetworkAndPassphraseRegressionTest {
 
+    private class FakeSettingsRepository : SettingsRepository {
+        override val useNearby: Flow<Boolean> = flowOf(true)
+        override val useMeshtastic: Flow<Boolean> = flowOf(false)
+        override val batteryOptimization: Flow<Boolean> = flowOf(true)
+        override val crashReportingOptIn: Flow<Boolean> = flowOf(false)
+        override val themeMode: Flow<ThemeMode> = flowOf(ThemeMode.DARK)
+        override val autoDownloadOfflineMaps: Flow<Boolean> = flowOf(false)
+        override val offlineMapWifiOnly: Flow<Boolean> = flowOf(true)
+        override val offlineMapRadiusKm: Flow<Int> = flowOf(15)
+        override val offlineMapCacheMaxMb: Flow<Int> = flowOf(512)
+        override val backendBaseUrl: Flow<String> = flowOf("https://ops.meshlink.example/")
+        override val gatewayKey: Flow<String> = flowOf("secret-gateway-key")
+        override val syncTelemetry: Flow<SyncTelemetry> = flowOf(SyncTelemetry())
+        override fun getEffectiveBackendBaseUrl(): String = "https://ops.meshlink.example/"
+        override fun getEffectiveGatewayKey(): String = "secret-gateway-key"
+        override suspend fun setUseNearby(enabled: Boolean) {}
+        override suspend fun setUseMeshtastic(enabled: Boolean) {}
+        override suspend fun setBatteryOptimization(enabled: Boolean) {}
+        override suspend fun setCrashReportingOptIn(optIn: Boolean) {}
+        override suspend fun setThemeMode(mode: ThemeMode) {}
+        override suspend fun setAutoDownloadOfflineMaps(enabled: Boolean) {}
+        override suspend fun setOfflineMapWifiOnly(wifiOnly: Boolean) {}
+        override suspend fun setOfflineMapRadiusKm(radiusKm: Int) {}
+        override suspend fun setOfflineMapCacheMaxMb(maxMb: Int) {}
+        override suspend fun setBackendBaseUrl(url: String) {}
+        override suspend fun setGatewayKey(key: String) {}
+        override suspend fun recordSyncResult(timestampMs: Long, success: Boolean, syncedCount: Int, httpStatus: Int?, error: String?) {}
+    }
+
     @Test
     fun okHttpClient_scopesBackendAuthHeadersOnlyToConfiguredHost() {
-        val fakeSettings = object : SettingsRepository {
-            override val useNearby: Flow<Boolean> = flowOf(true)
-            override val useMeshtastic: Flow<Boolean> = flowOf(false)
-            override val batteryOptimization: Flow<Boolean> = flowOf(true)
-            override val crashReportingOptIn: Flow<Boolean> = flowOf(false)
-            override val themeMode: Flow<ThemeMode> = flowOf(ThemeMode.DARK)
-            override val autoDownloadOfflineMaps: Flow<Boolean> = flowOf(false)
-            override val offlineMapWifiOnly: Flow<Boolean> = flowOf(true)
-            override val offlineMapRadiusKm: Flow<Int> = flowOf(15)
-            override val offlineMapCacheMaxMb: Flow<Int> = flowOf(512)
-            override val backendBaseUrl: Flow<String> = flowOf("https://ops.meshlink.example/")
-            override val gatewayKey: Flow<String> = flowOf("secret-gateway-key")
-            override val syncTelemetry: Flow<SyncTelemetry> = flowOf(SyncTelemetry())
-            override fun getEffectiveBackendBaseUrl(): String = "https://ops.meshlink.example/"
-            override fun getEffectiveGatewayKey(): String = "secret-gateway-key"
-            override suspend fun setUseNearby(enabled: Boolean) {}
-            override suspend fun setUseMeshtastic(enabled: Boolean) {}
-            override suspend fun setBatteryOptimization(enabled: Boolean) {}
-            override suspend fun setCrashReportingOptIn(optIn: Boolean) {}
-            override suspend fun setThemeMode(mode: ThemeMode) {}
-            override suspend fun setAutoDownloadOfflineMaps(enabled: Boolean) {}
-            override suspend fun setOfflineMapWifiOnly(wifiOnly: Boolean) {}
-            override suspend fun setOfflineMapRadiusKm(radiusKm: Int) {}
-            override suspend fun setOfflineMapCacheMaxMb(maxMb: Int) {}
-            override suspend fun setBackendBaseUrl(url: String) {}
-            override suspend fun setGatewayKey(key: String) {}
-            override suspend fun recordSyncResult(timestampMs: Long, success: Boolean, syncedCount: Int, httpStatus: Int?, error: String?) {}
-        }
+        val fakeSettings = FakeSettingsRepository()
 
         val kpg = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
         val kp = kpg.generateKeyPair()

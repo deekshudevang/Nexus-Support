@@ -6,11 +6,11 @@ import com.meshlink.app.data.local.mapper.toDomain
 import com.meshlink.app.data.local.mapper.toEntity
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.SosRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 class SosRepositoryImpl @Inject constructor(
@@ -21,17 +21,13 @@ class SosRepositoryImpl @Inject constructor(
     private val localDeviceId: String
         get() = keyProvider.deviceId
 
-    override fun getAllSosPackets(): Flow<List<SosPacketData>> =
-        sosPacketDao.getAll().map { list -> list.map { it.toDomain() } }
+    override fun getAllSosPackets(): Flow<List<SosPacketData>> = sosPacketDao.getAll().map { list -> list.map { it.toDomain() } }
 
-    override suspend fun getSosByUuid(uuid: String): SosPacketData? =
-        sosPacketDao.getByUuid(uuid)?.toDomain()
+    override suspend fun getSosByUuid(uuid: String): SosPacketData? = sosPacketDao.getByUuid(uuid)?.toDomain()
 
-    override suspend fun getActiveLocalSos(): SosPacketData? =
-        sosPacketDao.getActiveLocal(localDeviceId)?.toDomain()
+    override suspend fun getActiveLocalSos(): SosPacketData? = sosPacketDao.getActiveLocal(localDeviceId)?.toDomain()
 
-    override fun getActiveLocalSosFlow(): Flow<SosPacketData?> =
-        sosPacketDao.getActiveLocalFlow(localDeviceId).map { it?.toDomain() }
+    override fun getActiveLocalSosFlow(): Flow<SosPacketData?> = sosPacketDao.getActiveLocalFlow(localDeviceId).map { it?.toDomain() }
 
     override suspend fun enqueueSos(sos: SosPacketData): Boolean {
         // Idempotency check: If an entry with this UUID already exists, suppress duplicate insertion
@@ -49,7 +45,10 @@ class SosRepositoryImpl @Inject constructor(
             sosPacketDao.deleteOldest(overflow)
             val remaining = sosPacketDao.getTotalCount()
             if (remaining >= MAX_SOS_CAPACITY) {
-                Timber.w("SosRepositoryImpl: capacity ($remaining/$MAX_SOS_CAPACITY) exceeded by protected unsynced/active SOS rows; allowing overflow")
+                Timber.w(
+                    "SosRepositoryImpl: capacity ($remaining/$MAX_SOS_CAPACITY) exceeded by protected " +
+                        "unsynced/active SOS rows; allowing overflow"
+                )
             }
         }
 
@@ -81,12 +80,7 @@ class SosRepositoryImpl @Inject constructor(
         sosPacketDao.updateStatus(uuid, SosPacketData.SosStatus.CANCELLED.name)
     }
 
-    override suspend fun updateSosCoordinates(
-        uuid: String,
-        latitude: Double,
-        longitude: Double,
-        updatedMessage: String
-    ): Boolean {
+    override suspend fun updateSosCoordinates(uuid: String, latitude: Double, longitude: Double, updatedMessage: String): Boolean {
         return sosPacketDao.updateCoordinatesIfActive(uuid, latitude, longitude, updatedMessage) > 0
     }
 

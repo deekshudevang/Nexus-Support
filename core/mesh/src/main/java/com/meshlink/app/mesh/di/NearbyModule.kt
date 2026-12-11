@@ -25,13 +25,11 @@ object NearbyProvideModule {
 
     @Provides
     @Singleton
-    fun provideConnectionsClient(@ApplicationContext context: Context): ConnectionsClient =
-        Nearby.getConnectionsClient(context)
+    fun provideConnectionsClient(@ApplicationContext context: Context): ConnectionsClient = Nearby.getConnectionsClient(context)
 
     @Provides
     @Singleton
-    fun provideNearbyClient(connectionsClient: ConnectionsClient): NearbyClient =
-        GoogleNearbyClient(connectionsClient)
+    fun provideNearbyClient(connectionsClient: ConnectionsClient): NearbyClient = GoogleNearbyClient(connectionsClient)
 
     @Provides
     @Named("autoConnectOnDiscovery")
@@ -68,8 +66,7 @@ object NearbyProvideModule {
 
     @Provides
     @Singleton
-    fun provideSosNonceGenerator(@ApplicationContext context: Context): com.meshlink.app.mesh.transport.SosNonceGenerator =
-        com.meshlink.app.mesh.transport.SosNonceGenerator(context)
+    fun provideSosNonceGenerator(): com.meshlink.app.mesh.transport.SosNonceGenerator = com.meshlink.app.mesh.transport.SosNonceGenerator()
 
     @Provides
     @Singleton
@@ -82,8 +79,7 @@ object NearbyProvideModule {
     @Singleton
     fun provideSosBeaconAuthenticator(
         keyStore: com.meshlink.app.mesh.transport.SosBeaconKeyStore
-    ): com.meshlink.app.mesh.transport.SosBeaconAuthenticator =
-        com.meshlink.app.mesh.transport.SosBeaconAuthenticator(keyStore)
+    ): com.meshlink.app.mesh.transport.SosBeaconAuthenticator = com.meshlink.app.mesh.transport.SosBeaconAuthenticator(keyStore)
 
     @Provides
     @Singleton

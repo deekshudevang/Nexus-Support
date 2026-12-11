@@ -4,15 +4,15 @@ import android.util.Base64
 import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.repository.DeviceRepository
-import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.UUID
 import javax.crypto.Mac
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
-import java.util.UUID
+import timber.log.Timber
 
 /**
  * Manages the ECDH handshake protocol between two devices.
@@ -38,7 +38,7 @@ class HandshakeManager @Inject constructor(
 ) {
     companion object {
         private const val HKDF_INFO = "MeshLink_v1_AES256GCM_Session"
-        private const val SESSION_KEY_BYTES = 32   // AES-256
+        private const val SESSION_KEY_BYTES = 32 // AES-256
 
         /**
          * Returns a short 64-bit hex fingerprint (`XXXX XXXX XXXX XXXX`) of a peer's X.509 public key.
@@ -53,11 +53,7 @@ class HandshakeManager @Inject constructor(
         /**
          * Builds the canonical QR payload for out-of-band peer identity verification.
          */
-        fun buildVerificationQrPayload(
-            deviceId: String,
-            sasCode: String,
-            keyFingerprint: String
-        ): String {
+        fun buildVerificationQrPayload(deviceId: String, sasCode: String, keyFingerprint: String): String {
             val cleanId = deviceId.trim().take(32)
             val cleanSas = sasCode.filter { it.isDigit() }
             val cleanFp = keyFingerprint.replace(" ", "").uppercase(java.util.Locale.ROOT)
@@ -84,8 +80,11 @@ class HandshakeManager @Inject constructor(
                 if (query.isEmpty()) return false
                 val params = query.split('&').mapNotNull { pair ->
                     val idx = pair.indexOf('=')
-                    if (idx <= 0) null
-                    else pair.substring(0, idx).lowercase(java.util.Locale.ROOT) to pair.substring(idx + 1)
+                    if (idx <= 0) {
+                        null
+                    } else {
+                        pair.substring(0, idx).lowercase(java.util.Locale.ROOT) to pair.substring(idx + 1)
+                    }
                 }.toMap()
 
                 val qrSas = params["sas"]?.filter { it.isDigit() } ?: return false
@@ -110,21 +109,18 @@ class HandshakeManager @Inject constructor(
         }
     }
 
-
     /**
      * Creates the HANDSHAKE packet this device should send immediately after
      * a Nearby Connections session is established.
      */
-    fun createHandshakePacket(localDeviceId: String, remoteEndpointId: String): MeshPacket =
-        MeshPacket(
-            senderId   = localDeviceId,
-            receiverId = remoteEndpointId,
-            content    = Base64.encodeToString(keyManager.publicKeyBytes, Base64.NO_WRAP),
-            timestamp  = System.currentTimeMillis(),
-            type       = MeshPacket.PacketType.HANDSHAKE,
-            messageId  = UUID.randomUUID().toString()
-        )
-
+    fun createHandshakePacket(localDeviceId: String, remoteEndpointId: String): MeshPacket = MeshPacket(
+        senderId = localDeviceId,
+        receiverId = remoteEndpointId,
+        content = Base64.encodeToString(keyManager.publicKeyBytes, Base64.NO_WRAP),
+        timestamp = System.currentTimeMillis(),
+        type = MeshPacket.PacketType.HANDSHAKE,
+        messageId = UUID.randomUUID().toString()
+    )
 
     /**
      * Processes a HANDSHAKE packet received from [endpointId].
@@ -135,9 +131,9 @@ class HandshakeManager @Inject constructor(
     suspend fun processHandshake(endpointId: String, peerDeviceId: String, peerPublicKeyBase64: String): Boolean {
         return try {
             val peerPubKeyBytes = Base64.decode(peerPublicKeyBase64, Base64.NO_WRAP)
-            
+
             // TOFU pinning
-            // NOTE: TOFU pinning is inherently vulnerable to first-contact MITM. 
+            // NOTE: TOFU pinning is inherently vulnerable to first-contact MITM.
             // SAS UI verification (computeSAS) must be completed by the user to actually close this gap.
             val existingDevice = deviceRepository.getDeviceById(peerDeviceId)
             if (existingDevice != null && !existingDevice.publicKey.contentEquals(peerPubKeyBytes)) {
@@ -156,16 +152,16 @@ class HandshakeManager @Inject constructor(
 
             val sessionKeyBytes = hkdf(
                 inputKeyMaterial = sharedSecret,
-                salt             = salt,
-                info             = HKDF_INFO.toByteArray(Charsets.UTF_8),
-                length           = SESSION_KEY_BYTES
+                salt = salt,
+                info = HKDF_INFO.toByteArray(Charsets.UTF_8),
+                length = SESSION_KEY_BYTES
             )
 
             // 3. Wipe intermediate secret from memory (best-effort on JVM)
             sharedSecret.fill(0)
 
             val sessionKey: SecretKey = SecretKeySpec(sessionKeyBytes, "AES")
-            sessionKeyBytes.fill(0)   // wipe derived key bytes after wrapping
+            sessionKeyBytes.fill(0) // wipe derived key bytes after wrapping
 
             sessionKeyStore.storeSessionKey(endpointId, sessionKey)
             Timber.i("Handshake complete for $endpointId — AES-256 session key ready")
@@ -176,23 +172,15 @@ class HandshakeManager @Inject constructor(
         }
     }
 
-
-    fun isHandshakeComplete(endpointId: String): Boolean =
-        sessionKeyStore.isHandshakeComplete(endpointId)
+    fun isHandshakeComplete(endpointId: String): Boolean = sessionKeyStore.isHandshakeComplete(endpointId)
 
     fun clearSession(endpointId: String) = sessionKeyStore.clearSession(endpointId)
-
 
     /**
      * RFC 5869 HKDF using HMAC-SHA256.
      * No external library required — uses only javax.crypto.Mac.
      */
-    private fun hkdf(
-        inputKeyMaterial: ByteArray,
-        salt: ByteArray,
-        info: ByteArray,
-        length: Int
-    ): ByteArray {
+    private fun hkdf(inputKeyMaterial: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
         // Extract: PRK = HMAC-SHA256(salt, IKM)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(salt, "HmacSHA256"))
@@ -215,7 +203,6 @@ class HandshakeManager @Inject constructor(
         return output.toByteArray().copyOfRange(0, length)
     }
 
-
     /**
      * Computes a Short Authentication String (SAS) from the two public keys.
      * Used for out-of-band verification to prevent MITM attacks.
@@ -226,16 +213,15 @@ class HandshakeManager @Inject constructor(
         md.update(first)
         md.update(second)
         val hash = md.digest()
-        
+
         // Extract 4 bytes and format as a 6-digit number
         val num = ((hash[0].toInt() and 0xFF) shl 24) or
-                  ((hash[1].toInt() and 0xFF) shl 16) or
-                  ((hash[2].toInt() and 0xFF) shl 8) or
-                  (hash[3].toInt() and 0xFF)
+            ((hash[1].toInt() and 0xFF) shl 16) or
+            ((hash[2].toInt() and 0xFF) shl 8) or
+            (hash[3].toInt() and 0xFF)
         val positiveNum = num and 0x7FFFFFFF
         return String.format(java.util.Locale.ROOT, "%06d", positiveNum % 1000000)
     }
-
 
     /**
      * Lexicographic sort: ensures HKDF salt is identical on both devices,

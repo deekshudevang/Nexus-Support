@@ -4,6 +4,8 @@ import android.content.Context
 import com.meshlink.app.domain.model.EmergencyGuide
 import com.meshlink.app.domain.repository.EmergencyGuideRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,8 +13,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 class EmergencyGuideRepositoryImpl @Inject constructor(
@@ -32,7 +32,7 @@ class EmergencyGuideRepositoryImpl @Inject constructor(
             val guides = mutableListOf<EmergencyGuide>()
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
-                
+
                 val stepsArray = obj.optJSONArray("steps")
                 val steps = buildList {
                     if (stepsArray != null) {
@@ -81,7 +81,7 @@ class EmergencyGuideRepositoryImpl @Inject constructor(
                 val lowerQuery = query.lowercase()
                 guides.filter { guide ->
                     guide.title.lowercase().contains(lowerQuery) ||
-                    guide.keywords.any { it.lowercase().contains(lowerQuery) }
+                        guide.keywords.any { it.lowercase().contains(lowerQuery) }
                 }
             }
         }

@@ -90,4 +90,3 @@ fun com.meshlink.app.domain.model.SosPacketData.toEntity(): com.meshlink.app.dat
         gatewayAckAt = gatewayAckAt,
         responderAckAt = responderAckAt
     )
-

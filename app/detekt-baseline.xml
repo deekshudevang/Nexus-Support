@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>ComplexCondition:CuratedModelCatalog.kt$CuratedModelCatalog.Companion$modelId.isBlank() || fileName.isBlank() || sha.length != 64 || !hasValidUrl</ID>
+    <ID>ComplexCondition:DiscoveryScreen.kt$sasToken != null &amp;&amp; isConnected &amp;&amp; verificationInfo != null &amp;&amp; !verificationInfo.isVerified</ID>
+    <ID>ComplexCondition:LocationSyncManagerImpl.kt$LocationSyncManagerImpl$latest.peerId != localDeviceId &amp;&amp; isValidLat &amp;&amp; isValidLon &amp;&amp; !isNullIsland</ID>
+    <ID>ComplexCondition:ModelAssetManagerImpl.kt$ModelAssetManagerImpl$file.isFile &amp;&amp; ( file.name.endsWith(".litertlm") || file.name.endsWith(".task") || file.name.endsWith(".bin") || file.name == "manifest.json" || file.name == "model_registry.json" || file.name == "model_registry.json.bak" || file.name.endsWith(".tmp") )</ID>
+    <ID>ComplexCondition:PeerMapVisuals.kt$lat.isNaN() || lat.isInfinite() || lon.isNaN() || lon.isInfinite()</ID>
+    <ID>ComplexCondition:SosDeliveryDurabilityTest.kt$SosDeliveryDurabilityTest.FileBackedSosPacketDao$it.uuid == uuid &amp;&amp; it.status != "DELIVERED" &amp;&amp; it.status != "ACKNOWLEDGED" &amp;&amp; it.status != "RESPONDED"</ID>
+    <ID>ComplexCondition:SosViewModel.kt$SosViewModel$!candidateLat.isNaN() &amp;&amp; !candidateLon.isNaN() &amp;&amp; candidateLat in -90.0..90.0 &amp;&amp; candidateLon in -180.0..180.0 &amp;&amp; (candidateLat != 0.0 || candidateLon != 0.0)</ID>
+    <ID>ComplexCondition:SosViewModel.kt$SosViewModel$_deliveryStatus.value == SosDeliveryState.IDLE || _deliveryStatus.value == SosDeliveryState.PENDING || _deliveryStatus.value == SosDeliveryState.TRANSMITTING || _deliveryStatus.value == SosDeliveryState.FAILED</ID>
+    <ID>ComplexCondition:SosViewModel.kt$SosViewModel$active != null &amp;&amp; ( active.status == SosPacketData.SosStatus.PENDING || active.status == SosPacketData.SosStatus.SENT || active.status == SosPacketData.SosStatus.FAILED )</ID>
+    <ID>ComplexCondition:SosViewModel.kt$SosViewModel$lat.isNaN() || lon.isNaN() || lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 &amp;&amp; lon == 0.0)</ID>
+    <ID>CyclomaticComplexMethod:GatewaySyncWorker.kt$GatewaySyncWorker$override suspend fun doWork(): Result</ID>
+    <ID>CyclomaticComplexMethod:MapDataManager.kt$MapDataManager$suspend fun downloadFileWithResume( regionId: String, downloadUrl: String, expectedSize: Long, expectedSha256: String?, extraHeaders: Map&lt;String, String&gt;, onProgress: ((Float, Long, Long) -&gt; Unit)? ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MeshMapScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MeshMapScreen(viewModel: MeshMapViewModel = hiltViewModel(), onNavigateToDownloads: () -&gt; Unit = {})</ID>
+    <ID>CyclomaticComplexMethod:SosScreen.kt$@Composable fun SosScreen(viewModel: SosViewModel, onGuideClick: () -&gt; Unit = {}, onDashboardClick: () -&gt; Unit = {})</ID>
+    <ID>CyclomaticComplexMethod:VerifyPeerDialog.kt$QrV4LowMatrix$fun encode(text: String): Array&lt;BooleanArray&gt;</ID>
+    <ID>LargeClass:ModelAssetManagerImpl.kt$ModelAssetManagerImpl : ModelAssetManager</ID>
+    <ID>LongMethod:AdminDashboardScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AdminDashboardScreen(onNavigateBack: () -&gt; Unit, viewModel: AdminDashboardViewModel = hiltViewModel())</ID>
+    <ID>LongMethod:AiAssistantScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AiAssistantScreen( viewModel: AiAssistantViewModel = hiltViewModel(), onNavigateBack: () -&gt; Unit, onNavigateToSettings: () -&gt; Unit = {} )</ID>
+    <ID>LongMethod:BroadcastScreen.kt$@Composable fun BroadcastScreen(onBackClick: () -&gt; Unit, viewModel: BroadcastViewModel = hiltViewModel())</ID>
+    <ID>LongMethod:ChatMessageComponents.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun SosMessageCard( model: MessageUiModel.Sos, timeText: String, isUnreadHighlight: Boolean, isSenderVerified: Boolean?, animationsEnabled: Boolean, onOpenMapClick: (Double, Double, String) -&gt; Unit, onAcknowledgeClick: ((String) -&gt; Unit)? )</ID>
+    <ID>LongMethod:ChatScreen.kt$@Composable fun ChatScreen(viewModel: ChatViewModel, onBackClick: () -&gt; Unit, onOpenMapClick: (Double, Double, String) -&gt; Unit = { _, _, _ -&gt; })</ID>
+    <ID>LongMethod:DiagnosticsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel(), onBackClick: () -&gt; Unit)</ID>
+    <ID>LongMethod:DiscoveryScreen.kt$@Composable fun DiscoveryScreen( onDeviceClick: (endpointId: String, deviceName: String) -&gt; Unit, onSettingsClick: () -&gt; Unit = {}, viewModel: DiscoveryViewModel = hiltViewModel() )</ID>
+    <ID>LongMethod:DiscoveryScreen.kt$@Composable private fun DeviceCard( device: DiscoveredDevice, icon: ImageVector, statusLabel: String, sasToken: String?, isVerified: Boolean = false, failureMessage: String?, isBusy: Boolean, isConnected: Boolean, onVerifyClick: (() -&gt; Unit)? = null, onClick: () -&gt; Unit, onDisconnect: () -&gt; Unit )</ID>
+    <ID>LongMethod:GatewaySyncWorker.kt$GatewaySyncWorker$override suspend fun doWork(): Result</ID>
+    <ID>LongMethod:MapDownloadScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MapDownloadContent( regions: List&lt;OfflineMapRegionEntity&gt;, fallbackRegions: List&lt;MapRegion&gt;, downloadStates: Map&lt;String, DownloadState&gt;, autoDownload: Boolean, wifiOnly: Boolean, radiusKm: Int, estimatedSizeMb: Int, storageUsedBytes: Long, availableBytes: Long, cacheMaxMb: Int, customCenter: Pair&lt;Double, Double&gt;?, statusMessage: String?, isFallbackDownloaded: (String) -&gt; Boolean, onNavigateBack: () -&gt; Unit, onRadiusChange: (Int) -&gt; Unit, onAutoDownloadChange: (Boolean) -&gt; Unit, onWifiOnlyChange: (Boolean) -&gt; Unit, onDownloadMyArea: () -&gt; Unit, onOpenCenterPicker: () -&gt; Unit, onClearCustomCenter: () -&gt; Unit, onPauseRegion: (String) -&gt; Unit, onResumeRegion: (OfflineMapRegionEntity) -&gt; Unit, onCancelRegion: (String) -&gt; Unit, onRequestDeleteRegion: (OfflineMapRegionEntity) -&gt; Unit, onDownloadFallbackZone: (MapRegion) -&gt; Unit )</ID>
+    <ID>LongMethod:MeshMapScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MeshMapScreen(viewModel: MeshMapViewModel = hiltViewModel(), onNavigateToDownloads: () -&gt; Unit = {})</ID>
+    <ID>LongMethod:SettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SettingsScreen( onBackClick: () -&gt; Unit, onDiagnosticsClick: () -&gt; Unit, onDebugDashboardClick: () -&gt; Unit = {}, onAdminDashboardClick: () -&gt; Unit = {}, onOfflineMapsClick: () -&gt; Unit = {}, viewModel: SettingsViewModel = hiltViewModel() )</ID>
+    <ID>LongMethod:SosScreen.kt$@Composable fun SosScreen(viewModel: SosViewModel, onGuideClick: () -&gt; Unit = {}, onDashboardClick: () -&gt; Unit = {})</ID>
+    <ID>LongMethod:VerifyPeerDialog.kt$@Composable fun VerifyPeerDialog( peerName: String, peerId: String, sasCode: String, keyFingerprint: String, onDismiss: () -&gt; Unit, onConfirmVerified: () -&gt; Unit )</ID>
+  </CurrentIssues>
+</SmellBaseline>

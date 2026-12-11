@@ -1,7 +1,6 @@
 package com.meshlink.app.mesh.util
 
 import java.nio.charset.Charset
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.ln
 import kotlin.math.roundToInt

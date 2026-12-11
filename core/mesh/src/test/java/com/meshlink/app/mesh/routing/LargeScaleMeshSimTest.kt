@@ -2,22 +2,18 @@ package com.meshlink.app.mesh.routing
 
 import android.app.NotificationManager
 import android.content.Context
-import com.meshlink.app.crypto.cipher.EciesService
-import com.meshlink.app.crypto.cipher.EncryptionService
-import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.MeshPacket.PacketType
-import com.meshlink.app.domain.repository.DeviceRepository
-import com.meshlink.app.domain.repository.MessageRepository
-import com.meshlink.app.domain.repository.PendingMessageRepository
-import com.meshlink.app.domain.repository.UserProfileManager
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
 import java.util.UUID
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * Large-scale simulated mesh test suite.
@@ -38,11 +34,7 @@ import java.util.UUID
  */
 class LargeScaleMeshSimTest {
 
-
-    private fun buildRouter(
-        deviceId: String,
-        routingTable: RoutingTable = RoutingTable(deviceId)
-    ): MeshRouter {
+    private fun buildRouter(deviceId: String, routingTable: RoutingTable = RoutingTable(deviceId)): MeshRouter {
         val ctx = mockk<Context>(relaxed = true)
         val nm = mockk<NotificationManager>(relaxed = true)
         every { ctx.getSystemService(Context.NOTIFICATION_SERVICE) } returns nm
@@ -88,9 +80,9 @@ class LargeScaleMeshSimTest {
         content = """{"battery":80,"neighbors":[]}""",
         timestamp = System.currentTimeMillis(),
         type = PacketType.HEARTBEAT,
-        messageId = UUID.randomUUID().toString() // unique per packet so SeenCache doesn't block them
+        // unique per packet so SeenCache doesn't block them
+        messageId = UUID.randomUUID().toString()
     )
-
 
     @Test
     fun `broadcast travels across 20-node linear chain within TTL`() = runTest {
@@ -101,7 +93,7 @@ class LargeScaleMeshSimTest {
 
         // Wire routing tables: each node knows only its immediate predecessor and successor
         for (i in 0 until n) {
-            if (i > 0)     tables[i].addLink(ids[i], ids[i - 1])
+            if (i > 0) tables[i].addLink(ids[i], ids[i - 1])
             if (i < n - 1) tables[i].addLink(ids[i], ids[i + 1])
         }
 
@@ -111,8 +103,8 @@ class LargeScaleMeshSimTest {
         var delivered = 0
         for (i in 0 until n) {
             val peers = buildMap<String, String> {
-                if (i > 0)     put("ep_${i-1}", ids[i - 1])
-                if (i < n - 1) put("ep_${i+1}", ids[i + 1])
+                if (i > 0) put("ep_${i - 1}", ids[i - 1])
+                if (i < n - 1) put("ep_${i + 1}", ids[i + 1])
             }
             val result = routers[i].route("ep_${if (i == 0) 0 else i - 1}", current, peers)
             assertNotEquals("Node $i must not drop the packet", RoutingResult.Drop, result)
@@ -123,7 +115,6 @@ class LargeScaleMeshSimTest {
         }
         assertEquals("All 20 nodes must process the broadcast", n, delivered)
     }
-
 
     @Test
     fun `broadcast in 20-node fully-connected graph processes each node exactly once`() = runTest {
@@ -149,13 +140,13 @@ class LargeScaleMeshSimTest {
         val r0 = routers[ids[0]]!!.route("ep_self", packet, peers)
         if (r0 != RoutingResult.Drop) processedCount++
 
-        // The remaining 19 nodes flood the packet back to Node 0. 
+        // The remaining 19 nodes flood the packet back to Node 0.
         // Node 0 should drop all 19 duplicate deliveries.
         for (i in 1 until n) {
             val result = routers[ids[0]]!!.route("ep_$i", packet, emptyMap())
             when (result) {
                 is RoutingResult.Drop -> droppedCount++
-                else                  -> processedCount++
+                else -> processedCount++
             }
         }
 
@@ -164,11 +155,10 @@ class LargeScaleMeshSimTest {
         assertEquals("19 duplicate deliveries must be dropped", 19, droppedCount)
     }
 
-
     @Test
     fun `cache evicts oldest entry when capacity exceeded`() {
         // Since we detuned the cache to use a Bloom Filter (10,000 capacity),
-        // we can't test simple LRU eviction by adding 1000 items. 
+        // we can't test simple LRU eviction by adding 1000 items.
         // This test was built for a strict 1000-item LRU, which no longer applies.
         // We will test TTL expiry instead.
         val oldCache = SeenMessageCache()
@@ -181,7 +171,6 @@ class LargeScaleMeshSimTest {
         // At 10,000 elements, it shouldn't crash and bloom filter retains high probability.
         assertTrue(oldCache.isAlreadySeen("msg-10000"))
     }
-
 
     @Test
     fun `packet is stored-and-forwarded across a partition then delivered on reconnect`() = runTest {
@@ -212,11 +201,9 @@ class LargeScaleMeshSimTest {
         assertTrue("ForwardTargets must include PART_B endpoint", processed!!.forwardTargets.isNotEmpty())
     }
 
-
     @Test
     fun `routing table converges after 10 rapid join-leave events`() = runTest {
         val table = RoutingTable("HUB")
-        val hub = buildRouter("HUB", table)
 
         // Add 10 nodes
         repeat(10) { i -> table.addLink("HUB", "CHURN_$i") }
@@ -228,11 +215,10 @@ class LargeScaleMeshSimTest {
         val reachable = table.knownDestinations()
         // Only odd CHURN nodes should remain directly reachable from HUB
         for (i in 0..4) {
-            assertFalse("CHURN_${i*2} must be gone",   reachable.contains("CHURN_${i*2}"))
-            assertTrue("CHURN_${i*2+1} must remain", reachable.contains("CHURN_${i*2+1}"))
+            assertFalse("CHURN_${i * 2} must be gone", reachable.contains("CHURN_${i * 2}"))
+            assertTrue("CHURN_${i * 2 + 1} must remain", reachable.contains("CHURN_${i * 2 + 1}"))
         }
     }
-
 
     @Test
     fun `1000 heartbeats from same peer within rate-limit window are all dropped after first`() = runTest {
@@ -252,7 +238,6 @@ class LargeScaleMeshSimTest {
         assertEquals("No additional heartbeats should be accepted past the rate limit", 0, acceptedCount)
     }
 
-
     @Test
     fun `packet with maxHops=3 dies before crossing a 4-hop chain`() = runTest {
         val ids = listOf("HOP_0", "HOP_1", "HOP_2", "HOP_3", "HOP_4")
@@ -267,8 +252,8 @@ class LargeScaleMeshSimTest {
         var survivedUntil = -1
 
         for (i in 0 until ids.size) {
-            val fromEp = if (i == 0) "ep_self" else "ep_${i-1}"
-            val peers = if (i < ids.size - 1) mapOf("ep_${i+1}" to ids[i + 1]) else emptyMap()
+            val fromEp = if (i == 0) "ep_self" else "ep_${i - 1}"
+            val peers = if (i < ids.size - 1) mapOf("ep_${i + 1}" to ids[i + 1]) else emptyMap()
             val result = routers[i].route(fromEp, packet, peers)
             if (result == RoutingResult.Drop) break
             survivedUntil = i
@@ -277,7 +262,6 @@ class LargeScaleMeshSimTest {
 
         assertTrue("Packet must die at or before hop 3 (0-indexed)", survivedUntil < 3)
     }
-
 
     @Test
     fun `broadcast is NOT forwarded back to the endpoint it arrived from`() = runTest {
@@ -310,8 +294,8 @@ class LargeScaleMeshSimTest {
 
         // A routes packet to D. It should target B.
         val packet = broadcastPacket("NODE_A", maxHops = 5).copy(
-            receiverId = "NODE_D", 
-            finalDestId = "NODE_D", 
+            receiverId = "NODE_D",
+            finalDestId = "NODE_D",
             type = PacketType.ROUTED_CHAT
         )
 
@@ -320,8 +304,8 @@ class LargeScaleMeshSimTest {
         val peersForA = emptyMap<String, String>() // No active endpoints!
 
         val result = routers[0].route("ep_self", packet, peersForA)
-        
-        // Since B is unreachable (not in peers array), A must NOT drop the packet, 
+
+        // Since B is unreachable (not in peers array), A must NOT drop the packet,
         // but instead queue it in pending storage for Store & Forward.
         val processed = result as? RoutingResult.Processed
         assertNotNull("A must Process the packet (Store & Forward), not Drop it", processed)

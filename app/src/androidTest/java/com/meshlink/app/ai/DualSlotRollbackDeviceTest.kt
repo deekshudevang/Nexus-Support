@@ -7,6 +7,8 @@ import com.meshlink.app.ai.data.ModelAssetManagerImpl
 import com.meshlink.app.ai.domain.ModelSlotRole
 import com.meshlink.app.ai.inference.MediaPipeLocalAiEngine
 import com.meshlink.app.ai.model.AiResult
+import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,8 +16,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class DualSlotRollbackDeviceTest {

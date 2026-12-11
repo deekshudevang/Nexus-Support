@@ -1,14 +1,27 @@
 package com.meshlink.app.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,16 +37,28 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.meshlink.app.R
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.Message
@@ -41,11 +66,7 @@ import com.meshlink.app.ui.components.VerifyPeerDialog
 import com.meshlink.app.ui.components.bounceClick
 
 @Composable
-fun ChatScreen(
-    viewModel: ChatViewModel,
-    onBackClick: () -> Unit,
-    onOpenMapClick: (Double, Double, String) -> Unit = { _, _, _ -> }
-) {
+fun ChatScreen(viewModel: ChatViewModel, onBackClick: () -> Unit, onOpenMapClick: (Double, Double, String) -> Unit = { _, _, _ -> }) {
     val timelineItems by viewModel.timelineItems.collectAsState()
     val connState by viewModel.connectionState.collectAsState()
     val inputText by viewModel.inputText.collectAsState()
@@ -74,9 +95,10 @@ fun ChatScreen(
             listState.animateScrollToItem(timelineItems.size - 1)
         }
     }
-    
+
+    val isConnectedOrAuth = connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED
     val txColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        targetValue = if (isConnectedOrAuth) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
         label = "txColor",
         animationSpec = tween(500)
     )
@@ -101,7 +123,11 @@ fun ChatScreen(
                     onClick = onBackClick,
                     modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.common_back),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
@@ -113,19 +139,29 @@ fun ChatScreen(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isPeerVerified) {
-                            Icon(Icons.Default.VerifiedUser, contentDescription = stringResource(R.string.chat_verified_cd), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Icon(
+                                Icons.Default.VerifiedUser,
+                                contentDescription = stringResource(R.string.chat_verified_cd),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
                         }
                         androidx.compose.animation.AnimatedContent(targetState = connState, label = "connState") { state ->
+                            val stateConnected = state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED
                             Text(
                                 text = stringResource(
-                                    if (state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED) {
+                                    if (stateConnected) {
                                         R.string.chat_connected_mesh
                                     } else {
                                         R.string.chat_offline
                                     }
                                 ),
-                                color = if (state == ConnectionState.CONNECTED || state == ConnectionState.AUTHENTICATED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (stateConnected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -133,11 +169,25 @@ fun ChatScreen(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(text = stringResource(R.string.chat_battery, battery), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = stringResource(R.string.chat_battery, battery),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                     if (isPeerVerified) {
-                        Text(text = stringResource(R.string.chat_verified_encrypted), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = stringResource(R.string.chat_verified_encrypted),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     } else {
-                        Text(text = stringResource(R.string.chat_unverified_peer), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = stringResource(R.string.chat_unverified_peer),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     if (sasCode != null && !isPeerVerified) {
                         TextButton(
@@ -145,7 +195,12 @@ fun ChatScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text(text = stringResource(R.string.chat_verify_peer), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = stringResource(R.string.chat_verify_peer),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -294,7 +349,7 @@ fun ChatScreen(
                 QuickActionChip(icon = Icons.Default.Memory, text = stringResource(R.string.chat_quick_vitals))
                 QuickActionChip(icon = Icons.Default.Map, text = stringResource(R.string.chat_quick_map_tile))
             }
-            
+
             // Input field
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -314,30 +369,49 @@ fun ChatScreen(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         decorationBox = { innerTextField ->
                             if (inputText.isEmpty()) {
-                                Text(stringResource(R.string.chat_input_placeholder), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    stringResource(R.string.chat_input_placeholder),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
                             }
                             innerTextField()
                         }
                     )
                 }
-                
+
                 Spacer(modifier = Modifier.width(12.dp))
-                
+
                 Box(
                     modifier = Modifier
                         .background(txColor, CircleShape)
                         .clip(CircleShape)
-                        .bounceClick(enabled = connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) { viewModel.onSendClick() }
+                        .bounceClick(
+                            enabled = connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED
+                        ) { viewModel.onSendClick() }
                         .padding(horizontal = 24.dp, vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(stringResource(R.string.chat_send), color = if (connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.chat_send),
+                        color = if (isConnectedOrAuth) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
-            
+
             // Payload Estimator
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                Text(text = stringResource(R.string.chat_char_count, inputText.length), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = stringResource(R.string.chat_char_count, inputText.length),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
         }
     }
@@ -380,13 +454,21 @@ fun MessageBubble(message: Message, isMe: Boolean) {
                 }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        
+
         // Status / Telemetry for message
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (isMe) {
-                Text(stringResource(R.string.chat_delivered), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    stringResource(R.string.chat_delivered),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelSmall
+                )
             } else {
-                Text(stringResource(R.string.chat_via_node_echo), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    stringResource(R.string.chat_via_node_echo),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
         }
     }
@@ -407,4 +489,3 @@ fun QuickActionChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text:
         Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
     }
 }
-

@@ -1,18 +1,16 @@
 package com.meshlink.app.ui.navigation
 
 import androidx.lifecycle.SavedStateHandle
-import androidx.navigation.toRoute
+import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
-import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.ui.chat.ChatViewModel
 import io.mockk.mockk
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

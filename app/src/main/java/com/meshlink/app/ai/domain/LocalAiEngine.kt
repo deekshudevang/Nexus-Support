@@ -1,9 +1,8 @@
 package com.meshlink.app.ai.domain
 
-import com.meshlink.app.ai.model.AiCapabilityState
 import com.meshlink.app.ai.model.AiResult
-import kotlinx.coroutines.flow.Flow
 import java.io.File
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Low-level interface for local LLM inference engines (e.g. MediaPipe Tasks GenAI / LiteRT).

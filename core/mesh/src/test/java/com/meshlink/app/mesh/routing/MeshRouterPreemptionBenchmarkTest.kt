@@ -6,13 +6,13 @@ import com.meshlink.app.domain.model.PendingMessage
 import com.meshlink.app.domain.repository.PendingMessageRepository
 import io.mockk.every
 import io.mockk.mockk
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Locale
 
 /**
  * Repeatable micro-benchmark for P10 SOS preemption inside [MeshRouter.buildSos]
@@ -84,7 +84,8 @@ class MeshRouterPreemptionBenchmarkTest {
                 targetDeviceId = "NODE_PEER",
                 enqueuedAt = baseTime + idx,
                 expiresAt = baseTime + 48 * 3600_000L,
-                priority = idx % 3 // priorities 0, 1, 2; oldest lowest-priority is bg-0
+                // priorities 0, 1, 2; oldest lowest-priority is bg-0
+                priority = idx % 3
             )
         }
         val peers = mapOf("ep_peer" to "NODE_PEER")
@@ -122,7 +123,8 @@ class MeshRouterPreemptionBenchmarkTest {
         println(
             String.format(
                 Locale.US,
-                "BENCHMARK_P10_PREEMPTION jvm=%s os=%s cores=%d queueCap=100 warmup=500 runs=%d mean_us=%.2f p50_us=%.2f p95_us=%.2f max_us=%.2f",
+                "BENCHMARK_P10_PREEMPTION jvm=%s os=%s cores=%d queueCap=100 warmup=500 " +
+                    "runs=%d mean_us=%.2f p50_us=%.2f p95_us=%.2f max_us=%.2f",
                 System.getProperty("java.version"),
                 System.getProperty("os.name"),
                 Runtime.getRuntime().availableProcessors(),

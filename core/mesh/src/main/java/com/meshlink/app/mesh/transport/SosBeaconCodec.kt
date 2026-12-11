@@ -22,16 +22,22 @@ object SosBeaconCodec {
     const val BEACON_V2_AUTH_SIZE = BEACON_V1_SIZE + AUTH_TAG_SIZE
     const val DEFAULT_MAX_CLOCK_SKEW_SEC = 300
     private val V2_DOMAIN_SEPARATOR = "MESHLINK_BLE_SOS_V2".toByteArray(Charsets.UTF_8)
+
     /** BLE manufacturer ID — use 0xFFFF (reserved for testing/development). */
     const val MANUFACTURER_ID = 0xFFFF
 
     enum class EmergencyType(val code: Byte) {
-        MEDICAL(0), FIRE(1), FLOOD(2), EARTHQUAKE(3),
-        SECURITY(4), TRAPPED(5), LOST(6), OTHER(7);
+        MEDICAL(0),
+        FIRE(1),
+        FLOOD(2),
+        EARTHQUAKE(3),
+        SECURITY(4),
+        TRAPPED(5),
+        LOST(6),
+        OTHER(7);
 
         companion object {
-            fun fromCode(code: Byte): EmergencyType =
-                entries.firstOrNull { it.code == code } ?: OTHER
+            fun fromCode(code: Byte): EmergencyType = entries.firstOrNull { it.code == code } ?: OTHER
         }
     }
 

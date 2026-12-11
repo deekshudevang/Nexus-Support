@@ -7,6 +7,8 @@ import com.meshlink.app.domain.model.EmergencyContact
 import com.meshlink.app.domain.repository.NearbyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,14 +17,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
-import javax.inject.Inject
 
 data class MedicalProfileState(
-    val fullName:          String                = "",
-    val bloodGroup:        String                = "",
-    val allergies:         String                = "",
-    val medications:       String                = "",
+    val fullName: String = "",
+    val bloodGroup: String = "",
+    val allergies: String = "",
+    val medications: String = "",
     val emergencyContacts: List<EmergencyContact> = emptyList(),
     val isSaved: Boolean = false
 )
@@ -37,10 +37,10 @@ class MedicalProfileViewModel @Inject constructor(
 
     companion object {
         const val PREFS_NAME = MedicalProfileStore.LEGACY_PREFS_NAME
-        const val KEY_FULL_NAME          = MedicalProfileStore.KEY_FULL_NAME
-        const val KEY_BLOOD_GROUP        = MedicalProfileStore.KEY_BLOOD_GROUP
-        const val KEY_ALLERGIES          = MedicalProfileStore.KEY_ALLERGIES
-        const val KEY_MEDICATIONS        = MedicalProfileStore.KEY_MEDICATIONS
+        const val KEY_FULL_NAME = MedicalProfileStore.KEY_FULL_NAME
+        const val KEY_BLOOD_GROUP = MedicalProfileStore.KEY_BLOOD_GROUP
+        const val KEY_ALLERGIES = MedicalProfileStore.KEY_ALLERGIES
+        const val KEY_MEDICATIONS = MedicalProfileStore.KEY_MEDICATIONS
         const val KEY_EMERGENCY_CONTACTS = MedicalProfileStore.KEY_EMERGENCY_CONTACTS
     }
 
@@ -51,10 +51,18 @@ class MedicalProfileViewModel @Inject constructor(
     private val _state = MutableStateFlow(MedicalProfileStore.load(context))
     val state: StateFlow<MedicalProfileState> = _state
 
-    fun onNameChanged(name: String)        { _state.update { it.copy(fullName    = name,        isSaved = false) } }
-    fun onBloodGroupSelected(bg: String)   { _state.update { it.copy(bloodGroup  = bg,          isSaved = false) } }
-    fun onAllergiesChanged(text: String)   { _state.update { it.copy(allergies   = text,        isSaved = false) } }
-    fun onMedicationsChanged(text: String) { _state.update { it.copy(medications = text,        isSaved = false) } }
+    fun onNameChanged(name: String) {
+        _state.update { it.copy(fullName = name, isSaved = false) }
+    }
+    fun onBloodGroupSelected(bg: String) {
+        _state.update { it.copy(bloodGroup = bg, isSaved = false) }
+    }
+    fun onAllergiesChanged(text: String) {
+        _state.update { it.copy(allergies = text, isSaved = false) }
+    }
+    fun onMedicationsChanged(text: String) {
+        _state.update { it.copy(medications = text, isSaved = false) }
+    }
 
     fun addContact(name: String, relation: String, phone: String) {
         _state.update { s ->

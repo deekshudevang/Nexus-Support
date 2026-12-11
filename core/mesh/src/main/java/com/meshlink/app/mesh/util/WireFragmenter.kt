@@ -1,8 +1,8 @@
 package com.meshlink.app.mesh.util
 
-import timber.log.Timber
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
+import timber.log.Timber
 
 /**
  * Splits oversized binary payloads into MTU-sized fragments prefixed with `[0x4E, 0xF1]` and
@@ -18,8 +18,7 @@ object WireFragmenter {
     const val MAX_FRAGMENT_COUNT = 512
     private val nextTag = AtomicInteger(1)
 
-    fun isFragmentFrame(bytes: ByteArray): Boolean =
-        bytes.size >= 2 && bytes[0] == WIRE_MAGIC_BYTE && bytes[1] == WIRE_FRAGMENT_V1_BYTE
+    fun isFragmentFrame(bytes: ByteArray): Boolean = bytes.size >= 2 && bytes[0] == WIRE_MAGIC_BYTE && bytes[1] == WIRE_FRAGMENT_V1_BYTE
 
     fun nextMessageTag(): Int = nextTag.getAndIncrement()
 
@@ -28,11 +27,7 @@ object WireFragmenter {
      * exceeds [maxFrameBytes]. Returns a single-element list containing [payload] untouched
      * if [payload].size <= [maxFrameBytes], or emptyList() if [payload] is empty or exceeds [MAX_PACKET_BYTES].
      */
-    fun fragment(
-        payload: ByteArray,
-        maxFrameBytes: Int = DEFAULT_BLE_MTU_BYTES,
-        messageTag: Int = nextMessageTag(),
-    ): List<ByteArray> {
+    fun fragment(payload: ByteArray, maxFrameBytes: Int = DEFAULT_BLE_MTU_BYTES, messageTag: Int = nextMessageTag()): List<ByteArray> {
         if (payload.isEmpty() || payload.size > MAX_PACKET_BYTES) return emptyList()
         if (maxFrameBytes <= HEADER_BYTES) return emptyList()
         if (payload.size <= maxFrameBytes) return listOf(payload)
@@ -60,7 +55,7 @@ object WireFragmenter {
 class WireReassembler(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val maxInFlightMessages: Int = 64,
-    private val entryTtlMs: Long = 30_000L,
+    private val entryTtlMs: Long = 30_000L
 ) {
     sealed interface Result {
         data object Incomplete : Result
@@ -75,7 +70,7 @@ class WireReassembler(
         val createdAtMs: Long,
         val chunks: Array<ByteArray?> = arrayOfNulls(totalFrags),
         var receivedCount: Int = 0,
-        var totalPayloadBytes: Int = 0,
+        var totalPayloadBytes: Int = 0
     )
 
     private val lock = Any()

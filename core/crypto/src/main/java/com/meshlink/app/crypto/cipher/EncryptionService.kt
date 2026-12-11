@@ -1,6 +1,5 @@
 package com.meshlink.app.crypto.cipher
 
-import timber.log.Timber
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -8,6 +7,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * Stateless AES-256-GCM encrypt / decrypt service.
@@ -24,9 +24,9 @@ import javax.inject.Singleton
 class EncryptionService @Inject constructor() {
 
     companion object {
-        private const val ALGORITHM     = "AES/GCM/NoPadding"
-        private const val NONCE_BYTES   = 12
-        private const val TAG_BITS      = 128        // 16 bytes
+        private const val ALGORITHM = "AES/GCM/NoPadding"
+        private const val NONCE_BYTES = 12
+        private const val TAG_BITS = 128 // 16 bytes
     }
 
     private val secureRandom = SecureRandom()
@@ -39,7 +39,7 @@ class EncryptionService @Inject constructor() {
         val nonce = ByteArray(NONCE_BYTES).also { secureRandom.nextBytes(it) }
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
-        val ciphertext = cipher.doFinal(plaintext)     // includes GCM tag
+        val ciphertext = cipher.doFinal(plaintext) // includes GCM tag
         return nonce + ciphertext
     }
 
@@ -53,7 +53,7 @@ class EncryptionService @Inject constructor() {
             return null
         }
         return try {
-            val nonce      = encrypted.copyOfRange(0, NONCE_BYTES)
+            val nonce = encrypted.copyOfRange(0, NONCE_BYTES)
             val ciphertext = encrypted.copyOfRange(NONCE_BYTES, encrypted.size)
 
             val cipher = Cipher.getInstance(ALGORITHM)
@@ -61,7 +61,7 @@ class EncryptionService @Inject constructor() {
             cipher.doFinal(ciphertext)
         } catch (e: AEADBadTagException) {
             // Authentication failed — message was tampered or key is wrong
-            Timber.w("decrypt: GCM authentication FAILED — message rejected (possible tampering)")
+            Timber.w(e, "decrypt: GCM authentication FAILED — message rejected (possible tampering)")
             null
         } catch (e: Exception) {
             Timber.e(e, "decrypt: unexpected error")

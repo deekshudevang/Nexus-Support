@@ -4,10 +4,10 @@ import com.meshlink.app.data.local.dao.AssignmentDao
 import com.meshlink.app.data.local.entity.AssignmentEntity
 import com.meshlink.app.domain.model.AssignmentData
 import com.meshlink.app.domain.repository.AssignmentRepository
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 @Singleton
 class AssignmentRepositoryImpl @Inject constructor(

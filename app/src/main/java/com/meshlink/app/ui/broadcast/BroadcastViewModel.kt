@@ -4,18 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meshlink.app.domain.repository.NearbyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class BroadcastUiState(
-    val message:   String = "",
+    val message: String = "",
     val isSending: Boolean = false,
-    val isSent:    Boolean = false,
-    val error:     String? = null
+    val isSent: Boolean = false,
+    val error: String? = null
 )
 
 @HiltViewModel

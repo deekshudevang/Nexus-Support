@@ -13,7 +13,8 @@ data class SosPacketData(
     val senderId: String,
     val senderName: String = "",
     val emergencyType: EmergencyType = EmergencyType.OTHER,
-    val severity: Int = 3, // 1-5 scale
+    // 1-5 scale
+    val severity: Int = 3,
     val latitude: Double? = null,
     val longitude: Double? = null,
     val message: String = "",
@@ -26,7 +27,14 @@ data class SosPacketData(
     val responderAckAt: Long? = null
 ) {
     enum class EmergencyType {
-        MEDICAL, FIRE, FLOOD, EARTHQUAKE, SECURITY, TRAPPED, LOST, OTHER
+        MEDICAL,
+        FIRE,
+        FLOOD,
+        EARTHQUAKE,
+        SECURITY,
+        TRAPPED,
+        LOST,
+        OTHER
     }
 
     enum class SosStatus {
@@ -80,10 +88,10 @@ data class SosPacketData(
 
     val hasValidLocation: Boolean
         get() = latitude != null && longitude != null &&
-                !latitude.isNaN() && !latitude.isInfinite() &&
-                !longitude.isNaN() && !longitude.isInfinite() &&
-                latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
-                (latitude != 0.0 || longitude != 0.0)
+            !latitude.isNaN() && !latitude.isInfinite() &&
+            !longitude.isNaN() && !longitude.isInfinite() &&
+            latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+            (latitude != 0.0 || longitude != 0.0)
 
     fun toJson(): String {
         val jsonObj = com.google.gson.JsonObject().apply {
@@ -196,7 +204,9 @@ data class SosPacketData(
 
                 val beaconKey = if (obj.has("beaconKey") && !obj.get("beaconKey").isJsonNull) {
                     obj.get("beaconKey").asString
-                } else null
+                } else {
+                    null
+                }
 
                 SosPacketData(
                     uuid = obj.get("uuid")?.asString ?: UUID.randomUUID().toString(),
@@ -212,7 +222,7 @@ data class SosPacketData(
                     status = status,
                     beaconKey = beaconKey
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }

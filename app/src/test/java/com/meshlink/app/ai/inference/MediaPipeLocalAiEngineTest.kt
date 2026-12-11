@@ -4,6 +4,7 @@ import android.content.Context
 import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import io.mockk.mockk
+import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -11,7 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 class MediaPipeLocalAiEngineTest {
 

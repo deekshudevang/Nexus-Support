@@ -65,7 +65,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_pending_messages_targetDeviceId " +
-                    "ON pending_messages (targetDeviceId)"
+                        "ON pending_messages (targetDeviceId)"
                 )
             }
         }

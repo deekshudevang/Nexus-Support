@@ -1,8 +1,5 @@
 package com.meshlink.app.ui.medical
 
-import com.meshlink.app.ui.components.NexusButton
-import com.meshlink.app.ui.components.NexusCard
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,14 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +41,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,20 +50,18 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meshlink.app.R
 import com.meshlink.app.domain.model.EmergencyContact
+import com.meshlink.app.ui.components.NexusButton
+import com.meshlink.app.ui.components.NexusCard
 import com.meshlink.app.ui.theme.EmergencyGreen
 import com.meshlink.app.ui.theme.EmergencyRed
 import com.meshlink.app.ui.theme.LightSurface
+import com.meshlink.app.ui.theme.MeshLinkLightTheme
 import com.meshlink.app.ui.theme.TextMuted
 import com.meshlink.app.ui.theme.TextPrimary
 import com.meshlink.app.ui.theme.TextSecondary
-import com.meshlink.app.ui.theme.MeshLinkLightTheme
-
 
 @Composable
-fun MedicalProfileScreen(
-    onBackClick: () -> Unit,
-    viewModel:   MedicalProfileViewModel = hiltViewModel()
-) {
+fun MedicalProfileScreen(onBackClick: () -> Unit, viewModel: MedicalProfileViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // Navigate back after successful save
@@ -85,13 +79,13 @@ fun MedicalProfileScreen(
             MedicalTopBar(onBackClick = onBackClick)
 
             LazyColumn(
-                modifier      = Modifier.weight(1f),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 item {
                     SectionLabel(stringResource(R.string.med_section_identity))
                     IdentityCard(
-                        name     = state.fullName,
+                        name = state.fullName,
                         onChange = viewModel::onNameChanged
                     )
                 }
@@ -99,7 +93,7 @@ fun MedicalProfileScreen(
                 item {
                     SectionLabel(stringResource(R.string.med_section_blood))
                     BloodGroupGrid(
-                        selected   = state.bloodGroup,
+                        selected = state.bloodGroup,
                         onSelected = viewModel::onBloodGroupSelected
                     )
                 }
@@ -111,20 +105,20 @@ fun MedicalProfileScreen(
                 item {
                     SectionLabel(stringResource(R.string.med_section_allergies))
                     ProfileInputField(
-                        value       = state.allergies,
-                        onChange    = viewModel::onAllergiesChanged,
+                        value = state.allergies,
+                        onChange = viewModel::onAllergiesChanged,
                         placeholder = stringResource(R.string.med_allergies_hint),
-                        minLines    = 2
+                        minLines = 2
                     )
                 }
 
                 item {
                     SectionLabel(stringResource(R.string.med_section_meds))
                     ProfileInputField(
-                        value       = state.medications,
-                        onChange    = viewModel::onMedicationsChanged,
+                        value = state.medications,
+                        onChange = viewModel::onMedicationsChanged,
                         placeholder = stringResource(R.string.med_meds_hint),
-                        minLines    = 2
+                        minLines = 2
                     )
                 }
 
@@ -135,10 +129,10 @@ fun MedicalProfileScreen(
                             .padding(horizontal = 20.dp)
                             .padding(top = 24.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment     = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text  = stringResource(R.string.med_section_contacts),
+                            text = stringResource(R.string.med_section_contacts),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -154,11 +148,11 @@ fun MedicalProfileScreen(
                             Icon(
                                 Icons.Default.AddCircleOutline,
                                 contentDescription = stringResource(R.string.med_add_contact_cd),
-                                tint     = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text  = stringResource(R.string.med_add_contact),
+                                text = stringResource(R.string.med_add_contact),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -170,7 +164,7 @@ fun MedicalProfileScreen(
                     ContactRow(contact = contact)
                 }
 
-                item { Spacer(Modifier.height(100.dp)) }  // bottom padding for Save button
+                item { Spacer(Modifier.height(100.dp)) } // bottom padding for Save button
             }
 
             SaveProfileButton(
@@ -181,7 +175,6 @@ fun MedicalProfileScreen(
     }
 }
 
-
 @Composable
 private fun MedicalTopBar(onBackClick: () -> Unit) {
     Row(
@@ -190,7 +183,7 @@ private fun MedicalTopBar(onBackClick: () -> Unit) {
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
             .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment     = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         IconButton(onClick = onBackClick) {
@@ -201,9 +194,9 @@ private fun MedicalTopBar(onBackClick: () -> Unit) {
             )
         }
         Text(
-            text       = stringResource(R.string.med_title),
-            style      = MaterialTheme.typography.titleLarge,
-            color      = MaterialTheme.colorScheme.primary,
+            text = stringResource(R.string.med_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
         IconButton(onClick = { }) {
@@ -217,19 +210,17 @@ private fun MedicalTopBar(onBackClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }
 
-
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text     = text,
-        style    = MaterialTheme.typography.labelLarge,
-        color    = MaterialTheme.colorScheme.primary,
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.sp,
         modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 10.dp)
     )
 }
-
 
 @Composable
 private fun IdentityCard(name: String, onChange: (String) -> Unit) {
@@ -247,21 +238,21 @@ private fun IdentityCard(name: String, onChange: (String) -> Unit) {
             ) {
                 if (name.isEmpty()) {
                     Text(
-                        text  = stringResource(R.string.med_full_name_label),
+                        text = stringResource(R.string.med_full_name_label),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 BasicTextField(
-                    value         = name,
+                    value = name,
                     onValueChange = onChange,
-                    textStyle     = MaterialTheme.typography.titleLarge.copy(
-                        color      = MaterialTheme.colorScheme.onSurface,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize   = 22.sp
+                        fontSize = 22.sp
                     ),
-                    cursorBrush   = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier      = Modifier.fillMaxWidth()
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -272,11 +263,11 @@ private fun IdentityCard(name: String, onChange: (String) -> Unit) {
                 Icon(
                     Icons.Default.Security,
                     contentDescription = null,
-                    tint     = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text  = stringResource(R.string.med_official_id_hint),
+                    text = stringResource(R.string.med_official_id_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -285,7 +276,6 @@ private fun IdentityCard(name: String, onChange: (String) -> Unit) {
     }
 }
 
-
 @Composable
 private fun BloodGroupGrid(selected: String, onSelected: (String) -> Unit) {
     Surface(
@@ -293,8 +283,8 @@ private fun BloodGroupGrid(selected: String, onSelected: (String) -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .shadow(2.dp, RoundedCornerShape(16.dp)),
-        shape    = RoundedCornerShape(16.dp),
-        color    = MaterialTheme.colorScheme.surface
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val rows = bloodGroups.chunked(4)
@@ -320,10 +310,10 @@ private fun BloodGroupGrid(selected: String, onSelected: (String) -> Unit) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text       = group,
-                                style      = MaterialTheme.typography.titleSmall,
+                                text = group,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color      = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -332,7 +322,6 @@ private fun BloodGroupGrid(selected: String, onSelected: (String) -> Unit) {
         }
     }
 }
-
 
 @Composable
 private fun MeshReadyCard() {
@@ -346,25 +335,25 @@ private fun MeshReadyCard() {
         color = MaterialTheme.colorScheme.primaryContainer
     ) {
         Row(
-            modifier              = Modifier.padding(16.dp),
+            modifier = Modifier.padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment     = Alignment.Top
+            verticalAlignment = Alignment.Top
         ) {
             Icon(
                 Icons.Default.Security,
                 contentDescription = null,
-                tint     = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(28.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text       = stringResource(R.string.med_mesh_ready),
-                    style      = MaterialTheme.typography.titleMedium,
-                    color      = MaterialTheme.colorScheme.onPrimaryContainer,
+                    text = stringResource(R.string.med_mesh_ready),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text  = stringResource(R.string.med_encryption_notice),
+                    text = stringResource(R.string.med_encryption_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                 )
@@ -373,14 +362,8 @@ private fun MeshReadyCard() {
     }
 }
 
-
 @Composable
-private fun ProfileInputField(
-    value:       String,
-    onChange:    (String) -> Unit,
-    placeholder: String,
-    minLines:    Int = 1
-) {
+private fun ProfileInputField(value: String, onChange: (String) -> Unit, placeholder: String, minLines: Int = 1) {
     NexusCard(
         modifier = Modifier.padding(horizontal = 20.dp),
         elevation = 2.dp
@@ -392,24 +375,23 @@ private fun ProfileInputField(
         ) {
             if (value.isEmpty()) {
                 Text(
-                    text      = placeholder,
-                    style     = MaterialTheme.typography.bodyMedium,
-                    color     = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Start
                 )
             }
             BasicTextField(
-                value         = value,
+                value = value,
                 onValueChange = onChange,
-                textStyle     = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush   = SolidColor(MaterialTheme.colorScheme.primary),
-                minLines      = minLines,
-                modifier      = Modifier.fillMaxWidth()
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                minLines = minLines,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
-
 
 @Composable
 private fun ContactRow(contact: EmergencyContact) {
@@ -422,24 +404,24 @@ private fun ContactRow(contact: EmergencyContact) {
         color = MaterialTheme.colorScheme.surface
     ) {
         Row(
-            modifier              = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment     = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Initials avatar
             val initials = contact.name.split(" ").mapNotNull { it.firstOrNull()?.toString() }
                 .take(2).joinToString("")
             Box(
-                modifier         = Modifier
+                modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondary),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text       = initials,
-                    color      = MaterialTheme.colorScheme.onSecondary,
-                    style      = MaterialTheme.typography.labelLarge,
+                    text = initials,
+                    color = MaterialTheme.colorScheme.onSecondary,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -447,13 +429,13 @@ private fun ContactRow(contact: EmergencyContact) {
             // Name + relation + phone
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text       = contact.name,
-                    style      = MaterialTheme.typography.titleSmall,
-                    color      = TextPrimary,
+                    text = contact.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text  = stringResource(R.string.med_contact_meta, contact.relation, contact.phone),
+                    text = stringResource(R.string.med_contact_meta, contact.relation, contact.phone),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -463,13 +445,12 @@ private fun ContactRow(contact: EmergencyContact) {
             Icon(
                 Icons.Default.Menu,
                 contentDescription = stringResource(R.string.med_reorder_cd),
-                tint     = TextMuted,
+                tint = TextMuted,
                 modifier = Modifier.size(20.dp)
             )
         }
     }
 }
-
 
 @Composable
 private fun SaveProfileButton(isSaved: Boolean, onClick: () -> Unit) {

@@ -13,7 +13,5 @@ abstract class LocationModule {
 
     @Binds
     @Singleton
-    abstract fun bindLocationSyncManager(
-        locationSyncManagerImpl: LocationSyncManagerImpl
-    ): LocationSyncManager
+    abstract fun bindLocationSyncManager(locationSyncManagerImpl: LocationSyncManagerImpl): LocationSyncManager
 }

@@ -22,6 +22,9 @@ import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.sync.GatewaySyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Random
+import javax.inject.Inject
+import javax.inject.Named
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,9 +35,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.util.Random
-import javax.inject.Inject
-import javax.inject.Named
 
 @HiltViewModel
 class SosViewModel private constructor(
@@ -218,6 +218,7 @@ class SosViewModel private constructor(
     private var retryJob: Job? = null
     private var countdownJob: Job? = null
     private var gpsEnrichmentJob: Job? = null
+
     @Volatile private var lastToggleTimestampMs: Long = 0L
 
     private val random = Random()
@@ -337,18 +338,32 @@ class SosViewModel private constructor(
     fun refreshGpsStatus() {
         viewModelScope.launch {
             val location = locationTracker.getCurrentLocation(timeoutMs = 1500)
-            _gpsFixAvailable.value = (location != null &&
-                !location.latitude.isNaN() && !location.longitude.isNaN() &&
-                (location.latitude != 0.0 || location.longitude != 0.0))
+            _gpsFixAvailable.value = (
+                location != null &&
+                    !location.latitude.isNaN() && !location.longitude.isNaN() &&
+                    (location.latitude != 0.0 || location.longitude != 0.0)
+                )
         }
     }
 
-    fun setUplink(type: UplinkType) { _activeUplink.value = type }
-    fun setIncidentType(type: IncidentType) { _incidentType.value = type }
-    fun setDescription(text: String) { _description.value = text }
-    fun setSeverity(level: Int) { _severity.value = level.coerceIn(1, 5) }
-    fun toggleGps() { _includeGps.value = !_includeGps.value }
-    fun toggleMedical() { _includeMedical.value = !_includeMedical.value }
+    fun setUplink(type: UplinkType) {
+        _activeUplink.value = type
+    }
+    fun setIncidentType(type: IncidentType) {
+        _incidentType.value = type
+    }
+    fun setDescription(text: String) {
+        _description.value = text
+    }
+    fun setSeverity(level: Int) {
+        _severity.value = level.coerceIn(1, 5)
+    }
+    fun toggleGps() {
+        _includeGps.value = !_includeGps.value
+    }
+    fun toggleMedical() {
+        _includeMedical.value = !_includeMedical.value
+    }
 
     fun toggleSos() {
         val now = System.currentTimeMillis()
@@ -464,7 +479,8 @@ class SosViewModel private constructor(
                     val candidateLon = location.longitude
                     if (!candidateLat.isNaN() && !candidateLon.isNaN() &&
                         candidateLat in -90.0..90.0 && candidateLon in -180.0..180.0 &&
-                        (candidateLat != 0.0 || candidateLon != 0.0)) {
+                        (candidateLat != 0.0 || candidateLon != 0.0)
+                    ) {
                         lat = candidateLat
                         lon = candidateLon
                         val mapsUrl = locationTracker.formatLocationUrl(location)

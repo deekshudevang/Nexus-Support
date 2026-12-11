@@ -19,20 +19,19 @@ import com.meshlink.app.domain.model.SyncTelemetry
 import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.net.URI
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.io.IOException
-import java.net.URI
-import javax.inject.Inject
-import javax.inject.Singleton
 
 internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "meshlink_settings")
 
@@ -53,7 +52,7 @@ class SettingsRepositoryImpl(
     @Volatile
     private var cachedBackendBaseUrl: String = safeNormalizeUrlOrDefault(BuildConfig.BACKEND_BASE_URL)
 
-    private val _gatewayKeyFlow = MutableStateFlow(
+    private val gatewayKeyState = MutableStateFlow(
         secretStore?.getGatewayKey()?.takeIf { it.isNotBlank() } ?: BuildConfig.GATEWAY_KEY
     )
 
@@ -116,8 +115,8 @@ class SettingsRepositoryImpl(
             val scheme = uri.scheme?.lowercase() ?: ""
             require(scheme == "http" || scheme == "https") { "Backend URL must use http:// or https://" }
             require(!uri.host.isNullOrBlank()) { "Invalid backend URL host: $rawUrl" }
-            if (!allowCleartext && scheme == "http") {
-                throw IllegalArgumentException("Cleartext HTTP backend URLs are disallowed in non-debug builds. Use HTTPS.")
+            require(allowCleartext || scheme != "http") {
+                "Cleartext HTTP backend URLs are disallowed in non-debug builds. Use HTTPS."
             }
             return uri.toASCIIString()
         }
@@ -152,7 +151,7 @@ class SettingsRepositoryImpl(
         normalizeBackendBaseUrl(effective, allowCleartext = BuildConfig.ALLOW_CLEARTEXT_HTTP)
     }
 
-    override val gatewayKey: Flow<String> = _gatewayKeyFlow
+    override val gatewayKey: Flow<String> = gatewayKeyState
 
     override val syncTelemetry: Flow<SyncTelemetry> = safeData.map { prefs ->
         SyncTelemetry(
@@ -166,7 +165,7 @@ class SettingsRepositoryImpl(
 
     override fun getEffectiveBackendBaseUrl(): String = cachedBackendBaseUrl
 
-    override fun getEffectiveGatewayKey(): String = _gatewayKeyFlow.value
+    override fun getEffectiveGatewayKey(): String = gatewayKeyState.value
 
     override suspend fun setUseNearby(enabled: Boolean) {
         dataStore.edit { it[KEY_USE_NEARBY] = enabled }
@@ -232,16 +231,10 @@ class SettingsRepositoryImpl(
     override suspend fun setGatewayKey(key: String) {
         val trimmed = key.trim()
         secretStore?.setGatewayKey(trimmed)
-        _gatewayKeyFlow.value = if (trimmed.isNotEmpty()) trimmed else BuildConfig.GATEWAY_KEY
+        gatewayKeyState.value = if (trimmed.isNotEmpty()) trimmed else BuildConfig.GATEWAY_KEY
     }
 
-    override suspend fun recordSyncResult(
-        timestampMs: Long,
-        success: Boolean,
-        syncedCount: Int,
-        httpStatus: Int?,
-        error: String?
-    ) {
+    override suspend fun recordSyncResult(timestampMs: Long, success: Boolean, syncedCount: Int, httpStatus: Int?, error: String?) {
         dataStore.edit { prefs ->
             prefs[KEY_SYNC_LAST_ATTEMPT_MS] = timestampMs
             if (success) {

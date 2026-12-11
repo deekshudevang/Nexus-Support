@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,8 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.meshlink.app.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.R
 import com.meshlink.app.data.remote.IncidentStatusChainDto
 import com.meshlink.app.data.remote.ResponderDto
 import com.meshlink.app.ui.components.EmptyStateView
@@ -66,10 +65,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AdminDashboardScreen(
-    onNavigateBack: () -> Unit,
-    viewModel: AdminDashboardViewModel = hiltViewModel()
-) {
+fun AdminDashboardScreen(onNavigateBack: () -> Unit, viewModel: AdminDashboardViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val incidents by viewModel.incidents.collectAsStateWithLifecycle()
     val pendingLocalCount by viewModel.pendingLocalSyncCount.collectAsStateWithLifecycle()
@@ -247,10 +243,11 @@ fun AdminDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val isDbOk = uiState.health?.databaseStatus == "ok"
                                 Icon(
-                                    imageVector = if (uiState.health?.database_status == "ok") Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                    imageVector = if (isDbOk) Icons.Default.CloudDone else Icons.Default.CloudOff,
                                     contentDescription = stringResource(
-                                        if (uiState.health?.database_status == "ok") {
+                                        if (isDbOk) {
                                             R.string.admin_db_connected_cd
                                         } else {
                                             R.string.admin_db_disconnected_cd
@@ -258,7 +255,11 @@ fun AdminDashboardScreen(
                                     ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
-                                Text(stringResource(R.string.admin_system_health), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(R.string.admin_system_health),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             if (uiState.isAuthenticated) {
                                 OutlinedButton(
@@ -275,9 +276,9 @@ fun AdminDashboardScreen(
                             Text(
                                 text = stringResource(
                                     R.string.admin_health_line1,
-                                    h.backend_status.uppercase(),
-                                    h.database_status.uppercase(),
-                                    h.websocket_subscribers
+                                    h.backendStatus.uppercase(),
+                                    h.databaseStatus.uppercase(),
+                                    h.websocketSubscribers
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace
@@ -285,14 +286,14 @@ fun AdminDashboardScreen(
                             Text(
                                 text = stringResource(
                                     R.string.admin_health_line2,
-                                    h.outbox_queue_size,
+                                    h.outboxQueueSize,
                                     h.devices.size,
                                     pendingLocalCount
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            h.last_error?.let { lastErr ->
+                            h.lastError?.let { lastErr ->
                                 Text(
                                     text = stringResource(R.string.admin_last_error, lastErr.source, lastErr.message),
                                     style = MaterialTheme.typography.bodySmall,
@@ -388,10 +389,10 @@ fun AdminDashboardScreen(
                             )
                         }
                     } else {
-                        items(uiState.devices, key = { it.device_id }) { dev ->
+                        items(uiState.devices, key = { it.deviceId }) { dev ->
                             DeviceManagementCard(
                                 device = dev,
-                                onUpdateStatus = { nextStatus -> viewModel.updateDeviceStatus(dev.device_id, nextStatus) }
+                                onUpdateStatus = { nextStatus -> viewModel.updateDeviceStatus(dev.deviceId, nextStatus) }
                             )
                         }
                     }
@@ -732,7 +733,7 @@ private fun ResponderPickerDialog(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(r.callsign, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.admin_responder_entry, r.responder_type, r.availability))
+                            Text(stringResource(R.string.admin_responder_entry, r.responderType, r.availability))
                         }
                     }
                 }

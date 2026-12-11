@@ -87,11 +87,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SosScreen(
-    viewModel: SosViewModel,
-    onGuideClick: () -> Unit = {},
-    onDashboardClick: () -> Unit = {}
-) {
+fun SosScreen(viewModel: SosViewModel, onGuideClick: () -> Unit = {}, onDashboardClick: () -> Unit = {}) {
     val isBroadcasting by viewModel.isBroadcasting.collectAsState()
     val deliveryStatus by viewModel.deliveryStatus.collectAsState()
     val activeSosRecord by viewModel.activeSosRecord.collectAsState()
@@ -252,7 +248,12 @@ fun SosScreen(
                     .clickable { viewModel.refreshGpsStatus() }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Icon(Icons.Default.GpsFixed, contentDescription = stringResource(R.string.sos_gps_status_cd), tint = primary, modifier = Modifier.size(16.dp))
+                Icon(
+                    Icons.Default.GpsFixed,
+                    contentDescription = stringResource(R.string.sos_gps_status_cd),
+                    tint = primary,
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when {
@@ -386,7 +387,7 @@ fun SosScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            (1..5).forEach { level ->
+            for (level in 1..5) {
                 SelectionPill(
                     text = level.toString(),
                     selected = severity == level,
@@ -436,7 +437,11 @@ fun SosScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Map, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.sos_share_location), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.sos_share_location),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                     Switch(checked = includeGps, onCheckedChange = null)
                 }
@@ -460,7 +465,11 @@ fun SosScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.MedicalServices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.sos_share_medical), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.sos_share_medical),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                     Switch(checked = includeMedical, onCheckedChange = null)
                 }
@@ -504,7 +513,9 @@ fun SosScreen(
                     canVerifyPeer = peerMeta?.sasCode != null && !isVerified,
                     onVerifyPeerClick = if (peerMeta?.sasCode != null && !isVerified) {
                         { verifyDialogTarget = alert.senderName.ifBlank { alert.senderId } to peerMeta }
-                    } else null
+                    } else {
+                        null
+                    }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -600,12 +611,15 @@ private fun ReceivedSosCard(
         stringResource(R.string.sos_no_location)
     }
     val safeMessage = remember(alert.message, alert.uuid) {
-        if (alert.message.isBlank()) ""
-        else com.meshlink.app.domain.message.MessageContentMapper.mapPreview(
-            rawText = alert.message,
-            isSos = true,
-            id = alert.uuid
-        )
+        if (alert.message.isBlank()) {
+            ""
+        } else {
+            com.meshlink.app.domain.message.MessageContentMapper.mapPreview(
+                rawText = alert.message,
+                isSos = true,
+                id = alert.uuid
+            )
+        }
     }
     val severityTag = when {
         alert.severity >= 8 -> stringResource(R.string.chat_sev_critical)
@@ -748,10 +762,7 @@ private fun ReceivedSosCard(
 }
 
 @Composable
-private fun SosInteractiveButton(
-    isBroadcasting: Boolean,
-    onToggle: () -> Unit
-) {
+private fun SosInteractiveButton(isBroadcasting: Boolean, onToggle: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     var isPressed by remember { mutableStateOf(false) }
 
@@ -872,7 +883,10 @@ private fun SosInteractiveButton(
 @Composable
 fun SelectionPill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val bgColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, label = "bg")
-    val textColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "text")
+    val textColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        label = "text"
+    )
     val borderColor = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
 
     val selectionCd = if (selected) stringResource(R.string.sos_selected_cd, text) else text
@@ -897,8 +911,14 @@ fun SelectionPill(text: String, selected: Boolean, onClick: () -> Unit, modifier
 
 @Composable
 fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val bgColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface, label = "bg")
-    val textColor by animateColorAsState(if (selected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface, label = "text")
+    val bgColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
+        label = "bg"
+    )
+    val textColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+        label = "text"
+    )
     val borderColor = if (selected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
 
     val selectionCd = if (selected) stringResource(R.string.sos_selected_cd, text) else text
@@ -922,12 +942,7 @@ fun SelectionCard(text: String, selected: Boolean, onClick: () -> Unit, modifier
 }
 
 @Composable
-private fun SosAckStageStepper(
-    stage: SosPacketData.AckStage,
-    hopAcked: Boolean,
-    gatewayAcked: Boolean,
-    responderAcked: Boolean
-) {
+private fun SosAckStageStepper(stage: SosPacketData.AckStage, hopAcked: Boolean, gatewayAcked: Boolean, responderAcked: Boolean) {
     val activeColor = MaterialTheme.colorScheme.tertiary
     val relayColor = MaterialTheme.colorScheme.primary
     val pendingColor = MaterialTheme.colorScheme.outlineVariant
@@ -1012,10 +1027,7 @@ private fun QuarantinedBeaconCard(beacon: com.meshlink.app.domain.model.Quaranti
 }
 
 @Composable
-internal fun SosPowerModeBanner(
-    effectiveMode: PowerOperationMode,
-    batteryPercent: Int
-) {
+internal fun SosPowerModeBanner(effectiveMode: PowerOperationMode, batteryPercent: Int) {
     val isSosOnly = effectiveMode == PowerOperationMode.SOS_ONLY
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1051,10 +1063,7 @@ internal fun SosPowerModeBanner(
 }
 
 @Composable
-internal fun QuickSosCountdownBanner(
-    remainingSeconds: Int,
-    onCancel: () -> Unit
-) {
+internal fun QuickSosCountdownBanner(remainingSeconds: Int, onCancel: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1089,11 +1098,7 @@ internal fun QuickSosCountdownBanner(
 }
 
 @Composable
-internal fun WhatHappensNextCard(
-    isBroadcasting: Boolean,
-    deliveryStatus: SosViewModel.SosDeliveryState,
-    ackStage: SosPacketData.AckStage
-) {
+internal fun WhatHappensNextCard(isBroadcasting: Boolean, deliveryStatus: SosViewModel.SosDeliveryState, ackStage: SosPacketData.AckStage) {
     val activeStepIndex = when {
         !isBroadcasting && deliveryStatus == SosViewModel.SosDeliveryState.IDLE -> -1
         ackStage == SosPacketData.AckStage.RESPONDER_ACKED ||

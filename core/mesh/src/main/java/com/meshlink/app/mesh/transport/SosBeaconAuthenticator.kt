@@ -1,12 +1,12 @@
 package com.meshlink.app.mesh.transport
 
 import com.meshlink.app.domain.model.QuarantinedSosBeacon
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Cryptographically verifies incoming BLE SOS beacons and quarantines unauthenticated,
@@ -78,11 +78,7 @@ class SosBeaconAuthenticator(
         )
     }
 
-    private fun quarantine(
-        beacon: SosBeaconCodec.SosBeacon,
-        reason: String,
-        now: Long
-    ): VerificationOutcome.Quarantined {
+    private fun quarantine(beacon: SosBeaconCodec.SosBeacon, reason: String, now: Long): VerificationOutcome.Quarantined {
         val lastFromSource = quarantineSourceLastSeen[beacon.deviceIdHash] ?: 0L
         if (now - lastFromSource < QUARANTINE_PER_SOURCE_COOLDOWN_MS) {
             Timber.d("SosBeaconAuthenticator: Rate-limited unauthenticated beacon from hash=%s (%s)", beacon.deviceIdHash, reason)

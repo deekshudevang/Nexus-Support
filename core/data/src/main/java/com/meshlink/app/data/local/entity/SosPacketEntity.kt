@@ -15,7 +15,8 @@ data class SosPacketEntity(
     val senderId: String,
     @ColumnInfo(defaultValue = "")
     val senderName: String = "",
-    val emergencyType: String, // EmergencyType.name
+    // EmergencyType.name
+    val emergencyType: String,
     @ColumnInfo(defaultValue = "3")
     val severity: Int = 3,
     val latitude: Double = 0.0,
@@ -25,8 +26,9 @@ data class SosPacketEntity(
     val timestamp: Long,
     @ColumnInfo(defaultValue = "0")
     val hopCount: Int = 0,
+    // SosStatus.name
     @ColumnInfo(defaultValue = "PENDING")
-    val status: String = "PENDING", // SosStatus.name
+    val status: String = "PENDING",
     @ColumnInfo(defaultValue = "0")
     val cloudSynced: Boolean = false,
     val hopAckAt: Long? = null,

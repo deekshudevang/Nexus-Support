@@ -2,30 +2,29 @@ package com.meshlink.app.ai
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meshlink.app.ai.domain.AiRoute
+import com.meshlink.app.ai.domain.AiRoutingPolicy
 import com.meshlink.app.ai.domain.EmergencyRagService
+import com.meshlink.app.ai.domain.LocalAiEngine
 import com.meshlink.app.ai.domain.MessageSummaryService
 import com.meshlink.app.ai.domain.ModelAssetManager
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
 import com.meshlink.app.ai.model.AiCapabilityState
+import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.ai.model.EmergencySourceCitation
 import com.meshlink.app.ai.rag.RagConstants
+import com.meshlink.app.ai.security.AiLogger
+import com.meshlink.app.ai.security.AiSafetyGuard
 import com.meshlink.app.domain.repository.MessageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import javax.inject.Inject
-
-import com.meshlink.app.ai.domain.AiRoute
-import com.meshlink.app.ai.domain.AiRoutingPolicy
-import com.meshlink.app.ai.domain.LocalAiEngine
-import com.meshlink.app.ai.model.AiError
-import com.meshlink.app.ai.security.AiLogger
-import com.meshlink.app.ai.security.AiSafetyGuard
-import java.io.File
 
 data class ChatMessage(
     val text: String,
@@ -93,7 +92,8 @@ class AiAssistantViewModel @Inject constructor(
             coordinator.initialize()
             _messages.value = listOf(
                 ChatMessage(
-                    text = "Welcome to Nexus Offline Emergency AI & General Conversational Assistant. Ask any question regarding general knowledge, coding, studies, or disaster first aid (bleeding, CPR, flood, fire).",
+                    text = "Welcome to Nexus Offline Emergency AI & General Conversational Assistant. Ask any question regarding " +
+                        "general knowledge, coding, studies, or disaster first aid (bleeding, CPR, flood, fire).",
                     isUser = false
                 )
             )
@@ -218,7 +218,8 @@ class AiAssistantViewModel @Inject constructor(
                             }
                             is AiResult.Failure -> {
                                 val errorMsg = ChatMessage(
-                                    text = "[AI Error]: ${result.error.userRecoveryText}. Please consult verified emergency protocols directly.",
+                                    text = "[AI Error]: ${result.error.userRecoveryText}. " +
+                                        "Please consult verified emergency protocols directly.",
                                     isUser = false,
                                     isWarning = true
                                 )
@@ -250,7 +251,8 @@ class AiAssistantViewModel @Inject constructor(
                                 speechManager.speak(ragResult.data.answer)
                             } else {
                                 val aiMsg = ChatMessage(
-                                    text = "AI model not installed: Please install or import the Gemma model in Settings to enable combined general and emergency offline reasoning.",
+                                    text = "AI model not installed: Please install or import the Gemma model in Settings " +
+                                        "to enable combined general and emergency offline reasoning.",
                                     isUser = false,
                                     isExcerptOnly = true,
                                     showModelImport = true
@@ -274,7 +276,8 @@ class AiAssistantViewModel @Inject constructor(
                     AiRoute.GENERAL_CONVERSATION -> {
                         if (coordinator.state.value != AiCapabilityState.READY) {
                             val aiMsg = ChatMessage(
-                                text = "AI model not installed: Please install or import the Gemma model in Settings to enable general-purpose offline conversation.",
+                                text = "AI model not installed: Please install or import the Gemma model in Settings " +
+                                    "to enable general-purpose offline conversation.",
                                 isUser = false,
                                 isExcerptOnly = true,
                                 showModelImport = true
@@ -293,6 +296,7 @@ class AiAssistantViewModel @Inject constructor(
                 AiLogger.i("Generation coroutine cancelled")
                 throw e
             } catch (e: Exception) {
+                AiLogger.w("Failed to submit AI query: ${e.message}")
                 _messages.value = _messages.value + ChatMessage(
                     text = "[Error]: Failed to process request. Tap to retry.",
                     isUser = false,
@@ -432,6 +436,7 @@ class AiAssistantViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AiLogger.w("Incident summarization failed: ${e.message}")
                 _messages.value = _messages.value + ChatMessage(
                     text = "[Error]: Incident summarization failed.",
                     isUser = false,
@@ -475,6 +480,7 @@ class AiAssistantViewModel @Inject constructor(
                 _isGenerating.value = false
                 throw e
             } catch (e: Exception) {
+                AiLogger.w("Hazard image analysis failed: ${e.message}")
                 _messages.value = _messages.value + ChatMessage(
                     text = "[Error]: Failed to analyze scene hazard.",
                     isUser = false,

@@ -3,19 +3,24 @@ package com.meshlink.app.ui.chat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
+import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.message.ChatListItem
 import com.meshlink.app.domain.message.ChatTimelineBuilder
 import com.meshlink.app.domain.message.MessageContentMapper
 import com.meshlink.app.domain.message.MessageUiModel
 import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.model.Message
+import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
-import com.meshlink.app.domain.repository.DeviceRepository
-import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.mesh.battery.BatteryMonitor
+import com.meshlink.app.ui.navigation.Screen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URLDecoder
+import javax.inject.Inject
+import javax.inject.Named
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,11 +33,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.net.URLDecoder
-import androidx.navigation.toRoute
-import com.meshlink.app.ui.navigation.Screen
-import javax.inject.Inject
-import javax.inject.Named
 
 // Safe-signal text constant — must match what ChatScreen renders
 private const val SAFE_SIGNAL_TEXT = "\uD83D\uDFE2 I AM SAFE"
@@ -75,7 +75,11 @@ class ChatViewModel @Inject constructor(
 
     val deviceName: String = sanitizeDeepLinkArg(
         chatRoute?.deviceName ?: savedStateHandle.get<String>("deviceName")?.let {
-            try { URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it }
+            try {
+                URLDecoder.decode(it, "UTF-8")
+            } catch (_: Exception) {
+                it
+            }
         },
         fallback = deviceId,
         maxLen = 128
@@ -225,7 +229,7 @@ class ChatViewModel @Inject constructor(
         _inputText.value = ""
 
         val finalDestDeviceId = peerDeviceId.value
-        val now               = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
 
         Timber.d("Sending to peerDeviceId=$finalDestDeviceId (liveEndpoint=$liveEndpointId)")
 
@@ -234,11 +238,12 @@ class ChatViewModel @Inject constructor(
         //   • Known but offline   → ROUTED_CHAT (ECIES, Phase 4) — queued for auto-delivery
         //   • Unknown             → store in PendingMessageRepository (Phase 4)
         val packet = MeshPacket(
-            senderId    = localDeviceId,
-            receiverId  = finalDestDeviceId,
-            content     = text,              // plaintext; routeToDevice encrypts
-            timestamp   = now,
-            originId    = localDeviceId,
+            senderId = localDeviceId,
+            receiverId = finalDestDeviceId,
+            // plaintext; routeToDevice encrypts
+            content = text,
+            timestamp = now,
+            originId = localDeviceId,
             finalDestId = finalDestDeviceId
         )
 
@@ -250,13 +255,13 @@ class ChatViewModel @Inject constructor(
     /** Send "🟢 I AM SAFE" as a direct message to this peer. */
     fun onSendSafeSignal() {
         val finalDestDeviceId = peerDeviceId.value
-        val now               = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
         val packet = MeshPacket(
-            senderId    = localDeviceId,
-            receiverId  = finalDestDeviceId,
-            content     = SAFE_SIGNAL_TEXT,
-            timestamp   = now,
-            originId    = localDeviceId,
+            senderId = localDeviceId,
+            receiverId = finalDestDeviceId,
+            content = SAFE_SIGNAL_TEXT,
+            timestamp = now,
+            originId = localDeviceId,
             finalDestId = finalDestDeviceId
         )
         viewModelScope.launch {

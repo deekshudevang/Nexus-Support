@@ -4,14 +4,12 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.model.KnownDevice
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.testing.MainDispatcherRule
-import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -113,8 +111,8 @@ class ChatViewModelTest {
                 any(),
                 match {
                     it.content == "Bridge is impassable" &&
-                    it.originId == localDeviceId &&
-                    it.senderId == localDeviceId
+                        it.originId == localDeviceId &&
+                        it.senderId == localDeviceId
                 }
             )
         }
@@ -131,7 +129,7 @@ class ChatViewModelTest {
                 any(),
                 match {
                     it.content.contains("I AM SAFE") &&
-                    it.originId == localDeviceId
+                        it.originId == localDeviceId
                 }
             )
         }
@@ -179,7 +177,9 @@ class ChatViewModelTest {
 
     @Test
     fun `timelineItems parses raw SOS JSON into typed Sos item and sorts deterministically`() = testScope.runTest {
-        val rawSosJson = """{"type":"SOS","uuid":"s-1","senderId":"$peerDeviceId","emergencyType":"MEDICAL","severity":5,"message":"Need trauma kit","latitude":28.6,"longitude":77.2}"""
+        val rawSosJson = "{\"type\":\"SOS\",\"uuid\":\"s-1\",\"senderId\":\"$peerDeviceId\"," +
+            "\"emergencyType\":\"MEDICAL\",\"severity\":5,\"message\":\"Need trauma kit\"," +
+            "\"latitude\":28.6,\"longitude\":77.2}"
         val msg2 = Message(
             id = "m-2",
             senderId = peerDeviceId,

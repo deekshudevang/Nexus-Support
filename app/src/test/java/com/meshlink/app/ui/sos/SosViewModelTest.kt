@@ -9,15 +9,16 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.location.LocationTracker
-import com.meshlink.app.testing.MainDispatcherRule
 import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosNonceGenerator
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.advanceTimeBy
@@ -29,7 +30,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SosViewModelTest {
@@ -107,10 +107,12 @@ class SosViewModelTest {
         // Capture enqueued SOS packet
         var enqueuedUuid: String? = null
         coVerify(atLeast = 1) {
-            sosRepository.enqueueSos(match {
-                enqueuedUuid = it.uuid
-                it.senderId == "test-device-id" && it.status == SosPacketData.SosStatus.PENDING
-            })
+            sosRepository.enqueueSos(
+                match {
+                    enqueuedUuid = it.uuid
+                    it.senderId == "test-device-id" && it.status == SosPacketData.SosStatus.PENDING
+                }
+            )
         }
         coVerify(atLeast = 1) {
             sosRepository.updateSosStatus(enqueuedUuid!!, SosPacketData.SosStatus.SENT)
@@ -380,10 +382,12 @@ class SosViewModelTest {
 
         var enqueuedUuid: String? = null
         coVerify(atLeast = 1) {
-            sosRepository.enqueueSos(match {
-                enqueuedUuid = it.uuid
-                true
-            })
+            sosRepository.enqueueSos(
+                match {
+                    enqueuedUuid = it.uuid
+                    true
+                }
+            )
         }
 
         val ackPacket = MeshPacket(
@@ -438,10 +442,12 @@ class SosViewModelTest {
 
         var enqueuedUuid: String? = null
         coVerify(atLeast = 1) {
-            sosRepository.enqueueSos(match {
-                enqueuedUuid = it.uuid
-                true
-            })
+            sosRepository.enqueueSos(
+                match {
+                    enqueuedUuid = it.uuid
+                    true
+                }
+            )
         }
 
         // Cancel SOS after wall-clock debounce period
@@ -484,14 +490,16 @@ class SosViewModelTest {
         assertTrue(viewModel.sentCount.value >= 1)
         assertEquals(SosViewModel.SosDeliveryState.TRANSMITTING, viewModel.deliveryStatus.value)
         coVerify(atLeast = 1) {
-            sosRepository.enqueueSos(match {
-                it.severity == 4 &&
-                    it.emergencyType == SosPacketData.EmergencyType.MEDICAL &&
-                    it.latitude == null &&
-                    it.longitude == null &&
-                    it.message.contains("Broken ankle near ridge") &&
-                    it.message.contains("unavailable")
-            })
+            sosRepository.enqueueSos(
+                match {
+                    it.severity == 4 &&
+                        it.emergencyType == SosPacketData.EmergencyType.MEDICAL &&
+                        it.latitude == null &&
+                        it.longitude == null &&
+                        it.message.contains("Broken ankle near ridge") &&
+                        it.message.contains("unavailable")
+                }
+            )
         }
     }
 
@@ -508,10 +516,12 @@ class SosViewModelTest {
 
         var enqueued: SosPacketData? = null
         coVerify(atLeast = 1) {
-            sosRepository.enqueueSos(match {
-                enqueued = it
-                true
-            })
+            sosRepository.enqueueSos(
+                match {
+                    enqueued = it
+                    true
+                }
+            )
         }
         val baseSos = enqueued!!
 

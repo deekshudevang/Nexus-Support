@@ -28,11 +28,11 @@ import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import java.util.concurrent.TimeUnit
 
 @HiltWorker
 class OfflineMapSyncWorker @AssistedInject constructor(
@@ -94,7 +94,7 @@ class OfflineMapSyncWorker @AssistedInject constructor(
 
         // Check monthly latest data_version if backend reachable
         val latestVersion = runCatching {
-            backendService.getMapsHealth(settingsRepository.getEffectiveGatewayKey()).data_version
+            backendService.getMapsHealth(settingsRepository.getEffectiveGatewayKey()).dataVersion
         }.getOrNull()
 
         val readyTuples = mapDataManager.getReadyRegionRecords().map {
@@ -117,7 +117,7 @@ class OfflineMapSyncWorker @AssistedInject constructor(
         }
 
         runCatching {
-            setForeground(createForegroundInfo("Downloading offline area (${radiusKm} km)..."))
+            setForeground(createForegroundInfo("Downloading offline area ($radiusKm km)..."))
         }
 
         // Fallback chain:
@@ -234,10 +234,7 @@ class OfflineMapSyncWorker @AssistedInject constructor(
             )
         }
 
-        fun schedulePeriodicRefresh(
-            context: Context,
-            workManager: WorkManager = WorkManager.getInstance(context),
-        ) {
+        fun schedulePeriodicRefresh(context: Context, workManager: WorkManager = WorkManager.getInstance(context)) {
             val constraints = androidx.work.Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.UNMETERED)
                 .setRequiresStorageNotLow(true)

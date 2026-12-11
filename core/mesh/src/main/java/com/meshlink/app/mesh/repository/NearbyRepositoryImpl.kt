@@ -18,7 +18,6 @@ import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
-import com.meshlink.app.domain.model.KnownDevice
 import com.meshlink.app.domain.model.MeshDiagnosticsSnapshot
 import com.meshlink.app.domain.model.MeshErrorCode
 import com.meshlink.app.domain.model.MeshErrorEvent
@@ -45,12 +44,17 @@ import com.meshlink.app.mesh.util.NearbyErrorMapper
 import com.meshlink.app.mesh.util.NexusMeshLogger
 import com.meshlink.app.mesh.util.WireFragmenter
 import com.meshlink.app.mesh.util.WireReassembler
-import com.meshlink.app.mesh.util.WireVersion
 import com.meshlink.app.mesh.util.decodeCompactSosPayload
 import com.meshlink.app.mesh.util.decodeWirePacket
-import com.meshlink.app.mesh.util.toBytes
-import com.meshlink.app.mesh.util.toMeshPacket
 import com.meshlink.app.mesh.wire.NexusWireProtos.WireContentEncoding
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
+import javax.inject.Named
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,14 +73,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
-import javax.inject.Inject
-import javax.inject.Named
-import javax.inject.Singleton
 
 @Singleton
 class NearbyRepositoryImpl @Inject constructor(
@@ -101,7 +97,10 @@ class NearbyRepositoryImpl @Inject constructor(
     @Named("autoConnectOnDiscovery") private val autoConnectOnDiscovery: Boolean = false,
     @Named("autoAcceptConnections") private val autoAcceptConnections: Boolean = false,
     private val sosBeaconKeyStore: com.meshlink.app.mesh.transport.SosBeaconKeyStore = com.meshlink.app.mesh.transport.SosBeaconKeyStore(),
-    private val sosBeaconAuthenticator: com.meshlink.app.mesh.transport.SosBeaconAuthenticator = com.meshlink.app.mesh.transport.SosBeaconAuthenticator(sosBeaconKeyStore)
+    private val sosBeaconAuthenticator: com.meshlink.app.mesh.transport.SosBeaconAuthenticator =
+        com.meshlink.app.mesh.transport.SosBeaconAuthenticator(
+            sosBeaconKeyStore
+        )
 ) : NearbyRepository {
 
     /**
@@ -202,6 +201,7 @@ class NearbyRepositoryImpl @Inject constructor(
 
     private val messagesSentCount = AtomicInteger(0)
     private val messagesReceivedCount = AtomicInteger(0)
+
     @Volatile private var lastReceivedSosSummary: String? = null
 
     private val _diagnosticsSnapshot = MutableStateFlow(
@@ -229,8 +229,11 @@ class NearbyRepositoryImpl @Inject constructor(
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     @Volatile private var isAdvertising = false
+
     @Volatile private var isDiscovering = false
+
     @Volatile private var desiredAdvertising = false
+
     @Volatile private var desiredDiscovery = false
 
     /** deviceName -> current live endpointId (names are stable, endpointIds change per reconnect) */
@@ -584,11 +587,7 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun processAuthenticatedPacket(
-        endpointId: String,
-        decodedWire: DecodedWirePacket,
-        sessionKey: javax.crypto.SecretKey
-    ) {
+    private fun processAuthenticatedPacket(endpointId: String, decodedWire: DecodedWirePacket, sessionKey: javax.crypto.SecretKey) {
         val packet = decodedWire.packet
         // Link-layer AES-256-GCM decryption for SOS, ACK, and encrypted beacon-key exchange packets
         if (packet.type == MeshPacket.PacketType.STATUS_UPDATE && packet.content.startsWith("ENC1:")) {
@@ -707,7 +706,7 @@ class NearbyRepositoryImpl @Inject constructor(
         wireVersionFor = { handshakeCoordinator.negotiatedWireVersion(it) },
         confirmPendingDispatched = { pendingId, messageId ->
             meshRouter.confirmPendingDispatched(pendingId, messageId)
-        },
+        }
     )
 
     private val handshakeCoordinator: NearbyHandshakeCoordinator = NearbyHandshakeCoordinator(
@@ -749,7 +748,7 @@ class NearbyRepositoryImpl @Inject constructor(
         dispatchToNearby = { packetDispatcher.dispatchToNearby(it) },
         recordError = { code, msg, ep, detail, err -> recordError(code, msg, ep, detail, err) },
         refreshDiagnostics = { refreshDiagnostics() },
-        disconnectEndpoint = { disconnect(it) },
+        disconnectEndpoint = { disconnect(it) }
     )
 
     private val sosCoordinator = NearbySosCoordinator(
@@ -762,12 +761,10 @@ class NearbyRepositoryImpl @Inject constructor(
         sosBeaconAuthenticator = sosBeaconAuthenticator,
         meshLogger = meshLogger,
         scope = scope,
-        connectionStates = { _connectionStates.value },
         getConnectedPeers = { getConnectedPeers() },
         dispatchTarget = { packetDispatcher.dispatchTarget(it) },
         handleRoutingResult = { result, packet, from -> handleRoutingResult(result, packet, from) },
-        emitIncomingPacket = { _incomingPackets.emit(it) },
-        recordError = { code, msg, ep, detail, err -> recordError(code, msg, ep, detail, err) },
+        recordError = { code, msg, ep, detail, err -> recordError(code, msg, ep, detail, err) }
     )
 
     init {
@@ -892,7 +889,9 @@ class NearbyRepositoryImpl @Inject constructor(
                     val gpsLabel = if (parsed?.hasValidLocation == true) "GPS" else "no GPS"
                     val timeLabel = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(packet.timestamp))
                     val senderLabel = packet.senderName.ifBlank { packet.originId.take(8) }
-                    lastReceivedSosSummary = "${parsed?.emergencyType?.name ?: "SOS"} sev=${parsed?.severity ?: 5} from $senderLabel ($gpsLabel) @ $timeLabel"
+                    val severity = parsed?.severity ?: 5
+                    val emergencyType = parsed?.emergencyType?.name ?: "SOS"
+                    lastReceivedSosSummary = "$emergencyType sev=$severity from $senderLabel ($gpsLabel) @ $timeLabel"
                     meshLogger.logEvent("SOS_RECEIVED", "ep=$from msgId=${packet.messageId} from=${packet.originId}")
                     refreshDiagnostics()
                 } else if (packet.type == MeshPacket.PacketType.ACK && packet.finalDestId == localDeviceId) {
@@ -1239,11 +1238,9 @@ class NearbyRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun currentEndpointForName(deviceName: String): String? =
-        nameToEndpointId[deviceName]
+    override fun currentEndpointForName(deviceName: String): String? = nameToEndpointId[deviceName]
 
-    override fun peerDeviceIdForEndpoint(endpointId: String): String? =
-        endpointIdToDeviceId[endpointId]
+    override fun peerDeviceIdForEndpoint(endpointId: String): String? = endpointIdToDeviceId[endpointId]
 
     override fun getConnectedPeers(): Map<String, String> {
         val connectedStates = _connectionStates.value

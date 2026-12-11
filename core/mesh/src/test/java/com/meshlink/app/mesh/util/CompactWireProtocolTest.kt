@@ -8,18 +8,18 @@ import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.mesh.wire.NexusWireProtos.WireContentEncoding
 import io.mockk.every
 import io.mockk.mockk
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.KeyAgreement
 import javax.crypto.spec.SecretKeySpec
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class CompactWireProtocolTest {
 
@@ -74,13 +74,13 @@ class CompactWireProtocolTest {
             sos = sos,
             envelopeSenderId = senderId,
             envelopeMessageId = uuid,
-            envelopeTimestampMs = packet.timestamp,
+            envelopeTimestampMs = packet.timestamp
         )
         val cipherEnvelope = encService.encrypt(compactSosBytes, sessionKey)
         val encryptedWire = encodeCompactEnvelope(
             packet = packet,
             rawContent = cipherEnvelope,
-            contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS,
+            contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS
         )
         assertTrue(
             "AES-GCM encrypted compact SOS (${encryptedWire.size} B) must also meet <= 180 byte budget",
@@ -98,7 +98,7 @@ class CompactWireProtocolTest {
             bytes = decryptedPlain!!,
             fallbackUuid = decoded.packet.messageId,
             fallbackSenderId = decoded.packet.originId,
-            fallbackTimestampMs = decoded.packet.timestamp,
+            fallbackTimestampMs = decoded.packet.timestamp
         )
         assertNotNull(restoredSos)
         assertEquals(sos.uuid, restoredSos!!.uuid)
@@ -216,7 +216,8 @@ class CompactWireProtocolTest {
             priority = 5
         )
         val ackHex = ackPkt.toCompactBytes().toHex()
-        val expectedAckHex = "4e0108041a0661636b2d393922066e6f64652d622a066e6f64652d6140e8bf83a1f732580a7a2430303031303230332d303430352d303630372d303830392d306130623063306430653066"
+        val expectedAckHex = "4e0108041a0661636b2d393922066e6f64652d622a066e6f64652d6140e8bf83a1f732580a7a24" +
+            "30303031303230332d303430352d303630372d303830392d306130623063306430653066"
         assertEquals(expectedAckHex, ackHex)
         assertEquals(ackPkt, expectedAckHex.fromHex().toMeshPacket())
 
@@ -246,7 +247,8 @@ class CompactWireProtocolTest {
         )
         val sosCompact = sosPkt.toCompactBytes()
         assertTrue("Golden SOS compact size=${sosCompact.size} B", sosCompact.size <= 180)
-        val expectedSosHex = "4e0108061210550e8400e29b41d4a716446655440000220876696374696d2d312a012a4080b883a1f732581470017a1628013005380140c0bcda7b48a0fcffe3055203534f53"
+        val expectedSosHex = "4e0108061210550e8400e29b41d4a716446655440000220876696374696d2d312a012a4080b883" +
+            "a1f732581470017a1628013005380140c0bcda7b48a0fcffe3055203534f53"
         assertEquals(expectedSosHex, sosCompact.toHex())
         val restoredSosPkt = expectedSosHex.fromHex().toMeshPacket()!!
         val restoredSos = SosPacketData.fromJson(restoredSosPkt.content)!!

@@ -63,7 +63,7 @@ class PendingMessageDaoTest {
     @Test
     fun getPendingForExcludesExpiredEntries() = runTest {
         val expired = pendingEntity("pm-expired", targetDeviceId = "device-A", expiresAt = now - 1_000L)
-        val valid   = pendingEntity("pm-valid",   targetDeviceId = "device-A", expiresAt = in48h)
+        val valid = pendingEntity("pm-valid", targetDeviceId = "device-A", expiresAt = in48h)
         dao.insert(expired)
         dao.insert(valid)
 
@@ -86,12 +86,12 @@ class PendingMessageDaoTest {
 
     @Test
     fun deleteExpiredRemovesOnlyExpiredEntries() = runTest {
-        dao.insert(pendingEntity("pm-old",   targetDeviceId = "device-A", expiresAt = now - 1_000L))
+        dao.insert(pendingEntity("pm-old", targetDeviceId = "device-A", expiresAt = now - 1_000L))
         dao.insert(pendingEntity("pm-valid", targetDeviceId = "device-A", expiresAt = in48h))
 
         dao.deleteExpired(now)
 
-        val all = dao.getAllPending(0L)  // 0 = epoch start, get everything that hasn't expired
+        val all = dao.getAllPending(0L) // 0 = epoch start, get everything that hasn't expired
         assertEquals(1, all.size)
         assertEquals("pm-valid", all[0].id)
     }
@@ -111,23 +111,18 @@ class PendingMessageDaoTest {
     @Test
     fun insertReplacesDuplicateId() = runTest {
         dao.insert(pendingEntity("pm-1", targetDeviceId = "device-A", expiresAt = in48h))
-        dao.insert(pendingEntity("pm-1", targetDeviceId = "device-B", expiresAt = in48h))  // replace
+        dao.insert(pendingEntity("pm-1", targetDeviceId = "device-B", expiresAt = in48h)) // replace
 
         val all = dao.getAllPending(now)
         assertEquals(1, all.size)
         assertEquals("device-B", all[0].targetDeviceId)
     }
 
-
-    private fun pendingEntity(
-        id: String,
-        targetDeviceId: String,
-        expiresAt: Long
-    ) = PendingMessageEntity(
-        id             = id,
-        packetJson     = """{"id":"$id"}""",
+    private fun pendingEntity(id: String, targetDeviceId: String, expiresAt: Long) = PendingMessageEntity(
+        id = id,
+        packetJson = """{"id":"$id"}""",
         targetDeviceId = targetDeviceId,
-        enqueuedAt     = now,
-        expiresAt      = expiresAt
+        enqueuedAt = now,
+        expiresAt = expiresAt
     )
 }

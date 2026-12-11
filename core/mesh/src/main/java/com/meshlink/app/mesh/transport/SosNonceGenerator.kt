@@ -1,19 +1,14 @@
 package com.meshlink.app.mesh.transport
 
-import android.content.Context
 import java.security.SecureRandom
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Generates unique per-activation nonces for SOS beacons.
- * Persists a monotonic counter (in SharedPreferences when available, memory fallback)
- * XORed with a random byte to prevent collisions across restarts and after counter wrap.
  */
 @Singleton
 class SosNonceGenerator @Inject constructor(
-    context: Context? = null,
     private val random: java.util.Random = SecureRandom()
 ) {
     /**
@@ -27,10 +22,5 @@ class SosNonceGenerator @Inject constructor(
         val b = ByteArray(1)
         random.nextBytes(b)
         return b[0]
-    }
-
-    companion object {
-        private const val PREFS_NAME = "meshlink_sos_nonce"
-        private const val KEY_COUNTER = "activation_counter"
     }
 }

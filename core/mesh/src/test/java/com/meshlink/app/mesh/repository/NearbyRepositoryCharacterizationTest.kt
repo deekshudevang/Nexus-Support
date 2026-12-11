@@ -5,8 +5,6 @@ import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.crypto.session.SessionKeyStore
-import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.LocationSyncManager
 import com.meshlink.app.domain.repository.MessageRepository
@@ -24,7 +22,6 @@ import com.meshlink.app.mesh.transport.NearbyClient
 import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.mesh.transport.SosBeaconAuthenticator
 import com.meshlink.app.mesh.transport.SosBeaconKeyStore
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

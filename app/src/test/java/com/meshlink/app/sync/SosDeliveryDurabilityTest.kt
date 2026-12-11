@@ -35,12 +35,15 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.File
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -57,10 +60,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import java.io.File
-import java.security.KeyPair
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
 
 /**
  * Task 1.5a end-to-end durability tests in `:app` across:
@@ -137,40 +136,34 @@ class SosDeliveryDurabilityTest {
                 }
             )
         }
-        override suspend fun updateCoordinatesIfActive(
-            uuid: String,
-            latitude: Double,
-            longitude: Double,
-            message: String
-        ): Int = synchronized(lock) {
-            var updated = 0
-            val rows = readAll().map {
-                if (it.uuid == uuid && it.status != "CANCELLED" && it.status != "EXPIRED") {
-                    updated = 1
-                    it.copy(latitude = latitude, longitude = longitude, message = message, cloudSynced = false)
-                } else {
-                    it
+        override suspend fun updateCoordinatesIfActive(uuid: String, latitude: Double, longitude: Double, message: String): Int =
+            synchronized(lock) {
+                var updated = 0
+                val rows = readAll().map {
+                    if (it.uuid == uuid && it.status != "CANCELLED" && it.status != "EXPIRED") {
+                        updated = 1
+                        it.copy(latitude = latitude, longitude = longitude, message = message, cloudSynced = false)
+                    } else {
+                        it
+                    }
                 }
+                if (updated > 0) writeAll(rows)
+                updated
             }
-            if (updated > 0) writeAll(rows)
-            updated
-        }
         override suspend fun deleteOlderThan(cutoffTimestamp: Long) = synchronized(lock) {
             writeAll(readAll().filter { it.timestamp >= cutoffTimestamp })
         }
         override suspend fun getByUuid(uuid: String): SosPacketEntity? = readAll().firstOrNull { it.uuid == uuid }
-        override suspend fun getActiveLocal(senderId: String): SosPacketEntity? =
-            readAll().firstOrNull {
+        override suspend fun getActiveLocal(senderId: String): SosPacketEntity? = readAll().firstOrNull {
+            it.senderId == senderId &&
+                (it.status == "PENDING" || it.status == "SENT" || (it.status == "FAILED" && !it.cloudSynced))
+        }
+        override fun getActiveLocalFlow(senderId: String): Flow<SosPacketEntity?> = stateFlow.map { list ->
+            list.firstOrNull {
                 it.senderId == senderId &&
                     (it.status == "PENDING" || it.status == "SENT" || (it.status == "FAILED" && !it.cloudSynced))
             }
-        override fun getActiveLocalFlow(senderId: String): Flow<SosPacketEntity?> =
-            stateFlow.map { list ->
-                list.firstOrNull {
-                    it.senderId == senderId &&
-                        (it.status == "PENDING" || it.status == "SENT" || (it.status == "FAILED" && !it.cloudSynced))
-                }
-            }
+        }
         override suspend fun deleteByUuid(uuid: String) = synchronized(lock) {
             writeAll(readAll().filterNot { it.uuid == uuid })
         }
@@ -184,8 +177,7 @@ class SosDeliveryDurabilityTest {
                 .toSet()
             writeAll(readAll().filterNot { it.uuid in toDrop })
         }
-        override fun getActiveCount(): Flow<Int> =
-            stateFlow.map { list -> list.count { it.status == "PENDING" || it.status == "RELAYED" } }
+        override fun getActiveCount(): Flow<Int> = stateFlow.map { list -> list.count { it.status == "PENDING" || it.status == "RELAYED" } }
         override suspend fun markCloudSynced(uuid: String) = synchronized(lock) {
             writeAll(readAll().map { if (it.uuid == uuid) it.copy(cloudSynced = true) else it })
         }
@@ -199,7 +191,9 @@ class SosDeliveryDurabilityTest {
                             hopAckAt = it.hopAckAt ?: timestampMs,
                             status = if (it.status in setOf("PENDING", "SENT", "FAILED")) "ACKNOWLEDGED" else it.status
                         )
-                    } else it
+                    } else {
+                        it
+                    }
                 }
             )
             count
@@ -210,12 +204,15 @@ class SosDeliveryDurabilityTest {
                 readAll().map {
                     if (it.uuid == uuid) {
                         count++
+                        val ackedStates = setOf("PENDING", "SENT", "RELAYED", "FAILED", "ACKNOWLEDGED")
                         it.copy(
                             gatewayAckAt = it.gatewayAckAt ?: timestampMs,
                             cloudSynced = true,
-                            status = if (it.status in setOf("PENDING", "SENT", "RELAYED", "FAILED", "ACKNOWLEDGED")) "DELIVERED" else it.status
+                            status = if (it.status in ackedStates) "DELIVERED" else it.status
                         )
-                    } else it
+                    } else {
+                        it
+                    }
                 }
             )
             count
@@ -231,17 +228,24 @@ class SosDeliveryDurabilityTest {
                             cloudSynced = true,
                             status = if (it.status != "CANCELLED" && it.status != "EXPIRED") "RESPONDED" else it.status
                         )
-                    } else it
+                    } else {
+                        it
+                    }
                 }
             )
             count
         }
         override suspend fun getAwaitingResponderAck(senderId: String): List<SosPacketEntity> =
             readAll().filter { it.senderId == senderId && it.responderAckAt == null && it.status != "CANCELLED" && it.status != "EXPIRED" }
-        override fun getPendingCloudSyncCountFlow(): Flow<Int> =
-            stateFlow.map { list ->
-                list.count { !it.cloudSynced && it.status != "DELIVERED" && it.status != "RESPONDED" && it.status != "CANCELLED" && it.status != "EXPIRED" }
+        override fun getPendingCloudSyncCountFlow(): Flow<Int> = stateFlow.map { list ->
+            list.count {
+                !it.cloudSynced &&
+                    it.status != "DELIVERED" &&
+                    it.status != "RESPONDED" &&
+                    it.status != "CANCELLED" &&
+                    it.status != "EXPIRED"
             }
+        }
     }
 
     @Before
@@ -407,39 +411,38 @@ class SosDeliveryDurabilityTest {
         }
 
     @Test
-    fun `relayed peer SOS survives restart and uploads with MESH_RELAY provenance and hopCount`() =
-        mainDispatcherRule.testScope.runTest {
-            val relayedUuid = "sos-relayed-hop2-003"
-            FileBackedSosPacketDao(storeFile).insert(
-                SosPacketEntity(
-                    uuid = relayedUuid,
-                    senderId = "remote-survivor-99",
-                    senderName = "Hiker-99",
-                    emergencyType = "TRAPPED",
-                    severity = 5,
-                    latitude = 13.0,
-                    longitude = 77.6,
-                    message = "Relayed over 2 hops",
-                    timestamp = 1_750_000_500L,
-                    status = "RELAYED",
-                    hopCount = 2,
-                    cloudSynced = false
-                )
+    fun `relayed peer SOS survives restart and uploads with MESH_RELAY provenance and hopCount`() = mainDispatcherRule.testScope.runTest {
+        val relayedUuid = "sos-relayed-hop2-003"
+        FileBackedSosPacketDao(storeFile).insert(
+            SosPacketEntity(
+                uuid = relayedUuid,
+                senderId = "remote-survivor-99",
+                senderName = "Hiker-99",
+                emergencyType = "TRAPPED",
+                severity = 5,
+                latitude = 13.0,
+                longitude = 77.6,
+                message = "Relayed over 2 hops",
+                timestamp = 1_750_000_500L,
+                status = "RELAYED",
+                hopCount = 2,
+                cloudSynced = false
             )
+        )
 
-            mockWebServer.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody("""{"receipts":[{"uuid":"$relayedUuid","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
-            )
-            val daoGateway = FileBackedSosPacketDao(storeFile)
-            assertEquals(ListenableWorker.Result.success(), createWorker(daoGateway).doWork())
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"receipts":[{"uuid":"$relayedUuid","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+        )
+        val daoGateway = FileBackedSosPacketDao(storeFile)
+        assertEquals(ListenableWorker.Result.success(), createWorker(daoGateway).doWork())
 
-            val body = mockWebServer.takeRequest().body.readUtf8()
-            assertTrue(body.contains("\"originChannel\":\"MESH_RELAY\""))
-            assertTrue(body.contains("\"hopCount\":2"))
-            assertEquals("DELIVERED", daoGateway.getByUuid(relayedUuid)?.status)
-        }
+        val body = mockWebServer.takeRequest().body.readUtf8()
+        assertTrue(body.contains("\"originChannel\":\"MESH_RELAY\""))
+        assertTrue(body.contains("\"hopCount\":2"))
+        assertEquals("DELIVERED", daoGateway.getByUuid(relayedUuid)?.status)
+    }
 
     @Test
     fun `device reboot reschedules gateway, cloud, and cleanup periodic workers cleanly`() {
@@ -469,50 +472,49 @@ class SosDeliveryDurabilityTest {
     }
 
     @Test
-    fun `mesh ACK updates persisted SOS status to ACKNOWLEDGED while active`() =
-        mainDispatcherRule.testScope.runTest {
-            val incomingFlow = MutableSharedFlow<MeshPacket>(replay = 0)
-            val nearbyRepo = mockk<NearbyRepository>(relaxed = true)
-            every { nearbyRepo.incomingPackets } returns incomingFlow
-            val locationTracker = mockk<LocationTracker>(relaxed = true)
-            coEvery { locationTracker.getCurrentLocation(any()) } returns null
+    fun `mesh ACK updates persisted SOS status to ACKNOWLEDGED while active`() = mainDispatcherRule.testScope.runTest {
+        val incomingFlow = MutableSharedFlow<MeshPacket>(replay = 0)
+        val nearbyRepo = mockk<NearbyRepository>(relaxed = true)
+        every { nearbyRepo.incomingPackets } returns incomingFlow
+        val locationTracker = mockk<LocationTracker>(relaxed = true)
+        coEvery { locationTracker.getCurrentLocation(any()) } returns null
 
-            val sosDao = FileBackedSosPacketDao(storeFile)
-            val sosRepo = SosRepositoryImpl(sosDao, keyProvider)
-            val vm = mainDispatcherRule.track {
-                SosViewModel(
-                    context = app,
-                    myDeviceId = testDeviceId,
-                    locationTracker = locationTracker,
-                    meshRouter = mockk<MeshRouter>(relaxed = true),
-                    nearbyRepository = nearbyRepo,
-                    sosRepository = sosRepo,
-                    deviceRepository = mockk<DeviceRepository>(relaxed = true),
-                    handshakeManager = mockk<HandshakeManager>(relaxed = true),
-                    sosBeaconAdvertiser = mockk<SosBeaconAdvertiser>(relaxed = true),
-                    sosNonceGenerator = SosNonceGenerator(),
-                    aiCoordinator = mockk<OfflineAiCoordinator>(relaxed = true)
-                )
-            }
-
-            vm.toggleSos()
-            mainDispatcherRule.testDispatcher.scheduler.runCurrent()
-            val uuid = sosRepo.getActiveLocalSos()!!.uuid
-
-            incomingFlow.emit(
-                MeshPacket(
-                    senderId = "peer-relay-1",
-                    receiverId = testDeviceId,
-                    content = uuid,
-                    timestamp = System.currentTimeMillis(),
-                    type = MeshPacket.PacketType.ACK
-                )
+        val sosDao = FileBackedSosPacketDao(storeFile)
+        val sosRepo = SosRepositoryImpl(sosDao, keyProvider)
+        val vm = mainDispatcherRule.track {
+            SosViewModel(
+                context = app,
+                myDeviceId = testDeviceId,
+                locationTracker = locationTracker,
+                meshRouter = mockk<MeshRouter>(relaxed = true),
+                nearbyRepository = nearbyRepo,
+                sosRepository = sosRepo,
+                deviceRepository = mockk<DeviceRepository>(relaxed = true),
+                handshakeManager = mockk<HandshakeManager>(relaxed = true),
+                sosBeaconAdvertiser = mockk<SosBeaconAdvertiser>(relaxed = true),
+                sosNonceGenerator = SosNonceGenerator(),
+                aiCoordinator = mockk<OfflineAiCoordinator>(relaxed = true)
             )
-            mainDispatcherRule.testDispatcher.scheduler.runCurrent()
-
-            assertEquals(SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED, vm.deliveryStatus.value)
-            assertEquals(SosPacketData.SosStatus.ACKNOWLEDGED, sosRepo.getSosByUuid(uuid)?.status)
         }
+
+        vm.toggleSos()
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+        val uuid = sosRepo.getActiveLocalSos()!!.uuid
+
+        incomingFlow.emit(
+            MeshPacket(
+                senderId = "peer-relay-1",
+                receiverId = testDeviceId,
+                content = uuid,
+                timestamp = System.currentTimeMillis(),
+                type = MeshPacket.PacketType.ACK
+            )
+        )
+        mainDispatcherRule.testDispatcher.scheduler.runCurrent()
+
+        assertEquals(SosViewModel.SosDeliveryState.PEER_ACKNOWLEDGED, vm.deliveryStatus.value)
+        assertEquals(SosPacketData.SosStatus.ACKNOWLEDGED, sosRepo.getSosByUuid(uuid)?.status)
+    }
 
     @Test
     fun `unsynced FAILED local SOS recovers after process death and promotes to DELIVERED via GatewaySyncWorker`() =

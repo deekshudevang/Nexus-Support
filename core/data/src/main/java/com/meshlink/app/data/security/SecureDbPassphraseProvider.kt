@@ -7,10 +7,10 @@ import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
-import timber.log.Timber
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
+import timber.log.Timber
 
 /**
  * Secure provider for the SQLCipher Room database passphrase.

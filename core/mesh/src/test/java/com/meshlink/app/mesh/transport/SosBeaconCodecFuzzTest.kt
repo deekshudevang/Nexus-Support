@@ -1,12 +1,12 @@
 package com.meshlink.app.mesh.transport
 
+import kotlin.random.Random
+import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
-import kotlin.system.measureTimeMillis
 
 /**
  * Property-based, malformed-corpus, bit-flip, and fuzz tests for [SosBeaconCodec].

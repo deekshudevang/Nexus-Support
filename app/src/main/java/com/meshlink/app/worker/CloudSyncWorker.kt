@@ -9,13 +9,13 @@ import com.meshlink.app.data.remote.MeshBackendService
 import com.meshlink.app.domain.repository.SettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import java.net.UnknownHostException
+import javax.inject.Provider
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import timber.log.Timber
-import java.net.UnknownHostException
-import javax.inject.Provider
-import javax.net.ssl.SSLException
 
 @HiltWorker
 class CloudSyncWorker @AssistedInject constructor(

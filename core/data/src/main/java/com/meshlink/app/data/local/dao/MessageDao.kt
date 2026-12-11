@@ -27,13 +27,12 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE senderId = :peerId OR receiverId = :peerId ORDER BY timestamp ASC, id ASC")
     fun getByConversation(peerId: String): Flow<List<MessageEntity>>
 
-
-
     /**
      * Returns the latest message per conversation peer.
      * Groups by the "other" party (senderId for incoming, receiverId for outgoing).
      */
-    @Query("""
+    @Query(
+        """
         SELECT * FROM messages
         WHERE id IN (
             SELECT id FROM messages AS m
@@ -49,6 +48,7 @@ interface MessageDao {
                 END
         )
         ORDER BY timestamp DESC
-    """)
+    """
+    )
     fun getLatestMessagePerConversation(): Flow<List<MessageEntity>>
 }

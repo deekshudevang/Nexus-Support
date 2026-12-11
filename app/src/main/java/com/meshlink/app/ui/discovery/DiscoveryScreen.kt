@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -53,23 +52,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.res.stringResource
-import com.meshlink.app.R
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.R
 import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.DiscoveredDevice
 import com.meshlink.app.domain.model.MeshErrorEvent
@@ -284,7 +282,9 @@ fun DiscoveryScreen(
                         isConnected = isConnected,
                         onVerifyClick = if (sasToken != null && isConnected && verificationInfo != null && !verificationInfo.isVerified) {
                             { verifyDialogPeer = device.name to (sasToken to verificationInfo) }
-                        } else null,
+                        } else {
+                            null
+                        },
                         onClick = { if (!isBusy) viewModel.onDeviceClick(device) },
                         onDisconnect = { viewModel.onDisconnectClick(device.endpointId) }
                     )
@@ -297,11 +297,7 @@ fun DiscoveryScreen(
 }
 
 @Composable
-private fun PendingConnectionDialog(
-    request: PendingConnectionRequest,
-    onAccept: () -> Unit,
-    onReject: () -> Unit
-) {
+private fun PendingConnectionDialog(request: PendingConnectionRequest, onAccept: () -> Unit, onReject: () -> Unit) {
     AlertDialog(
         onDismissRequest = onReject,
         title = {
@@ -415,10 +411,7 @@ private fun EnvironmentStatusBanner(
 }
 
 @Composable
-private fun ErrorBannerCard(
-    error: MeshErrorEvent,
-    onDismiss: () -> Unit
-) {
+private fun ErrorBannerCard(error: MeshErrorEvent, onDismiss: () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -652,7 +645,12 @@ private fun DeviceCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isVerified) {
-                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Default.VerifiedUser,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = stringResource(R.string.disc_verified_sas, sasToken),
                             style = MaterialTheme.typography.labelMedium,
@@ -661,7 +659,12 @@ private fun DeviceCard(
                             fontWeight = FontWeight.SemiBold
                         )
                     } else {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = stringResource(R.string.disc_unverified_sas, sasToken),
                             style = MaterialTheme.typography.labelMedium,
@@ -733,10 +736,23 @@ private fun DeviceCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else if (isConnected) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
-                            Text(stringResource(R.string.disc_open_chat), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                stringResource(R.string.disc_open_chat),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
                         } else {
-                            Text(stringResource(R.string.disc_connect), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondary)
+                            Text(
+                                stringResource(R.string.disc_connect),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondary
+                            )
                         }
                     }
                 }

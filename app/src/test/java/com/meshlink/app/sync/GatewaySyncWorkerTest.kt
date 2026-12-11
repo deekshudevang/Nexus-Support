@@ -27,7 +27,6 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import javax.inject.Provider
 
 class GatewaySyncWorkerTest {
 
@@ -39,10 +38,7 @@ class GatewaySyncWorkerTest {
     private val keyProvider: KeyProvider = mockk(relaxed = true)
     private var mockWebServer: MockWebServer? = null
 
-    private fun createWorker(
-        service: MeshBackendService = mockk(relaxed = true),
-        kp: KeyProvider = keyProvider
-    ) = GatewaySyncWorker(
+    private fun createWorker(service: MeshBackendService = mockk(relaxed = true), kp: KeyProvider = keyProvider) = GatewaySyncWorker(
         context = context,
         params = workerParams,
         sosDao = sosDao,
@@ -242,7 +238,11 @@ class GatewaySyncWorkerTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-peer-ack-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+                .setBody(
+                    "{\"status\":\"success\",\"synced_count\":1," +
+                        "\"receipts\":[{\"uuid\":\"sos-peer-ack-1\",\"status\":\"ACKNOWLEDGED\",\"synced\":true}]," +
+                        "\"downlinks\":[]}"
+                )
         )
 
         val peerAcked = SosPacketEntity(
@@ -317,7 +317,9 @@ class GatewaySyncWorkerTest {
         val worker = createWorker()
         val result = worker.doWork()
         assertEquals(ListenableWorker.Result.failure(), result)
-        coVerify(exactly = 1) { settingsRepository.recordSyncResult(any(), success = false, error = match { it.contains("not configured") }) }
+        coVerify(
+            exactly = 1
+        ) { settingsRepository.recordSyncResult(any(), success = false, error = match { it.contains("not configured") }) }
 
         every { settingsRepository.getEffectiveBackendBaseUrl() } returns "https://command.example.org/"
         every { settingsRepository.getEffectiveGatewayKey() } returns ""
@@ -325,7 +327,9 @@ class GatewaySyncWorkerTest {
         val worker2 = createWorker()
         val result2 = worker2.doWork()
         assertEquals(ListenableWorker.Result.failure(), result2)
-        coVerify(exactly = 1) { settingsRepository.recordSyncResult(any(), success = false, error = match { it.contains("Gateway API Key") }) }
+        coVerify(
+            exactly = 1
+        ) { settingsRepository.recordSyncResult(any(), success = false, error = match { it.contains("Gateway API Key") }) }
     }
 
     @Test
@@ -344,7 +348,11 @@ class GatewaySyncWorkerTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-ecdsa-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+                .setBody(
+                    "{\"status\":\"success\",\"synced_count\":1," +
+                        "\"receipts\":[{\"uuid\":\"sos-ecdsa-1\",\"status\":\"ACKNOWLEDGED\",\"synced\":true}]," +
+                        "\"downlinks\":[]}"
+                )
         )
 
         every { settingsRepository.getEffectiveBackendBaseUrl() } returns server.url("/").toString()
@@ -385,7 +393,11 @@ class GatewaySyncWorkerTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-blank-name-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+                .setBody(
+                    "{\"status\":\"success\",\"synced_count\":1," +
+                        "\"receipts\":[{\"uuid\":\"sos-blank-name-1\",\"status\":\"ACKNOWLEDGED\",\"synced\":true}]," +
+                        "\"downlinks\":[]}"
+                )
         )
 
         val packet = SosPacketEntity(
@@ -434,7 +446,12 @@ class GatewaySyncWorkerTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"status":"success","synced_count":0,"receipts":[],"downlinks":[{"id":"asgn-dl-1","incident_id":"inc-dl-1","responder_id":"resp-1","status":"DISPATCHED","role":"LEAD","notes":"Rescue Sector 4","severity":9,"priority":1,"offered_at":1795845000}]}""")
+                .setBody(
+                    "{\"status\":\"success\",\"synced_count\":0,\"receipts\":[]," +
+                        "\"downlinks\":[{\"id\":\"asgn-dl-1\",\"incident_id\":\"inc-dl-1\"," +
+                        "\"responder_id\":\"resp-1\",\"status\":\"DISPATCHED\",\"role\":\"LEAD\"," +
+                        "\"notes\":\"Rescue Sector 4\",\"severity\":9,\"priority\":1,\"offered_at\":1795845000}]}"
+                )
         )
 
         val worker = createWorker(service = backendService)
@@ -445,7 +462,9 @@ class GatewaySyncWorkerTest {
         assertEquals("/api/v1/sync/sos", recorded.path)
         assertEquals("cd28e60bcead5ac2", recorded.getHeader("X-Device-Id"))
         assertEquals("[]", recorded.body.readUtf8())
-        coVerify(exactly = 1) { assignmentDao.insertOrUpdate(match { it.id == "asgn-dl-1" && it.incidentId == "inc-dl-1" && it.status == "DISPATCHED" }) }
+        coVerify(exactly = 1) {
+            assignmentDao.insertOrUpdate(match { it.id == "asgn-dl-1" && it.incidentId == "inc-dl-1" && it.status == "DISPATCHED" })
+        }
     }
 
     @Test
@@ -542,7 +561,11 @@ class GatewaySyncWorkerTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-relayed-attr-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[]}""")
+                .setBody(
+                    "{\"status\":\"success\",\"synced_count\":1," +
+                        "\"receipts\":[{\"uuid\":\"sos-relayed-attr-1\",\"status\":\"ACKNOWLEDGED\",\"synced\":true}]," +
+                        "\"downlinks\":[]}"
+                )
         )
 
         val worker = createWorker(service = backendService)
@@ -554,7 +577,10 @@ class GatewaySyncWorkerTest {
         assertEquals("gateway-node-99", recorded.getHeader("X-Device-Id"))
         val body = recorded.body.readUtf8()
         assertTrue("Original senderId must be preserved: $body", body.contains(""""senderId":"trapped-peer-42""""))
-        assertTrue("gatewayDeviceId must be local keyProvider deviceId (not senderId): $body", body.contains(""""gatewayDeviceId":"gateway-node-99""""))
+        assertTrue(
+            "gatewayDeviceId must be local keyProvider deviceId (not senderId): $body",
+            body.contains(""""gatewayDeviceId":"gateway-node-99"""")
+        )
         assertTrue("Relayed peer packet must report MESH_RELAY: $body", body.contains(""""originChannel":"MESH_RELAY""""))
     }
 
@@ -589,7 +615,13 @@ class GatewaySyncWorkerTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"status":"success","synced_count":1,"receipts":[{"uuid":"sos-gw-resp-1","status":"ACKNOWLEDGED","synced":true}],"downlinks":[],"sos_acks":[{"uuid":"sos-prev-acked-2","incident_status":"DISPATCHED","responder_status":"ACCEPTED","responder_ack_at":1795846123}]}""")
+                .setBody(
+                    "{\"status\":\"success\",\"synced_count\":1," +
+                        "\"receipts\":[{\"uuid\":\"sos-gw-resp-1\",\"status\":\"ACKNOWLEDGED\",\"synced\":true}]," +
+                        "\"downlinks\":[]," +
+                        "\"sos_acks\":[{\"uuid\":\"sos-prev-acked-2\",\"incident_status\":\"DISPATCHED\"," +
+                        "\"responder_status\":\"ACCEPTED\",\"responder_ack_at\":1795846123}]}"
+                )
         )
 
         val worker = createWorker(service = backendService)

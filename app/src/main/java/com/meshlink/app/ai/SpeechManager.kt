@@ -7,15 +7,15 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import com.meshlink.app.ai.security.AiLogger
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 @Singleton
 class SpeechManager @Inject constructor(
@@ -42,7 +42,10 @@ class SpeechManager @Inject constructor(
             AiLogger.i("On-device speech recognizer initialized successfully.")
         } else {
             speechRecognizer = null
-            AiLogger.w("On-device speech recognition is not supported or not installed on this device. Network speech is strictly forbidden offline; voice recognition disabled.")
+            AiLogger.w(
+                "On-device speech recognition is not supported or not installed on this device. " +
+                    "Network speech is strictly forbidden offline; voice recognition disabled."
+            )
         }
     }
 
@@ -122,14 +125,14 @@ class SpeechManager @Inject constructor(
         const val DEFAULT_SPEECH_RATE = 0.85f // Calibrated calm conversational pacing (prevents 2x rushed speech)
         const val KEY_SPEECH_RATE = "pref_speech_rate"
     }
-    
+
     fun stopSpeaking() {
         tts?.stop()
     }
 
     fun startListening() {
-        if (speechRecognizer == null) {
-            throw IllegalStateException("SpeechRecognizer is not initialized or unavailable")
+        val recognizer = checkNotNull(speechRecognizer) {
+            "SpeechRecognizer is not initialized or unavailable"
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -137,7 +140,7 @@ class SpeechManager @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
-        speechRecognizer?.startListening(intent)
+        recognizer.startListening(intent)
         _isListening.value = true
     }
 

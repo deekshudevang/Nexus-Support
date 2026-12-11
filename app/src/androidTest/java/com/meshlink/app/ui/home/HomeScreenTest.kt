@@ -9,11 +9,11 @@ import com.meshlink.app.data.di.RepositoryModule
 import com.meshlink.app.domain.model.KnownDevice
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.repository.DeviceRepository
+import com.meshlink.app.domain.repository.EmergencyGuideRepository
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
 import com.meshlink.app.domain.repository.UserProfileManager
-import com.meshlink.app.domain.repository.EmergencyGuideRepository
 import com.meshlink.app.mesh.di.NearbyBindModule
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -67,8 +67,8 @@ class HomeScreenTest {
     fun setUp() {
         hiltRule.inject()
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
-        every { nearbyRepo.connectionStates }                   returns MutableStateFlow(emptyMap())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
+        every { nearbyRepo.connectionStates } returns MutableStateFlow(emptyMap())
     }
 
     @Test
@@ -96,7 +96,7 @@ class HomeScreenTest {
         val dev = KnownDevice("peer-1", "Charlie", ByteArray(0), now)
 
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(msg))
-        every { deviceRepo.getAllDevices() }                    returns flowOf(listOf(dev))
+        every { deviceRepo.getAllDevices() } returns flowOf(listOf(dev))
 
         composeRule.setContent {
             HomeScreen(onConversationClick = { _, _ -> })

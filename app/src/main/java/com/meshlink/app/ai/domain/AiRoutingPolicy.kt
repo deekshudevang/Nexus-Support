@@ -73,7 +73,6 @@ class AiRoutingPolicy @Inject constructor() {
         // Check if query is a follow-up referring to previous turns
         val isFollowUp = followUpMarkers.any { normalized.contains(it) }
         val lastAssistantMessage = history.lastOrNull { !it.isUser && !it.isWarning && !it.text.startsWith("Welcome to Nexus") }
-        val lastUserMessage = history.takeLast(3).firstOrNull { it.isUser }
 
         // Detect emergency keyword matches
         val matchedEmergency = emergencyKeywords.filter { kw ->

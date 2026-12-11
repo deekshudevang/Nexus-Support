@@ -49,8 +49,8 @@ import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 /**
  * Dedicated emergency-only Activity permitted over the lock screen (`showWhenLocked`).
@@ -64,7 +64,9 @@ class LockScreenSosActivity : ComponentActivity() {
 
     private val sosViewModel: SosViewModel by viewModels()
     private val gestureDetector = HardwareSosGestureDetector()
+
     @Volatile private var currentGesture = HardwareSosGesture.TRIPLE_VOLUME_DOWN
+
     @Volatile private var currentCancelWindowSec = DEFAULT_CANCEL_WINDOW_SEC
 
     override fun onCreate(savedInstanceState: Bundle?) {

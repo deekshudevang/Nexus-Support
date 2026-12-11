@@ -1,8 +1,9 @@
 package com.meshlink.app
 
+import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -36,35 +37,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
-import com.meshlink.app.domain.model.ThemeMode
-import com.meshlink.app.domain.repository.SettingsRepository
-import android.Manifest
-import androidx.lifecycle.lifecycleScope
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
+import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
 import com.meshlink.app.domain.model.HardwareSosGesture
+import com.meshlink.app.domain.model.ThemeMode
+import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.map.OfflineMapSyncWorker
 import com.meshlink.app.service.BootCompletedReceiver
 import com.meshlink.app.service.NearbyService
 import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.ui.components.KeystoreDegradationBanner
-import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.MeshBottomNavBar
+import com.meshlink.app.ui.navigation.MeshLinkNavHost
 import com.meshlink.app.ui.navigation.bottomNavItems
 import com.meshlink.app.ui.sos.HardwareSosGestureDetector
 import com.meshlink.app.ui.sos.LockScreenSosActivity
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import javax.inject.Inject
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -78,7 +78,9 @@ class MainActivity : ComponentActivity() {
     private var hasRequestedPermissionsOnce = false
     private var hasScheduledMapAutoSync = false
     private val hardwareGestureDetector = HardwareSosGestureDetector()
+
     @Volatile private var currentHardwareGesture = HardwareSosGesture.TRIPLE_VOLUME_DOWN
+
     @Volatile private var currentCancelWindowSec = LockScreenSosActivity.DEFAULT_CANCEL_WINDOW_SEC
 
     private val requiredPermissions: Array<String>
@@ -133,7 +135,7 @@ class MainActivity : ComponentActivity() {
             MeshLinkTheme(themeMode = themeMode) {
                 if (permissionsGranted) {
                     val navController = rememberNavController()
-                    val navBackStack  by navController.currentBackStackEntryAsState()
+                    val navBackStack by navController.currentBackStackEntryAsState()
                     val currentDestination = navBackStack?.destination
 
                     val currentNavItem = bottomNavItems.firstOrNull { item ->
@@ -147,18 +149,18 @@ class MainActivity : ComponentActivity() {
                         bottomBar = {
                             AnimatedVisibility(
                                 visible = showBottomBar,
-                                enter   = slideInVertically { it },
-                                exit    = slideOutVertically { it }
+                                enter = slideInVertically { it },
+                                exit = slideOutVertically { it }
                             ) {
                                 MeshBottomNavBar(
                                     currentDestination = currentDestination,
-                                    onNavigate         = { targetScreen ->
+                                    onNavigate = { targetScreen ->
                                         navController.navigate(targetScreen) {
                                             popUpTo(navController.graph.findStartDestination().id) {
                                                 saveState = true
                                             }
                                             launchSingleTop = true
-                                            restoreState    = true
+                                            restoreState = true
                                         }
                                     }
                                 )
@@ -173,7 +175,7 @@ class MainActivity : ComponentActivity() {
                             KeystoreDegradationBanner(status = keystoreStatus)
                             MeshLinkNavHost(
                                 navController = navController,
-                                modifier      = Modifier
+                                modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                             )
@@ -190,24 +192,25 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text  = "Nearby & Location Permissions Required",
+                                text = "Nearby & Location Permissions Required",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text      = "MeshLink requires Bluetooth, Nearby Wi-Fi, and Location permissions to discover nearby phones offline.",
-                                style     = MaterialTheme.typography.bodyMedium,
-                                color     = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "MeshLink requires Bluetooth, Nearby Wi-Fi, and Location permissions to discover " +
+                                    "nearby phones offline.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                             if (missingPermissionNames.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text      = "Missing: ${missingPermissionNames.joinToString(", ")}",
-                                    style     = MaterialTheme.typography.labelMedium,
-                                    color     = MaterialTheme.colorScheme.error,
+                                    text = "Missing: ${missingPermissionNames.joinToString(", ")}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error,
                                     textAlign = TextAlign.Center
                                 )
                             }
@@ -218,8 +221,8 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Button(
                                     onClick = { permissionLauncher.launch(requiredPermissions) },
-                                    shape   = RoundedCornerShape(12.dp),
-                                    colors  = ButtonDefaults.buttonColors(
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary
                                     )
                                 ) {

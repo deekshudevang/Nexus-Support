@@ -1,0 +1,11 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>ComplexCondition:SosPacketData.kt$SosPacketData.Companion$rawLat != null &amp;&amp; !rawLat.isNaN() &amp;&amp; !rawLat.isInfinite() &amp;&amp; rawLat in -90.0..90.0</ID>
+    <ID>ComplexCondition:SosPacketData.kt$SosPacketData.Companion$rawLon != null &amp;&amp; !rawLon.isNaN() &amp;&amp; !rawLon.isInfinite() &amp;&amp; rawLon in -180.0..180.0</ID>
+    <ID>CyclomaticComplexMethod:MessageContentMapper.kt$MessageContentMapper$private fun parseStructuredJson( trimmed: String, message: Message, deliveryState: DeliveryState, isOutgoing: Boolean, depth: Int ): MessageUiModel</ID>
+    <ID>LongMethod:MessageContentMapper.kt$MessageContentMapper$private fun parseStructuredJson( trimmed: String, message: Message, deliveryState: DeliveryState, isOutgoing: Boolean, depth: Int ): MessageUiModel</ID>
+    <ID>TooManyFunctions:NearbyRepository.kt$NearbyRepository</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -2,6 +2,8 @@ package com.meshlink.app.ui.chat
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,14 +12,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import com.meshlink.app.domain.message.ChatListItem
 import com.meshlink.app.domain.message.ChatTimelineBuilder
 import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.theme.MeshLinkTheme
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,7 +25,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -89,7 +88,10 @@ class ChatTimelineScreenTest {
                 id = "assign-1",
                 senderId = "peer",
                 receiverId = localId,
-                ciphertext = """{"type":"ASSIGNMENT","assignment_id":"a-1","callsign":"MED-1","status":"DISPATCHED","notes":"Go north"}""".toByteArray(),
+                ciphertext = listOf(
+                    """{"type":"ASSIGNMENT","assignment_id":"a-1","callsign":"MED-1",""",
+                    """"status":"DISPATCHED","notes":"Go north"}"""
+                ).joinToString("").toByteArray(),
                 timestamp = nowMs - 2_000L,
                 delivered = true
             ),

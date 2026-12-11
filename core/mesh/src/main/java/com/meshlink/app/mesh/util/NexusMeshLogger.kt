@@ -5,11 +5,11 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
 import com.meshlink.app.domain.model.MeshErrorCode
 import com.meshlink.app.domain.model.MeshErrorEvent
-import timber.log.Timber
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import timber.log.Timber
 
 /**
  * Structured mesh logger using a consistent `NexusMesh` tag.
@@ -127,8 +127,10 @@ object NearbyErrorMapper {
             CommonStatusCodes.TIMEOUT ->
                 MeshErrorCode.CONNECTION_TIMEOUT to "Connection attempt timed out. Move closer and retry."
             else ->
-                MeshErrorCode.UNKNOWN to (statusMessage?.takeIf { it.isNotBlank() }
-                    ?: "Nearby error (code $statusCode). Please retry.")
+                MeshErrorCode.UNKNOWN to (
+                    statusMessage?.takeIf { it.isNotBlank() }
+                        ?: "Nearby error (code $statusCode). Please retry."
+                    )
         }
     }
 

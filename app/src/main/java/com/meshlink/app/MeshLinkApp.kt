@@ -12,12 +12,12 @@ import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.worker.CloudSyncWorker
 import com.meshlink.app.worker.MeshCleanupWorker
 import dagger.hilt.android.HiltAndroidApp
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
 import kotlinx.coroutines.launch
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.osmdroid.mapsforge.MapsForgeTileSource
 import timber.log.Timber
-import java.util.concurrent.TimeUnit
-import javax.inject.Inject
 
 @HiltAndroidApp
 class MeshLinkApp : Application(), Configuration.Provider {
@@ -78,7 +78,7 @@ class MeshLinkApp : Application(), Configuration.Provider {
      */
     private fun scheduleCleanupWork() {
         val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)  // skip cleanup if battery is critically low
+            .setRequiresBatteryNotLow(true) // skip cleanup if battery is critically low
             .build()
         val request = PeriodicWorkRequestBuilder<MeshCleanupWorker>(6, TimeUnit.HOURS)
             .setConstraints(constraints)

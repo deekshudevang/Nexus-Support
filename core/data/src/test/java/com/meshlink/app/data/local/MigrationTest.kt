@@ -3,20 +3,18 @@ package com.meshlink.app.data.local
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
-import org.robolectric.RobolectricTestRunner
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.IOException
+import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
-
-    private val TEST_DB = "migration-test"
 
     @get:Rule
     val helper: MigrationTestHelper = MigrationTestHelper(
@@ -25,13 +23,17 @@ class MigrationTest {
         FrameworkSQLiteOpenHelperFactory()
     )
 
+    companion object {
+        private const val TEST_DB = "migration-test"
+    }
+
     @Test
     @Throws(IOException::class)
     fun migrate1To2() {
         helper.createDatabase(TEST_DB, 1).apply {
             execSQL(
                 "INSERT INTO messages (id, senderId, receiverId, ciphertext, timestamp, delivered) " +
-                "VALUES ('msg1', 'alice', 'bob', X'0102', 1000, 1)"
+                    "VALUES ('msg1', 'alice', 'bob', X'0102', 1000, 1)"
             )
             close()
         }
@@ -63,7 +65,7 @@ class MigrationTest {
         helper.createDatabase(TEST_DB, 2).apply {
             execSQL(
                 "INSERT INTO messages (id, senderId, receiverId, ciphertext, timestamp, delivered) " +
-                "VALUES ('msg2', 'bob', 'alice', X'0304', 2000, 0)"
+                    "VALUES ('msg2', 'bob', 'alice', X'0304', 2000, 0)"
             )
             close()
         }
@@ -90,7 +92,7 @@ class MigrationTest {
         helper.createDatabase(TEST_DB, 1).apply {
             execSQL(
                 "INSERT INTO messages (id, senderId, receiverId, ciphertext, timestamp, delivered) " +
-                "VALUES ('msg_chain', 'alice', 'bob', X'0506', 3000, 1)"
+                    "VALUES ('msg_chain', 'alice', 'bob', X'0506', 3000, 1)"
             )
             close()
         }
@@ -117,7 +119,7 @@ class MigrationTest {
         helper.createDatabase(TEST_DB, 13).apply {
             execSQL(
                 "INSERT INTO known_devices (deviceId, displayName, publicKey, lastSeen, lastLatitude, lastLongitude) " +
-                "VALUES ('dev13', 'Charlie', X'0708', 5000, 40.7128, -74.0060)"
+                    "VALUES ('dev13', 'Charlie', X'0708', 5000, 40.7128, -74.0060)"
             )
             close()
         }
@@ -150,15 +152,25 @@ class MigrationTest {
         val config = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(
             InstrumentationRegistry.getInstrumentation().context
         ).name("intermediate-migration-test")
-         .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(3) {
-             override fun onCreate(db: SupportSQLiteDatabase) {
-                 // Create minimal v3 schema
-                 db.execSQL("CREATE TABLE messages (id TEXT NOT NULL PRIMARY KEY, senderId TEXT NOT NULL, receiverId TEXT NOT NULL, senderName TEXT NOT NULL DEFAULT '', ciphertext BLOB NOT NULL, timestamp INTEGER NOT NULL, delivered INTEGER NOT NULL)")
-                 db.execSQL("CREATE TABLE pending_messages (id TEXT NOT NULL PRIMARY KEY, packetJson TEXT NOT NULL, targetDeviceId TEXT NOT NULL, enqueuedAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL)")
-                 db.execSQL("CREATE TABLE known_devices (deviceId TEXT NOT NULL PRIMARY KEY, displayName TEXT NOT NULL, publicKey BLOB NOT NULL, lastSeen INTEGER NOT NULL)")
-             }
-             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-         }).build()
+            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(3) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    // Create minimal v3 schema
+                    db.execSQL(
+                        "CREATE TABLE messages (id TEXT NOT NULL PRIMARY KEY, senderId TEXT NOT NULL, " +
+                            "receiverId TEXT NOT NULL, senderName TEXT NOT NULL DEFAULT '', " +
+                            "ciphertext BLOB NOT NULL, timestamp INTEGER NOT NULL, delivered INTEGER NOT NULL)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE pending_messages (id TEXT NOT NULL PRIMARY KEY, packetJson TEXT NOT NULL, " +
+                            "targetDeviceId TEXT NOT NULL, enqueuedAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE known_devices (deviceId TEXT NOT NULL PRIMARY KEY, displayName TEXT NOT NULL, " +
+                            "publicKey BLOB NOT NULL, lastSeen INTEGER NOT NULL)"
+                    )
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            }).build()
 
         val dbHelper = helperFactory.create(config)
         val db = dbHelper.writableDatabase
@@ -203,28 +215,28 @@ class MigrationTest {
         val config = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(
             InstrumentationRegistry.getInstrumentation().context
         ).name("full-chain-data-integrity-test")
-         .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(1) {
-             override fun onCreate(db: SupportSQLiteDatabase) {
-                 // Create authentic v1 schema
-                 db.execSQL(
-                     "CREATE TABLE IF NOT EXISTS messages (" +
-                     "id TEXT NOT NULL PRIMARY KEY, " +
-                     "senderId TEXT NOT NULL, " +
-                     "receiverId TEXT NOT NULL, " +
-                     "ciphertext BLOB NOT NULL, " +
-                     "timestamp INTEGER NOT NULL, " +
-                     "delivered INTEGER NOT NULL)"
-                 )
-                 db.execSQL(
-                     "CREATE TABLE IF NOT EXISTS known_devices (" +
-                     "deviceId TEXT NOT NULL PRIMARY KEY, " +
-                     "displayName TEXT NOT NULL, " +
-                     "publicKey BLOB NOT NULL, " +
-                     "lastSeen INTEGER NOT NULL)"
-                 )
-             }
-             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-         }).build()
+            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(1) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    // Create authentic v1 schema
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS messages (" +
+                            "id TEXT NOT NULL PRIMARY KEY, " +
+                            "senderId TEXT NOT NULL, " +
+                            "receiverId TEXT NOT NULL, " +
+                            "ciphertext BLOB NOT NULL, " +
+                            "timestamp INTEGER NOT NULL, " +
+                            "delivered INTEGER NOT NULL)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS known_devices (" +
+                            "deviceId TEXT NOT NULL PRIMARY KEY, " +
+                            "displayName TEXT NOT NULL, " +
+                            "publicKey BLOB NOT NULL, " +
+                            "lastSeen INTEGER NOT NULL)"
+                    )
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            }).build()
 
         val dbHelper = helperFactory.create(config)
         val db = dbHelper.writableDatabase
@@ -232,18 +244,18 @@ class MigrationTest {
         // 1. Seed initial data into v1 database
         db.execSQL(
             "INSERT INTO messages (id, senderId, receiverId, ciphertext, timestamp, delivered) " +
-            "VALUES ('msg_ancient_1', 'sender_alpha', 'receiver_beta', X'DEADBEEF', 100000, 1)"
+                "VALUES ('msg_ancient_1', 'sender_alpha', 'receiver_beta', X'DEADBEEF', 100000, 1)"
         )
         db.execSQL(
             "INSERT INTO known_devices (deviceId, displayName, publicKey, lastSeen) " +
-            "VALUES ('node_1', 'Alpha Rescue', X'01020304', 200000)"
+                "VALUES ('node_1', 'Alpha Rescue', X'01020304', 200000)"
         )
 
         // 2. Apply MIGRATION_1_2 (adds pending_messages table)
         AppDatabase.MIGRATION_1_2.migrate(db)
         db.execSQL(
             "INSERT INTO pending_messages (id, packetJson, targetDeviceId, enqueuedAt, expiresAt) " +
-            "VALUES ('pend_v2', '{\"type\":\"PING\"}', 'node_1', 300000, 400000)"
+                "VALUES ('pend_v2', '{\"type\":\"PING\"}', 'node_1', 300000, 400000)"
         )
 
         // 3. Apply MIGRATION_2_3 (adds senderName to messages)
@@ -266,8 +278,9 @@ class MigrationTest {
         // 8. Apply MIGRATION_9_10 (adds location_events and location_sync_queue)
         AppDatabase.MIGRATION_9_10.migrate(db)
         db.execSQL(
-            "INSERT INTO location_events (eventId, peerId, latitude, longitude, accuracy, timestamp, sequenceNumber, signature, syncStatus) " +
-            "VALUES ('loc_evt_1', 'node_1', 37.7749, -122.4194, 5.0, 500000, 1, 'sig_dummy', 0)"
+            "INSERT INTO location_events (eventId, peerId, latitude, longitude, accuracy, " +
+                "timestamp, sequenceNumber, signature, syncStatus) " +
+                "VALUES ('loc_evt_1', 'node_1', 37.7749, -122.4194, 5.0, 500000, 1, 'sig_dummy', 0)"
         )
 
         // 9. Apply MIGRATION_10_11 (adds processed_events)
@@ -279,8 +292,10 @@ class MigrationTest {
         // 11. Apply MIGRATION_12_13 (adds sos_packets table)
         AppDatabase.MIGRATION_12_13.migrate(db)
         db.execSQL(
-            "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, latitude, longitude, message, timestamp, hopCount, status) " +
-            "VALUES ('sos_uuid_99', 'node_1', 'Alpha Rescue', 'MEDICAL', 1, 37.7750, -122.4190, 'Need oxygen', 600000, 0, 'PENDING')"
+            "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, " +
+                "latitude, longitude, message, timestamp, hopCount, status) " +
+                "VALUES ('sos_uuid_99', 'node_1', 'Alpha Rescue', 'MEDICAL', 1, " +
+                "37.7750, -122.4190, 'Need oxygen', 600000, 0, 'PENDING')"
         )
 
         // 12. Apply MIGRATION_13_14 (adds isVerified to known_devices)
@@ -289,8 +304,10 @@ class MigrationTest {
         // 13. Apply MIGRATION_14_15 (adds assignments table)
         AppDatabase.MIGRATION_14_15.migrate(db)
         db.execSQL(
-            "INSERT INTO assignments (id, incidentId, responderId, role, status, notes, description, priority, severity, offeredAt, synced) " +
-            "VALUES ('asgn_chain_1', 'inc_99', 'node_1', 'SAR', 'DISPATCHED', 'Deploy to ridge', 'Structure protection', 4, 8, 700000, 0)"
+            "INSERT INTO assignments (id, incidentId, responderId, role, status, " +
+                "notes, description, priority, severity, offeredAt, synced) " +
+                "VALUES ('asgn_chain_1', 'inc_99', 'node_1', 'SAR', 'DISPATCHED', " +
+                "'Deploy to ridge', 'Structure protection', 4, 8, 700000, 0)"
         )
 
         // --- VERIFY DATA INTEGRITY OF ORIGINAL v1 / v2 DATA ---
@@ -303,8 +320,8 @@ class MigrationTest {
         assertEquals("receiver_beta", msgCursor.getString(2))
         assertEquals("", msgCursor.getString(3)) // default senderName
         assertEquals("", msgCursor.getString(4)) // default routeHistory
-        assertEquals(0, msgCursor.getInt(5))     // default status
-        assertEquals(1, msgCursor.getInt(6))     // original delivered value preserved
+        assertEquals(0, msgCursor.getInt(5)) // default status
+        assertEquals(1, msgCursor.getInt(6)) // original delivered value preserved
         msgCursor.close()
 
         val devCursor = db.query(
@@ -356,7 +373,7 @@ class MigrationTest {
         helper.createDatabase(TEST_DB, 14).apply {
             execSQL(
                 "INSERT INTO known_devices (deviceId, displayName, publicKey, lastSeen, isVerified) " +
-                "VALUES ('dev14', 'Relay Mast', X'0102', 1000, 1)"
+                    "VALUES ('dev14', 'Relay Mast', X'0102', 1000, 1)"
             )
             close()
         }
@@ -377,8 +394,10 @@ class MigrationTest {
 
         // Verify assignments table exists and insert works
         db.execSQL(
-            "INSERT INTO assignments (id, incidentId, responderId, role, status, notes, description, priority, severity, offeredAt, synced) " +
-            "VALUES ('asgn1', 'inc1', 'resp1', 'LEAD', 'DISPATCHED', 'Deploy immediately', 'Forest fire', 4, 8, 5000, 0)"
+            "INSERT INTO assignments (id, incidentId, responderId, role, status, notes, " +
+                "description, priority, severity, offeredAt, synced) " +
+                "VALUES ('asgn1', 'inc1', 'resp1', 'LEAD', 'DISPATCHED', 'Deploy immediately', " +
+                "'Forest fire', 4, 8, 5000, 0)"
         )
         val asgnCursor = db.query("SELECT id, incidentId, status, priority FROM assignments WHERE id = 'asgn1'")
         asgnCursor.moveToFirst()
@@ -395,8 +414,10 @@ class MigrationTest {
     fun migrate15To16() {
         helper.createDatabase(TEST_DB, 15).apply {
             execSQL(
-                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, latitude, longitude, message, timestamp, hopCount, status) " +
-                "VALUES ('sos15', 'node15', 'Alice', 'MEDICAL', 5, 37.77, -122.41, 'Help', 1700000000, 1, 'ACKNOWLEDGED')"
+                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, " +
+                    "latitude, longitude, message, timestamp, hopCount, status) " +
+                    "VALUES ('sos15', 'node15', 'Alice', 'MEDICAL', 5, 37.77, -122.41, 'Help', " +
+                    "1700000000, 1, 'ACKNOWLEDGED')"
             )
             close()
         }
@@ -422,8 +443,10 @@ class MigrationTest {
     fun migrate16To17() {
         helper.createDatabase(TEST_DB, 16).apply {
             execSQL(
-                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, latitude, longitude, message, timestamp, hopCount, status, cloudSynced) " +
-                "VALUES ('sos16', 'node16', 'Bob', 'FIRE', 4, 12.97, 77.59, 'Smoke', 1700000000, 0, 'SENT', 1)"
+                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, " +
+                    "latitude, longitude, message, timestamp, hopCount, status, cloudSynced) " +
+                    "VALUES ('sos16', 'node16', 'Bob', 'FIRE', 4, 12.97, 77.59, 'Smoke', " +
+                    "1700000000, 0, 'SENT', 1)"
             )
             close()
         }
@@ -436,8 +459,12 @@ class MigrationTest {
         )
 
         db.execSQL(
-            "INSERT INTO offline_map_regions (id, cellId, displayName, radiusKm, status, bboxMinLat, bboxMinLon, bboxMaxLat, bboxMaxLon, fileName, sizeBytes, downloadedBytes, dataVersion, createdAt, updatedAt, lastAccessedAt) " +
-            "VALUES ('cell_162_969_r20', 'cell_162_969', 'My Area (20 km)', 20, 'READY', 12.76, 77.32, 13.23, 77.88, 'cell_162_969_r20.map', 1024, 1024, 'india-2026-11', 1000, 1000, 1000)"
+            "INSERT INTO offline_map_regions (id, cellId, displayName, radiusKm, status, " +
+                "bboxMinLat, bboxMinLon, bboxMaxLat, bboxMaxLon, fileName, sizeBytes, " +
+                "downloadedBytes, dataVersion, createdAt, updatedAt, lastAccessedAt) " +
+                "VALUES ('cell_162_969_r20', 'cell_162_969', 'My Area (20 km)', 20, 'READY', " +
+                "12.76, 77.32, 13.23, 77.88, 'cell_162_969_r20.map', 1024, 1024, " +
+                "'india-2026-11', 1000, 1000, 1000)"
         )
         val cursor = db.query("SELECT id, radiusKm, status FROM offline_map_regions WHERE id = 'cell_162_969_r20'")
         assertTrue(cursor.moveToFirst())
@@ -453,8 +480,10 @@ class MigrationTest {
     fun migrate17To18() {
         helper.createDatabase(TEST_DB, 17).apply {
             execSQL(
-                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, latitude, longitude, message, timestamp, hopCount, status, cloudSynced) " +
-                "VALUES ('sos17', 'node17', 'Alice', 'TRAPPED', 5, 12.97, 77.59, 'Floor 2', 1700000500, 1, 'SENT', 0)"
+                "INSERT INTO sos_packets (uuid, senderId, senderName, emergencyType, severity, " +
+                    "latitude, longitude, message, timestamp, hopCount, status, cloudSynced) " +
+                    "VALUES ('sos17', 'node17', 'Alice', 'TRAPPED', 5, 12.97, 77.59, 'Floor 2', " +
+                    "1700000500, 1, 'SENT', 0)"
             )
             close()
         }
@@ -504,8 +533,15 @@ class MigrationTest {
             .name("test-failure-recovery.db")
             .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(1) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
-                    db.execSQL("CREATE TABLE known_devices (deviceId TEXT NOT NULL PRIMARY KEY, displayName TEXT NOT NULL, publicKey BLOB NOT NULL, lastSeen INTEGER NOT NULL, isVerified INTEGER NOT NULL DEFAULT 0)")
-                    db.execSQL("INSERT INTO known_devices (deviceId, displayName, publicKey, lastSeen, isVerified) VALUES ('critical_contact', 'HQ Command', X'A1B2', 999999, 1)")
+                    db.execSQL(
+                        "CREATE TABLE known_devices (deviceId TEXT NOT NULL PRIMARY KEY, " +
+                            "displayName TEXT NOT NULL, publicKey BLOB NOT NULL, lastSeen INTEGER NOT NULL, " +
+                            "isVerified INTEGER NOT NULL DEFAULT 0)"
+                    )
+                    db.execSQL(
+                        "INSERT INTO known_devices (deviceId, displayName, publicKey, lastSeen, isVerified) " +
+                            "VALUES ('critical_contact', 'HQ Command', X'A1B2', 999999, 1)"
+                    )
                 }
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
             }).build()
@@ -520,7 +556,7 @@ class MigrationTest {
                 // Do NOT call fallbackToDestructiveMigration() - simulates release build
                 .build()
             roomDb.openHelper.writableDatabase
-        } catch (e: IllegalStateException) {
+        } catch (_: IllegalStateException) {
             exceptionThrown = true
         }
 

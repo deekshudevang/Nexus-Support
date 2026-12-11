@@ -30,7 +30,10 @@ interface AssignmentDao {
     @Query("SELECT * FROM assignments WHERE id = :id LIMIT 1")
     fun getByIdFlow(id: String): Flow<AssignmentEntity?>
 
-    @Query("SELECT * FROM assignments WHERE status IN ('DISPATCHED', 'ACCEPTED', 'EN_ROUTE', 'ON_SCENE') ORDER BY priority DESC, offeredAt DESC")
+    @Query(
+        "SELECT * FROM assignments WHERE status IN ('DISPATCHED', 'ACCEPTED', 'EN_ROUTE', 'ON_SCENE') " +
+            "ORDER BY priority DESC, offeredAt DESC"
+    )
     fun getActiveAssignments(): Flow<List<AssignmentEntity>>
 
     @Query("UPDATE assignments SET status = :status, respondedAt = :respondedAt, synced = :synced WHERE id = :id")

@@ -1,12 +1,12 @@
 package com.meshlink.app.mesh.repository
 
 import com.meshlink.app.mesh.transport.SosBeaconCodec
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertEquals
-import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
 
 /**
  * Canonical failing test for Defect F.
@@ -38,12 +38,11 @@ class SosMessageIdTest {
      * This satisfies INV-1 (stable across nodes), INV-2 (stable on re-advertisement),
      * and INV-3 (distinct per-activation nonces produce distinct IDs even when delta is clamped).
      */
-    private fun messageIdFromBeacon(beacon: SosBeaconCodec.SosBeacon): String =
-        if (beacon.nonce != null) {
-            "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}-${beacon.nonce}"
-        } else {
-            "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}"
-        }
+    private fun messageIdFromBeacon(beacon: SosBeaconCodec.SosBeacon): String = if (beacon.nonce != null) {
+        "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}-${beacon.nonce}"
+    } else {
+        "sos-${beacon.deviceIdHash}-${beacon.timestampDelta}"
+    }
 
     /**
      * RESOLVED DEFECT REGRESSION TEST — DEFECT_REGISTER.md row F.
@@ -61,18 +60,32 @@ class SosMessageIdTest {
     @Test
     fun inv3_KNOWN_OPEN_DEFECT_F_twoEmissionsAfter1812_mustHaveDifferentIds() {
         val midnight = System.currentTimeMillis() - (System.currentTimeMillis() % 86_400_000L)
-        val time1 = midnight + 68_400_000L          // 19:00:00 UTC → delta clamped to 65535
-        val time2 = midnight + 72_000_000L          // 20:00:00 UTC → delta clamped to 65535
+        val time1 = midnight + 68_400_000L // 19:00:00 UTC → delta clamped to 65535
+        val time2 = midnight + 72_000_000L // 20:00:00 UTC → delta clamped to 65535
 
         val deviceId = UUID.randomUUID().toString()
 
         val nonce1: Byte = 0x01
         val nonce2: Byte = 0x02
 
-        val bytes1 = SosBeaconCodec.encode(deviceId, 0.0, 0.0,
-            SosBeaconCodec.EmergencyType.MEDICAL, 5, time1, nonce = nonce1)
-        val bytes2 = SosBeaconCodec.encode(deviceId, 0.0, 0.0,
-            SosBeaconCodec.EmergencyType.MEDICAL, 5, time2, nonce = nonce2)
+        val bytes1 = SosBeaconCodec.encode(
+            deviceId,
+            0.0,
+            0.0,
+            SosBeaconCodec.EmergencyType.MEDICAL,
+            5,
+            time1,
+            nonce = nonce1
+        )
+        val bytes2 = SosBeaconCodec.encode(
+            deviceId,
+            0.0,
+            0.0,
+            SosBeaconCodec.EmergencyType.MEDICAL,
+            5,
+            time2,
+            nonce = nonce2
+        )
 
         val beacon1 = SosBeaconCodec.decode(bytes1)!!
         val beacon2 = SosBeaconCodec.decode(bytes2)!!
@@ -100,11 +113,17 @@ class SosMessageIdTest {
     @Test
     fun inv1_and_inv2_sameBeaconBytesAlwaysGiveSameId() {
         val midnight = System.currentTimeMillis() - (System.currentTimeMillis() % 86_400_000L)
-        val time1 = midnight + 3_600_000L  // 01:00:00 — well within range
+        val time1 = midnight + 3_600_000L // 01:00:00 — well within range
 
         val deviceId = UUID.randomUUID().toString()
-        val bytes = SosBeaconCodec.encode(deviceId, 0.0, 0.0,
-            SosBeaconCodec.EmergencyType.MEDICAL, 5, time1)
+        val bytes = SosBeaconCodec.encode(
+            deviceId,
+            0.0,
+            0.0,
+            SosBeaconCodec.EmergencyType.MEDICAL,
+            5,
+            time1
+        )
 
         // Decode once on "node A" and once on "node B" (or 11 min later) — same bytes
         val beaconA = SosBeaconCodec.decode(bytes)!!
@@ -147,12 +166,16 @@ class SosMessageIdTest {
     @Test
     fun realV1Beacon_crcOver0to15_nonce_at_byte18_accepted_by_HEAD_decoder() {
         val midnight = System.currentTimeMillis() - (System.currentTimeMillis() % 86_400_000L)
-        val time = midnight + 3_600_000L  // 01:00:00 UTC — delta well within UShort range
+        val time = midnight + 3_600_000L // 01:00:00 UTC — delta well within UShort range
 
         val deviceId = "v1-format-spec-test"
         val v0Bytes = SosBeaconCodec.encode(
-            deviceId, 12.345, 67.890,
-            SosBeaconCodec.EmergencyType.FIRE, 3, time
+            deviceId,
+            12.345,
+            67.890,
+            SosBeaconCodec.EmergencyType.FIRE,
+            3,
+            time
         )
         assertEquals("v0 beacon must be exactly 18 bytes", 18, v0Bytes.size)
 
@@ -161,7 +184,8 @@ class SosMessageIdTest {
         val crcInBeacon = ByteBuffer.wrap(v0Bytes, 16, 2).order(ByteOrder.LITTLE_ENDIAN).short
         assertEquals(
             "Prerequisite: v0 CRC at [16-17] must cover exactly bytes [0-15]",
-            expectedCrc, crcInBeacon
+            expectedCrc,
+            crcInBeacon
         )
 
         // Build a real v1 beacon: v0 bytes [0-17] untouched (CRC scope unchanged),
@@ -174,14 +198,16 @@ class SosMessageIdTest {
         val crcInV1 = ByteBuffer.wrap(v1Bytes, 16, 2).order(ByteOrder.LITTLE_ENDIAN).short
         assertEquals(
             "v1 beacon CRC at [16-17] must equal CRC over [0-15] — nonce at [18] is outside CRC",
-            expectedCrc, crcInV1
+            expectedCrc,
+            crcInV1
         )
 
         // HEAD (v0) decoder must accept the 19-byte v1 beacon
         val decoded = SosBeaconCodec.decode(v1Bytes)
         assertNotEquals(
             "HEAD decoder must accept a real v1 beacon (CRC over [0-15], nonce at [18] ignored)",
-            null, decoded
+            null,
+            decoded
         )
 
         // All fields must be identical to v0 decode
@@ -211,30 +237,35 @@ class SosMessageIdTest {
     @Test
     fun extendedCrcDesign_crcOver0to17_is_rejected_by_HEAD_decoder() {
         val midnight = System.currentTimeMillis() - (System.currentTimeMillis() % 86_400_000L)
-        val time = midnight + 3_600_000L  // 01:00:00 UTC
+        val time = midnight + 3_600_000L // 01:00:00 UTC
 
         val deviceId = "extended-crc-compat-test"
         val v0Bytes = SosBeaconCodec.encode(
-            deviceId, 12.345, 67.890,
-            SosBeaconCodec.EmergencyType.MEDICAL, 2, time
+            deviceId,
+            12.345,
+            67.890,
+            SosBeaconCodec.EmergencyType.MEDICAL,
+            2,
+            time
         )
 
         // Build the broken v1: compute CRC over ALL 18 v0 bytes [0-17] (which include the
         // original CRC at [16-17]), then overwrite [16-17] with this extended CRC value
         val extendedCrc = crc16(v0Bytes, 0, 18)
-        val brokenV1 = v0Bytes.copyOf(19)  // 19 bytes; [18] left as 0
+        val brokenV1 = v0Bytes.copyOf(19) // 19 bytes; [18] left as 0
         val crcBuf = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN)
         crcBuf.putShort(extendedCrc)
         brokenV1[16] = crcBuf.array()[0]
         brokenV1[17] = crcBuf.array()[1]
-        brokenV1[18] = 0x55  // nonce placeholder
+        brokenV1[18] = 0x55 // nonce placeholder
 
         // Sanity: the extended CRC must differ from CRC over [0-15], otherwise this
         // test is vacuous (it would mean changing the scope had no effect)
         val originalCrc = crc16(v0Bytes, 0, 16)
         assertNotEquals(
             "Test setup: CRC([0-17]) must differ from CRC([0-15]) for this test to be meaningful",
-            originalCrc, extendedCrc
+            originalCrc,
+            extendedCrc
         )
 
         // HEAD decoder computes CRC([0-15]) and compares to bytes [16-17]=CRC([0-17]) → mismatch → null
@@ -243,7 +274,8 @@ class SosMessageIdTest {
             "Dropped design: CRC over [0-17] at bytes [16-17] is rejected by HEAD decoder. " +
                 "Old phones cannot verify v1 beacons if the CRC scope changes. " +
                 "Correct v1 keeps CRC over [0-15] and puts the nonce at byte [18] outside it.",
-            null, decoded
+            null,
+            decoded
         )
     }
 }

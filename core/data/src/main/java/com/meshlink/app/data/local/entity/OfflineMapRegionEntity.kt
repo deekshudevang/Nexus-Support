@@ -13,11 +13,15 @@ import androidx.room.PrimaryKey
     ]
 )
 data class OfflineMapRegionEntity(
-    @PrimaryKey val id: String,              // e.g. cell_162_969_r20
-    val cellId: String,                      // e.g. cell_162_969
-    val displayName: String,                 // e.g. My Area (20 km) or Central Zone
+    // e.g. cell_162_969_r20
+    @PrimaryKey val id: String,
+    // e.g. cell_162_969
+    val cellId: String,
+    // e.g. My Area (20 km) or Central Zone
+    val displayName: String,
     val radiusKm: Int,
-    val status: String,                      // QUEUED | BUILDING | DOWNLOADING | PAUSED | READY | FAILED
+    // QUEUED | BUILDING | DOWNLOADING | PAUSED | READY | FAILED
+    val status: String,
     val bboxMinLat: Double,
     val bboxMinLon: Double,
     val bboxMaxLat: Double,

@@ -12,6 +12,8 @@ import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.components.ConnectionStatusChip
 import com.meshlink.app.ui.components.ConnectivityBannerState
+import kotlin.math.max
+import kotlin.math.min
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -20,8 +22,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.math.max
-import kotlin.math.min
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -61,16 +61,16 @@ class ThemeAndContrastUiTest {
             "onError on error" to (scheme.onError to scheme.error),
             "onPrimaryContainer on primaryContainer" to (
                 scheme.onPrimaryContainer to scheme.primaryContainer.compositeOver(scheme.surface)
-            ),
+                ),
             "onSecondaryContainer on secondaryContainer" to (
                 scheme.onSecondaryContainer to scheme.secondaryContainer.compositeOver(scheme.surface)
-            ),
+                ),
             "onTertiaryContainer on tertiaryContainer" to (
                 scheme.onTertiaryContainer to scheme.tertiaryContainer.compositeOver(scheme.surface)
-            ),
+                ),
             "onErrorContainer on errorContainer" to (
                 scheme.onErrorContainer to scheme.errorContainer.compositeOver(scheme.surface)
-            )
+                )
         )
         pairs.forEach { (label, pair) ->
             val ratio = contrastRatio(pair.first, pair.second)

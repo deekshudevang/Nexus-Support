@@ -9,11 +9,11 @@ import com.meshlink.app.domain.repository.AssignmentRepository
 import com.meshlink.app.sync.GatewaySyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class AssignmentsViewModel @Inject constructor(
@@ -45,8 +45,8 @@ class AssignmentsViewModel @Inject constructor(
     private fun triggerSync() {
         try {
             WorkManager.getInstance(context).enqueue(GatewaySyncWorker.buildWorkRequest(pullDownlinks = true))
-        } catch (e: Exception) {
-            // Ignore in testing environments without WorkManager initialization
+        } catch (_: IllegalStateException) {
+            // WorkManager is not initialized in unit test environments
         }
     }
 }

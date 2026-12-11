@@ -1,14 +1,13 @@
 package com.meshlink.app.mesh.routing
 
 import com.meshlink.app.domain.model.NodeStatus
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import timber.log.Timber
 import java.util.PriorityQueue
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 @Singleton
 class RoutingTable @Inject constructor(
@@ -51,10 +50,10 @@ class RoutingTable @Inject constructor(
     fun updateLinks(source: String, neighbors: List<String>, battery: Int) {
         val now = System.currentTimeMillis()
         val nodeLinks = graph.getOrPut(source) { HashMap() }
-        
+
         // Remove old links not in the new neighbors list
         val iterator = nodeLinks.iterator()
-        while(iterator.hasNext()) {
+        while (iterator.hasNext()) {
             val entry = iterator.next()
             if (!neighbors.contains(entry.key)) {
                 iterator.remove()
@@ -74,7 +73,7 @@ class RoutingTable @Inject constructor(
         val nodeLinks = graph[myDeviceId]
         if (nodeLinks?.containsKey(deviceId) == true) {
             nodeLinks[deviceId] = nodeLinks[deviceId]!!.copy(
-                battery = batteryLevel, 
+                battery = batteryLevel,
                 timestamp = System.currentTimeMillis()
             )
             publishState()
@@ -95,7 +94,7 @@ class RoutingTable @Inject constructor(
         // Initialize
         val allNodes = graph.keys.toMutableSet()
         graph.values.forEach { it.keys.forEach { node -> allNodes.add(node) } }
-        
+
         for (node in allNodes) {
             distances[node] = Int.MAX_VALUE
         }
@@ -140,11 +139,11 @@ class RoutingTable @Inject constructor(
     }
 
     @Synchronized
-    fun removeRoutesFor(deviceId: String) { // Renamed param for clarity since it's deviceId now, wait, no, caller might pass endpointId!
-        // The previous code passed endpointId, but if we changed the routing table to deal with deviceId, we should remove routes by deviceId.
-        // I will change the caller to pass deviceId.
+    fun removeRoutesFor(deviceId: String) {
+        // The previous code passed endpointId, but now that the routing table deals
+        // with deviceId, callers must pass deviceId to remove routes cleanly.
         graph[myDeviceId]?.remove(deviceId)
-        
+
         // Also remove if deviceId is the source of any links
         graph.remove(deviceId)
         publishState()
@@ -191,7 +190,6 @@ class RoutingTable @Inject constructor(
         graph.clear()
         publishState()
     }
-
 
     private val nodeStatusMap = HashMap<String, NodeStatus>()
 

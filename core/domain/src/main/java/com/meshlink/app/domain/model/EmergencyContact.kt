@@ -7,8 +7,9 @@ import java.util.UUID
  * Shared with nearby responders during an active SOS signal.
  */
 data class EmergencyContact(
-    val id:       String = UUID.randomUUID().toString(),
-    val name:     String,
-    val relation: String,   // e.g. "Spouse", "Father", "Team Lead"
-    val phone:    String
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    // e.g. "Spouse", "Father", "Team Lead"
+    val relation: String,
+    val phone: String
 )

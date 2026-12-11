@@ -16,7 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,11 +46,10 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -67,8 +65,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -254,12 +250,7 @@ fun TypedMessageRenderer(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChatBubbleCard(
-    model: MessageUiModel.Chat,
-    timeText: String,
-    animationsEnabled: Boolean,
-    onRetryClick: () -> Unit
-) {
+private fun ChatBubbleCard(model: MessageUiModel.Chat, timeText: String, animationsEnabled: Boolean, onRetryClick: () -> Unit) {
     val align = if (model.isOutgoing) Alignment.End else Alignment.Start
     val bubbleShape = if (model.isOutgoing) {
         RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
@@ -370,11 +361,7 @@ private fun ChatBubbleCard(
 }
 
 @Composable
-private fun DeliveryStatusIndicator(
-    state: DeliveryState,
-    animationsEnabled: Boolean,
-    onRetryClick: () -> Unit
-) {
+private fun DeliveryStatusIndicator(state: DeliveryState, animationsEnabled: Boolean, onRetryClick: () -> Unit) {
     val label = when (state) {
         DeliveryState.QUEUED -> stringResource(R.string.chat_state_queued)
         DeliveryState.SENT -> stringResource(R.string.chat_dir_sent)
@@ -427,7 +414,11 @@ private fun DeliveryStatusIndicator(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = tint,
-            fontWeight = if (state == DeliveryState.FAILED || state == DeliveryState.ACKNOWLEDGED) FontWeight.SemiBold else FontWeight.Normal
+            fontWeight = if (state == DeliveryState.FAILED || state == DeliveryState.ACKNOWLEDGED) {
+                FontWeight.SemiBold
+            } else {
+                FontWeight.Normal
+            }
         )
         if (state == DeliveryState.FAILED) {
             Text(
@@ -577,7 +568,12 @@ private fun SosMessageCard(
                 verticalArrangement = Arrangement.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Default.GpsFixed, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.Default.GpsFixed,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Text(
                         text = model.formattedLocation(),
                         style = MaterialTheme.typography.labelMedium,
@@ -586,7 +582,12 @@ private fun SosMessageCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Default.Route, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.Default.Route,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Text(
                         text = if (model.hopCount == 0) {
                             stringResource(R.string.chat_direct_peer)
@@ -655,10 +656,31 @@ private fun SosMessageCard(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val directLinkLabel = stringResource(R.string.chat_direct_link)
-                        val path = if (model.routeHistory.isEmpty()) directLinkLabel else model.routeHistory.joinToString(" -> ") { it.take(8) }
-                        Text(stringResource(R.string.chat_origin, model.senderName.ifBlank { model.senderId.take(12) }), style = MaterialTheme.typography.labelSmall)
-                        Text(stringResource(R.string.chat_mesh_path, path), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                        Text(stringResource(R.string.chat_delivery_details, model.deliveryState.name, model.sosStatus.name), style = MaterialTheme.typography.labelSmall)
+                        val path = if (model.routeHistory.isEmpty()) {
+                            directLinkLabel
+                        } else {
+                            model.routeHistory.joinToString(
+                                " -> "
+                            ) { it.take(8) }
+                        }
+                        Text(
+                            stringResource(
+                                R.string.chat_origin,
+                                model.senderName.ifBlank {
+                                    model.senderId.take(12)
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            stringResource(R.string.chat_mesh_path, path),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            stringResource(R.string.chat_delivery_details, model.deliveryState.name, model.sosStatus.name),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
             }
@@ -683,7 +705,12 @@ private fun AckCompactRow(model: MessageUiModel.Ack, timeText: String) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.DoneAll, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                Icon(
+                    Icons.Default.DoneAll,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
                 Text(
                     text = stringResource(R.string.chat_pair_dot, model.previewText(), timeText),
                     style = MaterialTheme.typography.labelSmall,
@@ -732,11 +759,7 @@ private fun SystemEventBanner(model: MessageUiModel.System, timeText: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LocationShareCard(
-    model: MessageUiModel.Location,
-    timeText: String,
-    onOpenMapClick: (Double, Double, String) -> Unit
-) {
+private fun LocationShareCard(model: MessageUiModel.Location, timeText: String, onOpenMapClick: (Double, Double, String) -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -745,7 +768,12 @@ private fun LocationShareCard(
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.GpsFixed, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Default.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
                 Text(model.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
@@ -771,11 +799,7 @@ private fun LocationShareCard(
 }
 
 @Composable
-private fun AssignmentMessageCard(
-    model: MessageUiModel.Assignment,
-    timeText: String,
-    onOpenMapClick: (Double, Double, String) -> Unit
-) {
+private fun AssignmentMessageCard(model: MessageUiModel.Assignment, timeText: String, onOpenMapClick: (Double, Double, String) -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -788,7 +812,11 @@ private fun AssignmentMessageCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(
+                        Icons.AutoMirrored.Filled.Assignment,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                     val unitFallback = stringResource(R.string.chat_assignment_unit)
                     Text(
                         text = stringResource(R.string.chat_assignment_title, model.title, model.callsign ?: unitFallback),
@@ -813,7 +841,10 @@ private fun AssignmentMessageCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val assignFallback = stringResource(R.string.chat_assignment_fallback)
-                Text(stringResource(R.string.chat_assignment_priority, model.priority, timeText), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    stringResource(R.string.chat_assignment_priority, model.priority, timeText),
+                    style = MaterialTheme.typography.labelSmall
+                )
                 if (model.latitude != null && model.longitude != null) {
                     OutlinedButton(
                         onClick = { onOpenMapClick(model.latitude!!, model.longitude!!, model.callsign ?: assignFallback) },
@@ -840,7 +871,12 @@ private fun UnknownMessageCard(model: MessageUiModel.Unknown, timeText: String) 
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Icon(
+                    Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
                 Text(
                     text = stringResource(R.string.chat_pair_dot, model.fallbackMessage, timeText),
                     style = MaterialTheme.typography.bodySmall,

@@ -201,15 +201,18 @@ dependencies {
 gradle.taskGraph.whenReady {
     val wantsRelease = allTasks.any {
         it.project == project &&
-            (it.name.contains("assembleRelease", ignoreCase = true) ||
-                it.name.contains("bundleRelease", ignoreCase = true))
+            (
+                it.name.contains("assembleRelease", ignoreCase = true) ||
+                    it.name.contains("bundleRelease", ignoreCase = true)
+                )
     }
     if (wantsRelease &&
         android.signingConfigs.getByName("release").storeFile == null &&
         !project.hasProperty("allowUnsignedRelease")
     ) {
         throw GradleException(
-            "Release build aborted (fail-closed): set MESHLINK_KEYSTORE_PATH or -Pmeshlink.keystore.path (pass -PallowUnsignedRelease to override)."
+            "Release build aborted (fail-closed): set MESHLINK_KEYSTORE_PATH or -Pmeshlink.keystore.path " +
+                "(pass -PallowUnsignedRelease to override)."
         )
     }
 }
@@ -219,9 +222,22 @@ val verifyComposeStringsLint by tasks.registering {
     description = "Fails on hardcoded user-facing Compose UI string literals or missing locale keys."
     doLast {
         val uiRoot = file("src/main/java")
-        val literalPattern = Regex(
-            """(?:Text\s*\(\s*(?:text\s*=\s*)?|EmptyStateView\s*\([^)]*(?:title|message)\s*=|DiagnosticCard\s*\([^)]*title\s*=|SelectionPill\s*\([^)]*text\s*=|SelectionCard\s*\([^)]*text\s*=|NexusButton\s*\([^)]*text\s*=|TacticalButton\s*\([^)]*text\s*=|QuickActionChip\s*\([^)]*text\s*=|ProfileInputField\s*\([^)]*placeholder\s*=|SectionLabel\s*\(|MetricBadge\s*\([^)]*text\s*=|contentDescription\s*=\s*|onClick\s*\(\s*label\s*=\s*)"([^"\n]*)"""",
-        )
+        val callPrefixes = listOf(
+            """Text\s*\(\s*(?:text\s*=\s*)?""",
+            """EmptyStateView\s*\([^)]*(?:title|message)\s*=""",
+            """DiagnosticCard\s*\([^)]*title\s*=""",
+            """SelectionPill\s*\([^)]*text\s*=""",
+            """SelectionCard\s*\([^)]*text\s*=""",
+            """NexusButton\s*\([^)]*text\s*=""",
+            """TacticalButton\s*\([^)]*text\s*=""",
+            """QuickActionChip\s*\([^)]*text\s*=""",
+            """ProfileInputField\s*\([^)]*placeholder\s*=""",
+            """SectionLabel\s*\(""",
+            """MetricBadge\s*\([^)]*text\s*=""",
+            """contentDescription\s*=\s*""",
+            """onClick\s*\(\s*label\s*=\s*"""
+        ).joinToString("|")
+        val literalPattern = Regex("""(?:$callPrefixes)"([^"\n]*)"""")
         val interpolationCleanup = Regex("""\$\{?[\w.()]+\}?""")
         val hasLetters = Regex("""[A-Za-z]{2,}""")
         val violations = mutableListOf<String>()

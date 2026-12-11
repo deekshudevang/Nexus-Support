@@ -8,6 +8,8 @@ import com.meshlink.app.ai.model.AiResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -22,8 +24,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
-import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -82,7 +82,7 @@ class CuratedModelDownloaderTest {
             downloadUrl = server.url("/models/gemma-test.task").toString(),
             license = "Test",
             capabilities = listOf("rag"),
-            minRamMb = 1024L,
+            minRamMb = 1024L
         )
 
         val downloader = CuratedModelDownloader(app, assetManager, OkHttpClient())
@@ -115,7 +115,7 @@ class CuratedModelDownloaderTest {
             downloadUrl = server.url("/models/gemma-corrupt.task").toString(),
             license = "Test",
             capabilities = emptyList(),
-            minRamMb = 1024L,
+            minRamMb = 1024L
         )
 
         val downloader = CuratedModelDownloader(app, assetManager, OkHttpClient())

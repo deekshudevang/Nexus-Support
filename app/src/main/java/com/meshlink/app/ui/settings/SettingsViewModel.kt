@@ -2,9 +2,17 @@ package com.meshlink.app.ui.settings
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.meshlink.app.ai.data.CuratedModelCatalog
+import com.meshlink.app.ai.data.CuratedModelDownloader
+import com.meshlink.app.ai.data.CuratedModelEntry
+import com.meshlink.app.ai.data.ModelDownloadProgress
+import com.meshlink.app.ai.domain.ModelAssetManager
+import com.meshlink.app.ai.domain.OfflineAiCoordinator
+import com.meshlink.app.ai.model.AiCapabilityState
 import com.meshlink.app.data.BuildConfig as DataBuildConfig
 import com.meshlink.app.data.local.dao.SosPacketDao
 import com.meshlink.app.data.remote.MeshBackendService
@@ -15,33 +23,22 @@ import com.meshlink.app.domain.model.ThemeMode
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
+import com.meshlink.app.mesh.battery.AdaptiveScanController
+import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.worker.CloudSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import javax.inject.Inject
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-
-import androidx.lifecycle.viewModelScope
-import com.meshlink.app.ai.data.CuratedModelCatalog
-import com.meshlink.app.ai.data.CuratedModelDownloader
-import com.meshlink.app.ai.data.CuratedModelEntry
-import com.meshlink.app.ai.data.ModelDownloadProgress
-import com.meshlink.app.ai.domain.OfflineAiCoordinator
-import com.meshlink.app.ai.model.AiCapabilityState
-import kotlinx.coroutines.launch
-
-import com.meshlink.app.ai.domain.ModelAssetManager
-
-import com.meshlink.app.mesh.battery.AdaptiveScanController
-import com.meshlink.app.mesh.battery.BatteryMonitor
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import retrofit2.HttpException
-import java.io.IOException
-import javax.net.ssl.SSLException
 
 sealed interface ConnectionTestState {
     data object Idle : ConnectionTestState
@@ -344,7 +341,6 @@ class SettingsViewModel private constructor(
         }
     }
 
-
     fun toggleMasterScanning(paused: Boolean) {
         _isMasterScanningPaused.value = paused
         if (paused) {
@@ -401,10 +397,10 @@ class SettingsViewModel private constructor(
             try {
                 val health = backendService.checkHealth()
                 val readyResp = backendService.checkReadiness()
-                val dbStatus = if (health.database_connected) "DB OK" else "DB Degraded"
-                val head = health.migration_head ?: "unknown"
+                val dbStatus = if (health.databaseConnected) "DB OK" else "DB Degraded"
+                val head = health.migrationHead ?: "unknown"
                 if (readyResp.isSuccessful) {
-                    val lag = readyResp.body()?.outbox_lag ?: 0
+                    val lag = readyResp.body()?.outboxLag ?: 0
                     _connectionTestState.value = ConnectionTestState.Success(
                         "Connected (${health.environment ?: "unknown"}) • $dbStatus • Head $head • Outbox lag: $lag"
                     )

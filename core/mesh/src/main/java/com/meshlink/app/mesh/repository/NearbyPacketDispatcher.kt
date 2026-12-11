@@ -5,9 +5,9 @@ import com.google.android.gms.nearby.connection.Payload
 import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.MeshErrorCode
 import com.meshlink.app.domain.model.MeshPacket
+import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.SosPacketData
 import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.UserProfileManager
@@ -49,7 +49,7 @@ internal class NearbyPacketDispatcher(
     private val onPacketSent: () -> Unit,
     private val disconnectEndpoint: (String) -> Unit,
     private val wireVersionFor: (String) -> WireVersion = { WireVersion.PROTO_V1 },
-    private val confirmPendingDispatched: suspend (pendingId: String, messageId: String) -> Unit = { _, _ -> },
+    private val confirmPendingDispatched: suspend (pendingId: String, messageId: String) -> Unit = { _, _ -> }
 ) {
     private val inFlightPendingDispatches = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     companion object {
@@ -64,18 +64,14 @@ internal class NearbyPacketDispatcher(
                 "Message exceeds Nearby 32 KB limit ($MAX_NEARBY_PAYLOAD_BYTES bytes). Shorten details and retry.",
                 endpointId,
                 "size=${wireBytes.size}",
-                null,
+                null
             )
             return null
         }
         return Payload.fromBytes(wireBytes)
     }
 
-    fun decryptLinkPayload(
-        endpointId: String,
-        base64Ciphertext: String,
-        sessionKey: SecretKey,
-    ): String? {
+    fun decryptLinkPayload(endpointId: String, base64Ciphertext: String, sessionKey: SecretKey): String? {
         val encryptedBytes = try {
             Base64.decode(base64Ciphertext, Base64.NO_WRAP)
         } catch (e: IllegalArgumentException) {
@@ -85,7 +81,7 @@ internal class NearbyPacketDispatcher(
                 "Failed to decode encrypted message from peer.",
                 endpointId,
                 "invalid_base64",
-                e,
+                e
             )
             return null
         }
@@ -97,7 +93,7 @@ internal class NearbyPacketDispatcher(
                 "Security check failed: tampered or undecryptable SOS packet rejected.",
                 endpointId,
                 "gcm_auth_failed",
-                null,
+                null
             )
             return null
         }
@@ -136,7 +132,7 @@ internal class NearbyPacketDispatcher(
                 "Cannot send packet: secure session not established.",
                 endpointId,
                 "type=${packet.type}",
-                null,
+                null
             )
             return
         }
@@ -150,20 +146,20 @@ internal class NearbyPacketDispatcher(
                         sos = sos,
                         envelopeSenderId = packet.originId.ifEmpty { packet.senderId },
                         envelopeMessageId = packet.messageId,
-                        envelopeTimestampMs = packet.timestamp,
+                        envelopeTimestampMs = packet.timestamp
                     )
                     val encryptedBytes = encryptionService.encrypt(compactPlain, sessionKey)
                     encodeCompactEnvelope(
                         packet = packet,
                         rawContent = encryptedBytes,
-                        contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS,
+                        contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_COMPACT_SOS
                     )
                 } else {
                     val encryptedBytes = encryptionService.encrypt(packet.content.toByteArray(Charsets.UTF_8), sessionKey)
                     encodeCompactEnvelope(
                         packet = packet,
                         rawContent = encryptedBytes,
-                        contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW,
+                        contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW
                     )
                 }
             } else if (packet.type == MeshPacket.PacketType.ACK) {
@@ -171,7 +167,7 @@ internal class NearbyPacketDispatcher(
                 encodeCompactEnvelope(
                     packet = packet,
                     rawContent = encryptedBytes,
-                    contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW,
+                    contentEncoding = WireContentEncoding.WIRE_ENCODING_AES_GCM_RAW
                 )
             } else {
                 packet.toBytes(WireVersion.PROTO_V1)
@@ -221,15 +217,11 @@ internal class NearbyPacketDispatcher(
                 if (packet.type != MeshPacket.PacketType.HEARTBEAT) {
                     disconnectEndpoint(endpointId)
                 }
-            },
+            }
         )
     }
 
-    fun sendDirectEncryptedPacket(
-        endpointId: String,
-        packet: MeshPacket,
-        onTransportFailure: () -> Unit,
-    ) {
+    fun sendDirectEncryptedPacket(endpointId: String, packet: MeshPacket, onTransportFailure: () -> Unit) {
         val state = connectionStateFor(endpointId)
         if (state != ConnectionState.CONNECTED && state != ConnectionState.AUTHENTICATED) {
             Timber.w("sendPacket: dropping — state=$state for $endpointId")
@@ -249,7 +241,7 @@ internal class NearbyPacketDispatcher(
                 content = encryptedContent,
                 originId = localDeviceId,
                 finalDestId = peerDeviceId,
-                senderName = localDisplayName,
+                senderName = localDisplayName
             )
             val payload = buildNearbyPayloadOrNull(
                 endpointId,
@@ -263,7 +255,7 @@ internal class NearbyPacketDispatcher(
                     ciphertext = plaintextBytes,
                     timestamp = securePacket.timestamp,
                     delivered = false,
-                    senderName = localDisplayName,
+                    senderName = localDisplayName
                 )
             )
             nearbyClient.sendPayload(
@@ -275,7 +267,7 @@ internal class NearbyPacketDispatcher(
                     recordError(code, msg, endpointId, "sendPacket", e)
                     disconnectEndpoint(endpointId)
                     onTransportFailure()
-                },
+                }
             )
         }
     }

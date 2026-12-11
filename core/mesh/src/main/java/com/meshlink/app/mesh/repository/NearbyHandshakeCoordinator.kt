@@ -5,7 +5,6 @@ import com.google.android.gms.nearby.connection.Payload
 import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.crypto.session.SessionKeyStore
-import com.meshlink.app.domain.model.ConnectionState
 import com.meshlink.app.domain.model.KnownDevice
 import com.meshlink.app.domain.model.MeshErrorCode
 import com.meshlink.app.domain.model.MeshPacket
@@ -53,12 +52,11 @@ internal class NearbyHandshakeCoordinator(
     private val dispatchToNearby: (ForwardTarget) -> Unit,
     private val recordError: (MeshErrorCode, String, String?, String, Throwable?) -> Unit,
     private val refreshDiagnostics: () -> Unit,
-    private val disconnectEndpoint: (String) -> Unit,
+    private val disconnectEndpoint: (String) -> Unit
 ) {
     private val peerWireVersions = java.util.concurrent.ConcurrentHashMap<String, WireVersion>()
 
-    fun negotiatedWireVersion(endpointId: String): WireVersion =
-        peerWireVersions[endpointId] ?: WireVersion.JSON_V0
+    fun negotiatedWireVersion(endpointId: String): WireVersion = peerWireVersions[endpointId] ?: WireVersion.JSON_V0
 
     fun sendHandshakePacket(endpointId: String) {
         val packet = handshakeManager.createHandshakePacket(localDeviceId, endpointId)
@@ -66,7 +64,7 @@ internal class NearbyHandshakeCoordinator(
             packet.toJsonBytes(
                 advertisedWireVersions = listOf(
                     WireVersion.JSON_V0.capabilityCode,
-                    WireVersion.PROTO_V1.capabilityCode,
+                    WireVersion.PROTO_V1.capabilityCode
                 )
             )
         )
@@ -77,7 +75,7 @@ internal class NearbyHandshakeCoordinator(
             onFailure = { e ->
                 val (code, msg) = NearbyErrorMapper.mapException(e)
                 recordError(code, msg, endpointId, "sendHandshake", e)
-            },
+            }
         )
     }
 
@@ -105,11 +103,7 @@ internal class NearbyHandshakeCoordinator(
         }
     }
 
-    fun handleHandshake(
-        endpointId: String,
-        packet: MeshPacket,
-        offeredWireVersions: Set<Int> = setOf(WireVersion.JSON_V0.capabilityCode),
-    ) {
+    fun handleHandshake(endpointId: String, packet: MeshPacket, offeredWireVersions: Set<Int> = setOf(WireVersion.JSON_V0.capabilityCode)) {
         Timber.d("HANDSHAKE received from $endpointId (peerId=${packet.senderId}, wireCaps=$offeredWireVersions)")
         val negotiated = WireVersion.highestSupported(offeredWireVersions)
         peerWireVersions.compute(endpointId) { _, existing ->
@@ -136,7 +130,7 @@ internal class NearbyHandshakeCoordinator(
                         lastSeen = System.currentTimeMillis(),
                         lastLatitude = existingDevice?.lastLatitude,
                         lastLongitude = existingDevice?.lastLongitude,
-                        isVerified = existingDevice?.isVerified ?: false,
+                        isVerified = existingDevice?.isVerified ?: false
                     )
                 )
 
@@ -155,13 +149,13 @@ internal class NearbyHandshakeCoordinator(
                             timestamp = System.currentTimeMillis(),
                             type = MeshPacket.PacketType.STATUS_UPDATE,
                             originId = localDeviceId,
-                            finalDestId = packet.senderId,
+                            finalDestId = packet.senderId
                         )
                         nearbyClient.sendPayload(
                             endpointId = endpointId,
                             payload = Payload.fromBytes(keyPacket.toBytes(negotiatedWireVersion(endpointId))),
                             onSuccess = { Timber.d("Shared encrypted BLE beacon secret with ${packet.senderId}") },
-                            onFailure = { e -> Timber.w(e, "Failed to share BLE beacon secret with ${packet.senderId}") },
+                            onFailure = { e -> Timber.w(e, "Failed to share BLE beacon secret with ${packet.senderId}") }
                         )
                     } catch (e: Exception) {
                         Timber.w(e, "Failed encrypting BLE beacon secret for ${packet.senderId}")
@@ -176,7 +170,7 @@ internal class NearbyHandshakeCoordinator(
                     "Security handshake failed for peer (key mismatch or invalid key).",
                     endpointId,
                     "handshake_failed",
-                    null,
+                    null
                 )
                 disconnectEndpoint(endpointId)
             }

@@ -1,22 +1,13 @@
 package com.meshlink.app.mesh.repository
 
 import com.google.android.gms.nearby.connection.ConnectionsClient
-import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
 import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
 import com.meshlink.app.crypto.cipher.EncryptionService
-import com.meshlink.app.crypto.session.HandshakeManager
 import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.domain.model.ConnectionState
-import com.meshlink.app.domain.repository.DeviceRepository
-import com.meshlink.app.domain.repository.LocationSyncManager
-import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.UserProfileManager
 import com.meshlink.app.mesh.battery.AdaptiveScanController
-import com.meshlink.app.mesh.battery.BatteryMonitor
-import com.meshlink.app.mesh.routing.MeshRouter
 import com.meshlink.app.mesh.routing.RoutingTable
-import com.meshlink.app.mesh.transport.MeshtasticTransport
-import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -73,8 +64,7 @@ class NearbyRepositoryImplEndpointLostTest {
     }
 
     /** Helper: read the current connection state for one endpoint. */
-    private fun stateOf(endpointId: String): ConnectionState? =
-        repo.connectionStates.value[endpointId]
+    private fun stateOf(endpointId: String): ConnectionState? = repo.connectionStates.value[endpointId]
 
     @Before
     fun setUp() {
@@ -100,25 +90,25 @@ class NearbyRepositoryImplEndpointLostTest {
         every { userProfileManager.getDisplayName() } returns "zzz-local"
 
         repo = NearbyRepositoryImpl(
-            connectionsClient       = connectionsClient,
-            localDeviceId           = "local-device",
-            messageRepository       = mockk(relaxed = true),
-            deviceRepository        = mockk(relaxed = true),
-            handshakeManager        = mockk(relaxed = true),
-            encryptionService       = mockk(relaxed = true),
-            sessionKeyStore         = mockk(relaxed = true),
-            meshRouter              = mockk(relaxed = true),
-            routingTable            = routingTable,
-            adaptiveScanController  = adaptiveScanController,
-            batteryMonitor          = mockk(relaxed = true),
-            userProfileManager      = userProfileManager,
-            meshtasticTransport     = mockk(relaxed = true) {
+            connectionsClient = connectionsClient,
+            localDeviceId = "local-device",
+            messageRepository = mockk(relaxed = true),
+            deviceRepository = mockk(relaxed = true),
+            handshakeManager = mockk(relaxed = true),
+            encryptionService = mockk(relaxed = true),
+            sessionKeyStore = mockk(relaxed = true),
+            meshRouter = mockk(relaxed = true),
+            routingTable = routingTable,
+            adaptiveScanController = adaptiveScanController,
+            batteryMonitor = mockk(relaxed = true),
+            userProfileManager = userProfileManager,
+            meshtasticTransport = mockk(relaxed = true) {
                 every { incomingPackets } returns MutableSharedFlow()
             },
-            locationSyncManager     = mockk(relaxed = true),
-            sosBeaconAdvertiser     = mockk(relaxed = true) {
+            locationSyncManager = mockk(relaxed = true),
+            sosBeaconAdvertiser = mockk(relaxed = true) {
                 every { detectedBeacons } returns MutableSharedFlow()
-            },
+            }
         )
 
         discoveryCallback = extractDiscoveryCallback()
@@ -236,7 +226,6 @@ class NearbyRepositoryImplEndpointLostTest {
             stateOf("ep-unknown")
         )
     }
-
 
     // -------------------------------------------------------------------------
     // CONNECTED → DISCONNECTED when sendPayload fails (Original Behavior)
@@ -361,8 +350,8 @@ class NearbyRepositoryImplEndpointLostTest {
         val discMap = discField.get(repo) as MutableMap<String, Long>
 
         val now = 1_000_000L
-        discMap[epOld] = now - 400_000L     // disconnected 400s ago (> 300s)
-        discMap[epRecent] = now - 50_000L   // disconnected 50s ago (<= 300s)
+        discMap[epOld] = now - 400_000L // disconnected 400s ago (> 300s)
+        discMap[epRecent] = now - 50_000L // disconnected 50s ago (<= 300s)
 
         repo.pruneDisconnectedEntries(now = now, maxAgeMs = 300_000L)
 

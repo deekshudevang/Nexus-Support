@@ -1,8 +1,8 @@
 package com.meshlink.app.ai.security
 
 import com.meshlink.app.ai.model.ModelFileDescriptor
-import com.meshlink.app.ai.model.ModelManifest
 import com.meshlink.app.ai.model.RagResponse
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -13,7 +13,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.MessageDigest
 
 /**
  * AI Model Security & RAG Immutability Acceptance Tests (Requirement D).

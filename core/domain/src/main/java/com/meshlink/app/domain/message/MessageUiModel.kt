@@ -45,8 +45,7 @@ sealed interface MessageUiModel {
         val text: String,
         val isBroadcast: Boolean = false
     ) : MessageUiModel {
-        override fun previewText(): String =
-            if (isBroadcast) "Broadcast: ${text.trim()}".trim() else text.ifBlank { "Empty message" }
+        override fun previewText(): String = if (isBroadcast) "Broadcast: ${text.trim()}".trim() else text.ifBlank { "Empty message" }
     }
 
     data class Sos(
@@ -101,12 +100,11 @@ sealed interface MessageUiModel {
         val acknowledgedMessageId: String,
         val statusLabel: String
     ) : MessageUiModel {
-        override fun previewText(): String =
-            if (acknowledgedMessageId.isNotBlank()) {
-                "Delivery $statusLabel (${acknowledgedMessageId.take(8)})"
-            } else {
-                "Delivery $statusLabel"
-            }
+        override fun previewText(): String = if (acknowledgedMessageId.isNotBlank()) {
+            "Delivery $statusLabel (${acknowledgedMessageId.take(8)})"
+        } else {
+            "Delivery $statusLabel"
+        }
     }
 
     enum class SystemKind {
@@ -130,8 +128,7 @@ sealed interface MessageUiModel {
         val title: String,
         val detail: String
     ) : MessageUiModel {
-        override fun previewText(): String =
-            if (detail.isNotBlank()) "$title: $detail" else title
+        override fun previewText(): String = if (detail.isNotBlank()) "$title: $detail" else title
     }
 
     data class Location(

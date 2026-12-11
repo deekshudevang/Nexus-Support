@@ -30,6 +30,7 @@ import com.meshlink.app.mesh.transport.SosBeaconAdvertiser
 import com.meshlink.app.sync.GatewaySyncWorker
 import com.meshlink.app.util.MeshEnvironmentChecker
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,7 +39,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * Foreground service that keeps Nearby Connections advertising + discovery alive.
@@ -55,12 +55,16 @@ import javax.inject.Inject
 class NearbyService : Service() {
 
     @Inject lateinit var nearbyRepository: NearbyRepository
+
     @Inject lateinit var sosBeaconAdvertiser: SosBeaconAdvertiser
+
     @Inject lateinit var adaptiveScanController: AdaptiveScanController
+
     @Inject lateinit var settingsRepository: SettingsRepository
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var wakeLock: PowerManager.WakeLock? = null
+
     @Volatile private var preferredPowerMode: PowerOperationMode = PowerOperationMode.BALANCED
 
     private fun acquireWakeLock() {
@@ -91,18 +95,19 @@ class NearbyService : Service() {
     }
 
     @Volatile private var pausedByBattery = false
+
     @Volatile private var pausedByBluetooth = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_BATTERY_CHANGED -> {
-                    val level  = intent.getIntExtra(BatteryManager.EXTRA_LEVEL,  -1)
-                    val scale  = intent.getIntExtra(BatteryManager.EXTRA_SCALE,  100)
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
                     val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                     val percent = if (scale > 0) level * 100 / scale else 100
                     val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                                     status == BatteryManager.BATTERY_STATUS_FULL
+                        status == BatteryManager.BATTERY_STATUS_FULL
 
                     val effectiveMode = BatteryMonitor.effectivePowerMode(
                         preferredMode = preferredPowerMode,
@@ -167,7 +172,6 @@ class NearbyService : Service() {
             }
         }
     }
-
 
     override fun onCreate() {
         super.onCreate()
@@ -252,35 +256,41 @@ class NearbyService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-
     private fun registerReceivers() {
         // Android 14+ (API 34) requires RECEIVER_EXPORTED / RECEIVER_NOT_EXPORTED flag.
         // These are system broadcasts so RECEIVER_NOT_EXPORTED is correct.
         ContextCompat.registerReceiver(
-            this, batteryReceiver,
+            this,
+            batteryReceiver,
             IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         ContextCompat.registerReceiver(
-            this, screenReceiver,
+            this,
+            screenReceiver,
             IntentFilter(Intent.ACTION_SCREEN_ON),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        // Bluetooth broadcasts are sent by the system globally
         ContextCompat.registerReceiver(
-            this, bluetoothReceiver,
+            this,
+            bluetoothReceiver,
             IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_EXPORTED // Bluetooth broadcasts are sent by the system globally
+            ContextCompat.RECEIVER_EXPORTED
         )
     }
 
     private fun safeUnregisterReceiver(receiver: BroadcastReceiver) {
-        try { unregisterReceiver(receiver) } catch (_: IllegalArgumentException) {}
+        try {
+            unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {}
     }
 
     private fun startForegroundCompat() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
-                NOTIFICATION_ID, buildNotification("Looking for people nearby…"),
+                NOTIFICATION_ID,
+                buildNotification("Looking for people nearby…"),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             )
         } else {
@@ -296,7 +306,9 @@ class NearbyService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "MeshLink Connection", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID,
+                "MeshLink Connection",
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "MeshLink is looking for people nearby"
                 setShowBadge(false)
@@ -307,7 +319,8 @@ class NearbyService : Service() {
 
     private fun buildNotification(contentText: String): Notification {
         val pendingIntent = PendingIntent.getActivity(
-            this, 0,
+            this,
+            0,
             Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
             PendingIntent.FLAG_IMMUTABLE
         )
@@ -322,15 +335,18 @@ class NearbyService : Service() {
     }
 
     companion object {
-        private const val NOTIFICATION_ID          = 1001
-        private const val CHANNEL_ID               = "meshlink_nearby_service"
-        private const val BATTERY_PAUSE_THRESHOLD  = 10     // percent
-        private const val WAKELOCK_TIMEOUT_MS      = 10 * 60 * 1000L
+        private const val NOTIFICATION_ID = 1001
+        private const val CHANNEL_ID = "meshlink_nearby_service"
+        private const val BATTERY_PAUSE_THRESHOLD = 10 // percent
+        private const val WAKELOCK_TIMEOUT_MS = 10 * 60 * 1000L
 
         fun start(context: Context) {
             val intent = Intent(context, NearbyService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-            else context.startService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
         }
 
         fun stop(context: Context) = context.stopService(Intent(context, NearbyService::class.java))

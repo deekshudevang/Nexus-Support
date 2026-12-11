@@ -28,14 +28,11 @@ import com.meshlink.app.ui.sos.SosScreen
 import com.meshlink.app.ui.sos.SosViewModel
 
 @Composable
-fun MeshLinkNavHost(
-    navController: NavHostController,
-    modifier: Modifier = Modifier
-) {
+fun MeshLinkNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
     NavHost(
-        navController    = navController,
+        navController = navController,
         startDestination = Screen.Home,
-        modifier         = modifier
+        modifier = modifier
     ) {
         composable<Screen.Home> {
             HomeScreen(

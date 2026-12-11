@@ -1,6 +1,9 @@
 package com.meshlink.app.data.local.dao
 
-import androidx.room.*
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
 import com.meshlink.app.data.local.entity.SosPacketEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -36,12 +39,7 @@ interface SosPacketDao {
         "UPDATE sos_packets SET latitude = :latitude, longitude = :longitude, message = :message, cloudSynced = 0 " +
             "WHERE uuid = :uuid AND status NOT IN ('CANCELLED', 'EXPIRED')"
     )
-    suspend fun updateCoordinatesIfActive(
-        uuid: String,
-        latitude: Double,
-        longitude: Double,
-        message: String
-    ): Int
+    suspend fun updateCoordinatesIfActive(uuid: String, latitude: Double, longitude: Double, message: String): Int
 
     @Query(
         "UPDATE sos_packets SET " +
@@ -78,10 +76,18 @@ interface SosPacketDao {
     @Query("SELECT * FROM sos_packets WHERE uuid = :uuid LIMIT 1")
     suspend fun getByUuid(uuid: String): SosPacketEntity?
 
-    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT' OR (status = 'FAILED' AND cloudSynced = 0)) ORDER BY timestamp DESC LIMIT 1")
+    @Query(
+        "SELECT * FROM sos_packets WHERE senderId = :senderId " +
+            "AND (status = 'PENDING' OR status = 'SENT' OR (status = 'FAILED' AND cloudSynced = 0)) " +
+            "ORDER BY timestamp DESC LIMIT 1"
+    )
     suspend fun getActiveLocal(senderId: String): SosPacketEntity?
 
-    @Query("SELECT * FROM sos_packets WHERE senderId = :senderId AND (status = 'PENDING' OR status = 'SENT' OR (status = 'FAILED' AND cloudSynced = 0)) ORDER BY timestamp DESC LIMIT 1")
+    @Query(
+        "SELECT * FROM sos_packets WHERE senderId = :senderId " +
+            "AND (status = 'PENDING' OR status = 'SENT' OR (status = 'FAILED' AND cloudSynced = 0)) " +
+            "ORDER BY timestamp DESC LIMIT 1"
+    )
     fun getActiveLocalFlow(senderId: String): Flow<SosPacketEntity?>
 
     @Query("DELETE FROM sos_packets WHERE uuid = :uuid")
@@ -104,6 +110,10 @@ interface SosPacketDao {
     @Query("UPDATE sos_packets SET cloudSynced = 1 WHERE uuid = :uuid")
     suspend fun markCloudSynced(uuid: String)
 
-    @Query("SELECT COUNT(*) FROM sos_packets WHERE cloudSynced = 0 AND status != 'DELIVERED' AND status != 'RESPONDED' AND status != 'CANCELLED' AND status != 'EXPIRED'")
+    @Query(
+        "SELECT COUNT(*) FROM sos_packets " +
+            "WHERE cloudSynced = 0 AND status != 'DELIVERED' AND status != 'RESPONDED' " +
+            "AND status != 'CANCELLED' AND status != 'EXPIRED'"
+    )
     fun getPendingCloudSyncCountFlow(): Flow<Int>
 }

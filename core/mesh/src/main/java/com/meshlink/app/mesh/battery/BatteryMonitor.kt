@@ -52,11 +52,7 @@ class BatteryMonitor @Inject constructor(
         const val CRITICAL_SOS_ONLY_BATTERY_PCT = 15
         const val SAVER_BATTERY_PCT = 30
 
-        fun effectivePowerMode(
-            preferredMode: PowerOperationMode,
-            batteryPercent: Int,
-            isCharging: Boolean
-        ): PowerOperationMode {
+        fun effectivePowerMode(preferredMode: PowerOperationMode, batteryPercent: Int, isCharging: Boolean): PowerOperationMode {
             if (preferredMode == PowerOperationMode.SOS_ONLY) {
                 return PowerOperationMode.SOS_ONLY
             }

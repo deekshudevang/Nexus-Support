@@ -53,11 +53,5 @@ interface SettingsRepository {
 
     suspend fun setBackendBaseUrl(url: String)
     suspend fun setGatewayKey(key: String)
-    suspend fun recordSyncResult(
-        timestampMs: Long,
-        success: Boolean,
-        syncedCount: Int = 0,
-        httpStatus: Int? = null,
-        error: String? = null
-    )
+    suspend fun recordSyncResult(timestampMs: Long, success: Boolean, syncedCount: Int = 0, httpStatus: Int? = null, error: String? = null)
 }

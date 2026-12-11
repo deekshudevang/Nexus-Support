@@ -12,6 +12,14 @@ import com.meshlink.app.domain.map.MapBoundingBox
 import com.meshlink.app.domain.map.MapGridSnapper
 import com.meshlink.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import javax.inject.Inject
+import javax.inject.Named
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,14 +33,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
-import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
-import javax.inject.Inject
-import javax.inject.Named
-import javax.inject.Singleton
 
 data class MapRegion(
     val id: String,
@@ -109,9 +109,24 @@ class MapDataManager @Inject constructor(
     val availableRegions = listOf(
         MapRegion("central-zone", "India - Central Zone", "https://download.mapsforge.org/maps/v5/asia/india/central-zone.map", 331095995),
         MapRegion("eastern-zone", "India - Eastern Zone", "https://download.mapsforge.org/maps/v5/asia/india/eastern-zone.map", 222254830),
-        MapRegion("north-eastern-zone", "India - North-Eastern Zone", "https://download.mapsforge.org/maps/v5/asia/india/north-eastern-zone.map", 122382938),
-        MapRegion("northern-zone", "India - Northern Zone", "https://download.mapsforge.org/maps/v5/asia/india/northern-zone.map", 217782259),
-        MapRegion("southern-zone", "India - Southern Zone", "https://download.mapsforge.org/maps/v5/asia/india/southern-zone.map", 545560318),
+        MapRegion(
+            "north-eastern-zone",
+            "India - North-Eastern Zone",
+            "https://download.mapsforge.org/maps/v5/asia/india/north-eastern-zone.map",
+            122382938
+        ),
+        MapRegion(
+            "northern-zone",
+            "India - Northern Zone",
+            "https://download.mapsforge.org/maps/v5/asia/india/northern-zone.map",
+            217782259
+        ),
+        MapRegion(
+            "southern-zone",
+            "India - Southern Zone",
+            "https://download.mapsforge.org/maps/v5/asia/india/southern-zone.map",
+            545560318
+        ),
         MapRegion("western-zone", "India - Western Zone", "https://download.mapsforge.org/maps/v5/asia/india/western-zone.map", 213018151)
     )
 
@@ -128,13 +143,11 @@ class MapDataManager @Inject constructor(
         return availableStorageBytes() >= needed
     }
 
-    fun totalOfflineStorageBytes(): Long =
-        getAvailableOfflineMaps().sumOf { it.length() }
+    fun totalOfflineStorageBytes(): Long = getAvailableOfflineMaps().sumOf { it.length() }
 
-    suspend fun getReadyRegionRecords(): List<OfflineMapRegionEntity> =
-        offlineMapRegionDao?.getReadyRegions()?.filter {
-            File(mapsDir, it.fileName).let { f -> isValidMapsforgeFile(f) }
-        } ?: emptyList()
+    suspend fun getReadyRegionRecords(): List<OfflineMapRegionEntity> = offlineMapRegionDao?.getReadyRegions()?.filter {
+        File(mapsDir, it.fileName).let { f -> isValidMapsforgeFile(f) }
+    } ?: emptyList()
 
     fun pauseDownload(regionId: String) {
         pausedRegions.add(regionId)
@@ -194,7 +207,7 @@ class MapDataManager @Inject constructor(
             upsertMeta(
                 id = regionId,
                 cellId = cell,
-                displayName = "My Area (${r} km)",
+                displayName = "My Area ($r km)",
                 radiusKm = r,
                 status = "QUEUED",
                 bbox = localBbox,
@@ -207,7 +220,7 @@ class MapDataManager @Inject constructor(
 
             // 1. Enqueue/check build (only snapped cell sent!)
             val reqResp = api.requestMapRegion(
-                req = MapRegionRequestDto(cell = cell, radius_km = r),
+                req = MapRegionRequestDto(cell = cell, radiusKm = r),
                 gatewayKey = gatewayKey.ifBlank { null },
                 deviceId = effectiveDeviceId
             )
@@ -241,14 +254,14 @@ class MapDataManager @Inject constructor(
             }
 
             if (statusDto.status != "ready") {
-                val err = statusDto.error_message ?: "Generator status=${statusDto.status}"
+                val err = statusDto.errorMessage ?: "Generator status=${statusDto.status}"
                 updateFailure(regionId, cell, r, localBbox, err)
                 return@withContext false
             }
 
             // Free space check BEFORE streaming download
-            if (!hasEnoughFreeSpace(statusDto.size_bytes)) {
-                val mbNeeded = ((statusDto.size_bytes + MIN_STORAGE_HEADROOM_BYTES) / (1024 * 1024)).coerceAtLeast(50)
+            if (!hasEnoughFreeSpace(statusDto.sizeBytes)) {
+                val mbNeeded = ((statusDto.sizeBytes + MIN_STORAGE_HEADROOM_BYTES) / (1024 * 1024)).coerceAtLeast(50)
                 val msg = "Low storage: free at least $mbNeeded MB to save offline map"
                 updateState(regionId, DownloadState.Error(msg, isLowStorage = true))
                 upsertProgress(regionId, "FAILED", 0L, msg)
@@ -265,7 +278,7 @@ class MapDataManager @Inject constructor(
             val ok = downloadFileWithResume(
                 regionId = regionId,
                 downloadUrl = downloadUrl,
-                expectedSize = statusDto.size_bytes,
+                expectedSize = statusDto.sizeBytes,
                 expectedSha256 = statusDto.sha256,
                 extraHeaders = downloadHeaders,
                 onProgress = onProgress
@@ -282,16 +295,16 @@ class MapDataManager @Inject constructor(
             upsertMeta(
                 id = regionId,
                 cellId = cell,
-                displayName = "My Area (${r} km)",
+                displayName = "My Area ($r km)",
                 radiusKm = r,
                 status = "READY",
                 bbox = bboxObj,
                 sizeBytes = finalFile.length(),
                 downloadedBytes = finalFile.length(),
                 sha256 = statusDto.sha256 ?: computeSha256(finalFile),
-                dataVersion = statusDto.data_version,
+                dataVersion = statusDto.dataVersion,
                 createdAt = now,
-                expiresAt = statusDto.expires_at
+                expiresAt = statusDto.expiresAt
             )
             pruneSupersededCells(cell = cell, keepRegionId = regionId)
             enforceLruCacheBudget()
@@ -377,7 +390,10 @@ class MapDataManager @Inject constructor(
 
         val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
         try {
-            updateState(regionId, DownloadState.Downloading(if (expectedSize > 0) existingBytes.toFloat() / expectedSize else 0f, existingBytes, expectedSize))
+            updateState(
+                regionId,
+                DownloadState.Downloading(if (expectedSize > 0) existingBytes.toFloat() / expectedSize else 0f, existingBytes, expectedSize)
+            )
 
             if (okHttpClient != null) {
                 fun buildOkHttpRequest(rangeOffset: Long): Request {
@@ -409,7 +425,7 @@ class MapDataManager @Inject constructor(
                     }
                     val isPartial = activeResp.code == 206
                     val appendOffset = if (isPartial) resumeOffset else 0L
-                    val body = activeResp.body ?: throw IllegalStateException("Empty response body")
+                    val body = checkNotNull(activeResp.body) { "Empty response body" }
                     val contentLen = body.contentLength()
                     val totalSize = when {
                         expectedSize > 0 -> expectedSize
@@ -451,17 +467,16 @@ class MapDataManager @Inject constructor(
                 }
             } else {
                 // Standard HttpURLConnection fallback
-                fun openUrlConn(rangeOffset: Long): HttpURLConnection =
-                    (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        instanceFollowRedirects = true
-                        connectTimeout = 15_000
-                        readTimeout = 30_000
-                        setRequestProperty("User-Agent", "NexusSupport/1.0")
-                        if (rangeOffset > 0L) setRequestProperty("Range", "bytes=$rangeOffset-")
-                        extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
-                        connect()
-                    }
+                fun openUrlConn(rangeOffset: Long): HttpURLConnection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "NexusSupport/1.0")
+                    if (rangeOffset > 0L) setRequestProperty("Range", "bytes=$rangeOffset-")
+                    extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+                    connect()
+                }
 
                 var resumeOffset = existingBytes
                 var conn = openUrlConn(resumeOffset)
@@ -626,7 +641,7 @@ class MapDataManager @Inject constructor(
         upsertMeta(
             id = regionId,
             cellId = cell,
-            displayName = "My Area (${r} km)",
+            displayName = "My Area ($r km)",
             radiusKm = r,
             status = "FAILED",
             bbox = bbox,
@@ -645,9 +660,7 @@ class MapDataManager @Inject constructor(
         _downloadStates.value = currentMap
     }
 
-    fun isDownloaded(regionId: String): Boolean =
-        isValidMapsforgeFile(File(mapsDir, "$regionId.map"))
+    fun isDownloaded(regionId: String): Boolean = isValidMapsforgeFile(File(mapsDir, "$regionId.map"))
 
-    fun getAvailableOfflineMaps(): List<File> =
-        mapsDir.listFiles { file -> isValidMapsforgeFile(file) }?.toList() ?: emptyList()
+    fun getAvailableOfflineMaps(): List<File> = mapsDir.listFiles { file -> isValidMapsforgeFile(file) }?.toList() ?: emptyList()
 }

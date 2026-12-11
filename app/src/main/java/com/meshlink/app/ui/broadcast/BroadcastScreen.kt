@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
@@ -24,8 +23,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,17 +43,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import com.meshlink.app.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,12 +59,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meshlink.app.R
 
 @Composable
-fun BroadcastScreen(
-    onBackClick: () -> Unit,
-    viewModel: BroadcastViewModel = hiltViewModel()
-) {
+fun BroadcastScreen(onBackClick: () -> Unit, viewModel: BroadcastViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
@@ -248,7 +243,6 @@ fun BroadcastScreen(
     }
 }
 
-
 @Composable
 private fun BroadcastTopBar(onBackClick: () -> Unit) {
     Row(
@@ -272,11 +266,10 @@ private fun BroadcastTopBar(onBackClick: () -> Unit) {
     }
 }
 
-
 @Composable
 private fun SuccessCard() {
     val haptic = LocalHapticFeedback.current
-    
+
     LaunchedEffect(Unit) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
@@ -326,14 +319,8 @@ private fun SuccessCard() {
     }
 }
 
-
 @Composable
-private fun BroadcastSendButton(
-    isSending: Boolean,
-    isSent: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
+private fun BroadcastSendButton(isSending: Boolean, isSent: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val containerColor by animateColorAsState(
         targetValue = when {
             isSent -> MaterialTheme.colorScheme.primary
@@ -343,7 +330,7 @@ private fun BroadcastSendButton(
         },
         label = "buttonColor"
     )
-    
+
     val contentColor by animateColorAsState(
         targetValue = when {
             !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)

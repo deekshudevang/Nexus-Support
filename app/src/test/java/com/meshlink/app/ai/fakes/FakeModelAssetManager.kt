@@ -19,11 +19,7 @@ class FakeModelAssetManager : ModelAssetManager {
 
     override suspend fun getInstalledManifest(): ModelManifest? = manifestToReturn
 
-    override suspend fun importModelFromUri(
-        sourceUri: Uri,
-        expectedSha256: String,
-        manifest: ModelManifest?
-    ): AiResult<File> {
+    override suspend fun importModelFromUri(sourceUri: Uri, expectedSha256: String, manifest: ModelManifest?): AiResult<File> {
         val file = modelFileToReturn ?: File.createTempFile("fake_model", ".bin")
         return AiResult.Success(file)
     }

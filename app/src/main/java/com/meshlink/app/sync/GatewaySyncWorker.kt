@@ -5,13 +5,13 @@ import android.provider.Settings
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.AssignmentDao
@@ -28,15 +28,15 @@ import com.meshlink.app.domain.repository.UserProfileManager
 import com.meshlink.app.mesh.battery.BatteryMonitor
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import retrofit2.HttpException
-import timber.log.Timber
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import retrofit2.HttpException
+import timber.log.Timber
 
 /**
  * WorkManager worker responsible for syncing locally buffered SOS packets,
@@ -221,12 +221,12 @@ class GatewaySyncWorker private constructor(
                     assignmentId = asgn.id,
                     req = AssignmentStatusUpdateRequest(
                         status = asgn.status,
-                        device_id = asgn.responderId.takeIf { it.isNotBlank() }
+                        deviceId = asgn.responderId.takeIf { it.isNotBlank() }
                     ),
                     deviceId = asgn.responderId.takeIf { it.isNotBlank() },
                     gatewayKey = effectiveKey.takeIf { it.isNotBlank() }
                 )
-                if (resp.status == "success" || resp.assignment_status == asgn.status) {
+                if (resp.status == "success" || resp.assignmentStatus == asgn.status) {
                     assignmentDao.markSynced(asgn.id)
                     Timber.i("GatewaySyncWorker: Synced status ${asgn.status} for assignment ${asgn.id}")
                 }
@@ -337,7 +337,11 @@ class GatewaySyncWorker private constructor(
                     originChannel = if (isRelayed) "MESH_RELAY" else "DIRECT_CLOUD",
                     gatewayDeviceId = primaryDeviceId,
                     meshAckAt = packet.hopAckAt
-                        ?: if (packet.status == "ACKNOWLEDGED" || packet.status == "DELIVERED" || packet.status == "RESPONDED") packet.timestamp else null
+                        ?: if (packet.status in setOf("ACKNOWLEDGED", "DELIVERED", "RESPONDED")) {
+                            packet.timestamp
+                        } else {
+                            null
+                        }
                 )
             }
 
@@ -362,27 +366,30 @@ class GatewaySyncWorker private constructor(
                     sosDao.markCloudSynced(receipt.uuid)
                     sosDao.recordGatewayAck(receipt.uuid, now)
                     val matching = packetsToSync.find { it.uuid == receipt.uuid }
-                    if (matching != null && matching.status in setOf("PENDING", "SENT", "RELAYED", "FAILED") && receipt.responder_ack_at == null) {
+                    val canPromote = matching != null &&
+                        matching.status in setOf("PENDING", "SENT", "RELAYED", "FAILED") &&
+                        receipt.responderAckAt == null
+                    if (canPromote) {
                         sosDao.updateStatus(receipt.uuid, "DELIVERED")
                     }
-                    if (receipt.responder_ack_at != null) {
-                        sosDao.recordResponderAck(receipt.uuid, normalizeAckMs(receipt.responder_ack_at))
+                    if (receipt.responderAckAt != null) {
+                        sosDao.recordResponderAck(receipt.uuid, normalizeAckMs(receipt.responderAckAt))
                     }
                     reconciledCount++
                 }
             }
 
             // 3b. Reconcile Responder-ACK updates for SOS alerts dispatched/accepted in command
-            for (ack in response.sos_acks) {
+            for (ack in response.sosAcks) {
                 if (ack.uuid.isNotBlank()) {
-                    sosDao.recordResponderAck(ack.uuid, normalizeAckMs(ack.responder_ack_at))
+                    sosDao.recordResponderAck(ack.uuid, normalizeAckMs(ack.responderAckAt))
                 }
             }
 
             // 4. Persist any downlink assignments scoped for this device/responder
             for (dl in response.downlinks) {
-                val asgnId = dl.id?.takeIf { it.isNotBlank() } ?: dl.assignment_id ?: continue
-                val incidentId = dl.incident_id?.takeIf { it.isNotBlank() } ?: continue
+                val asgnId = dl.id?.takeIf { it.isNotBlank() } ?: dl.assignmentId ?: continue
+                val incidentId = dl.incidentId?.takeIf { it.isNotBlank() } ?: continue
                 val existing = assignmentDao.getById(asgnId)
                 val currentStatus = existing?.status ?: dl.status.orEmpty().ifBlank { "DISPATCHED" }
                 val dlRole = dl.role.orEmpty().ifBlank { "SAR" }
@@ -391,7 +398,7 @@ class GatewaySyncWorker private constructor(
                 val entity = AssignmentEntity(
                     id = asgnId,
                     incidentId = incidentId,
-                    responderId = dl.responder_id.orEmpty(),
+                    responderId = dl.responderId.orEmpty(),
                     role = dlRole,
                     status = currentStatus,
                     notes = dlNotes,
@@ -400,7 +407,7 @@ class GatewaySyncWorker private constructor(
                     longitude = dl.longitude,
                     priority = dl.priority,
                     severity = dl.severity,
-                    offeredAt = dl.offered_at,
+                    offeredAt = dl.offeredAt,
                     respondedAt = existing?.respondedAt,
                     synced = existing?.synced ?: false
                 )

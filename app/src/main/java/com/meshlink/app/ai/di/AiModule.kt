@@ -2,11 +2,11 @@ package com.meshlink.app.ai.di
 
 import com.meshlink.app.ai.coordinator.OfflineAiCoordinatorImpl
 import com.meshlink.app.ai.data.ModelAssetManagerImpl
+import com.meshlink.app.ai.domain.EmergencyRagService
 import com.meshlink.app.ai.domain.LocalAiEngine
+import com.meshlink.app.ai.domain.LocalEmbeddingService
 import com.meshlink.app.ai.domain.ModelAssetManager
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
-import com.meshlink.app.ai.domain.EmergencyRagService
-import com.meshlink.app.ai.domain.LocalEmbeddingService
 import com.meshlink.app.ai.inference.MediaPipeLocalAiEngine
 import com.meshlink.app.ai.rag.EmergencyRagServiceImpl
 import com.meshlink.app.ai.rag.LocalEmbeddingServiceImpl
@@ -22,33 +22,23 @@ abstract class AiModule {
 
     @Binds
     @Singleton
-    abstract fun bindLocalAiEngine(
-        impl: MediaPipeLocalAiEngine
-    ): LocalAiEngine
+    abstract fun bindLocalAiEngine(impl: MediaPipeLocalAiEngine): LocalAiEngine
 
     @Binds
     @Singleton
-    abstract fun bindModelAssetManager(
-        impl: ModelAssetManagerImpl
-    ): ModelAssetManager
+    abstract fun bindModelAssetManager(impl: ModelAssetManagerImpl): ModelAssetManager
 
     @Binds
     @Singleton
-    abstract fun bindOfflineAiCoordinator(
-        impl: OfflineAiCoordinatorImpl
-    ): OfflineAiCoordinator
+    abstract fun bindOfflineAiCoordinator(impl: OfflineAiCoordinatorImpl): OfflineAiCoordinator
 
     @Binds
     @Singleton
-    abstract fun bindEmergencyRagService(
-        impl: EmergencyRagServiceImpl
-    ): EmergencyRagService
+    abstract fun bindEmergencyRagService(impl: EmergencyRagServiceImpl): EmergencyRagService
 
     @Binds
     @Singleton
-    abstract fun bindLocalEmbeddingService(
-        impl: LocalEmbeddingServiceImpl
-    ): LocalEmbeddingService
+    abstract fun bindLocalEmbeddingService(impl: LocalEmbeddingServiceImpl): LocalEmbeddingService
 
     @Binds
     @Singleton

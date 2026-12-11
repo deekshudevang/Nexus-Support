@@ -10,11 +10,12 @@ import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.ai.security.AiLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,9 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicBoolean
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 class OfflineAiCoordinatorImpl(
@@ -46,8 +44,6 @@ class OfflineAiCoordinatorImpl(
         localAiEngine: LocalAiEngine,
         dispatcher: CoroutineDispatcher = Dispatchers.Default
     ) : this(modelAssetManager, localAiEngine, dispatcher, null)
-
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     private val _state = MutableStateFlow(AiCapabilityState.NOT_INSTALLED)
     override val state: StateFlow<AiCapabilityState> = _state.asStateFlow()
@@ -213,7 +209,6 @@ class OfflineAiCoordinatorImpl(
     }
 
     override fun onSosActivated() {
-
         AiLogger.w("SOS ACTIVATED: Immediately pre-empting all AI inference tasks")
         isSosActive.set(true)
         activeInferenceJob?.cancel()
@@ -235,10 +230,7 @@ class OfflineAiCoordinatorImpl(
         }
     }
 
-    override suspend fun <T> executeInference(
-        timeoutMs: Long,
-        block: suspend () -> AiResult<T>
-    ): AiResult<T> = withContext(dispatcher) {
+    override suspend fun <T> executeInference(timeoutMs: Long, block: suspend () -> AiResult<T>): AiResult<T> = withContext(dispatcher) {
         if (killSwitchActive.get() || !_isAiEnabled.value) {
             return@withContext AiResult.Failure(AiError.DisabledByKillSwitch)
         }
@@ -280,6 +272,7 @@ class OfflineAiCoordinatorImpl(
                 _state.value = AiCapabilityState.READY
                 result
             } catch (e: kotlinx.coroutines.CancellationException) {
+                AiLogger.d("Inference cancelled: ${e.message}")
                 _state.value = AiCapabilityState.READY
                 if (isSosActive.get()) {
                     AiResult.Failure(AiError.SosPriorityPreempted)

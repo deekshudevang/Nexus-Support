@@ -10,7 +10,6 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.LocationSyncManager
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
-import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.domain.repository.UserProfileManager
 import com.meshlink.app.map.DownloadState
 import com.meshlink.app.map.MapDataManager
@@ -43,7 +42,6 @@ class MeshMapViewModelTest {
     private val pendingMessageRepository: PendingMessageRepository = mockk(relaxed = true)
     private val userProfileManager: UserProfileManager = mockk(relaxed = true)
     private val mapDataManager: MapDataManager = mockk(relaxed = true)
-    private val settingsRepository: SettingsRepository = mockk(relaxed = true)
     private val locationSyncManager: LocationSyncManager = mockk(relaxed = true)
     private val context: Context = mockk(relaxed = true)
 
@@ -84,7 +82,6 @@ class MeshMapViewModelTest {
                     pendingMessageRepository = pendingMessageRepository,
                     userProfileManager = userProfileManager,
                     mapDataManager = mapDataManager,
-                    settingsRepository = settingsRepository,
                     locationSyncManager = locationSyncManager,
                     context = context
                 ) as T

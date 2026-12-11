@@ -1,28 +1,28 @@
 package com.meshlink.app.location
 
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.LocationEventDao
 import com.meshlink.app.data.local.dao.LocationSyncQueueDao
+import com.meshlink.app.data.local.dao.ProcessedEventDao
 import com.meshlink.app.data.local.entity.LocationEventEntity
 import com.meshlink.app.data.local.entity.LocationSyncQueueEntity
-import com.meshlink.app.mesh.routing.MeshRouter
+import com.meshlink.app.data.local.entity.ProcessedEventEntity
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.VectorClock
+import com.meshlink.app.domain.repository.DeviceRepository
+import com.meshlink.app.domain.repository.LocationSyncManager
+import com.meshlink.app.domain.repository.NearbyRepository
+import com.meshlink.app.mesh.routing.MeshRouter
+import dagger.Lazy
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Named
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
-import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Named
-import javax.inject.Singleton
-import com.meshlink.app.domain.repository.NearbyRepository
-import com.meshlink.app.domain.repository.DeviceRepository
-import com.meshlink.app.domain.repository.LocationSyncManager
-import com.meshlink.app.data.local.dao.ProcessedEventDao
-import com.meshlink.app.data.local.entity.ProcessedEventEntity
-import dagger.Lazy
-import com.meshlink.app.crypto.identity.KeyProvider
 
 @Singleton
 class LocationSyncManagerImpl @Inject constructor(
@@ -33,7 +33,8 @@ class LocationSyncManagerImpl @Inject constructor(
     private val deviceRepository: DeviceRepository,
     @Named("localDeviceId") private val localDeviceId: String,
     private val keyProvider: KeyProvider,
-    private val nearbyRepository: Lazy<NearbyRepository> // Lazy to avoid circular dependency
+    // Lazy to avoid circular dependency
+    private val nearbyRepository: Lazy<NearbyRepository>
 ) : LocationSyncManager {
 
     companion object {
@@ -118,12 +119,12 @@ class LocationSyncManagerImpl @Inject constructor(
         for (i in 0 until jsonArray.length()) {
             val obj = jsonArray.getJSONObject(i)
             val eventId = obj.getString("eventId")
-            
+
             if (processedEventDao.isProcessed(eventId)) continue
 
             val peerId = obj.getString("peerId")
             val sequenceNumber = obj.getInt("sequenceNumber")
-            
+
             // REMOVED: sequenceNumber <= highestKnown check. We rely on isProcessed to avoid duplicates.
             // This fixes the out-of-order drop bug.
 
@@ -219,7 +220,7 @@ class LocationSyncManagerImpl @Inject constructor(
             val eventId = UUID.randomUUID().toString()
             val sequenceNumber = highestKnown + 1
             val timestamp = System.currentTimeMillis()
-            
+
             val payloadToSign = "$eventId:$localDeviceId:$lat:$lon:$accuracy:$timestamp:$sequenceNumber".toByteArray(Charsets.UTF_8)
             val signature = keyProvider.sign(payloadToSign)
             val publicKey = android.util.Base64.encodeToString(keyProvider.publicKeyBytes, android.util.Base64.NO_WRAP)

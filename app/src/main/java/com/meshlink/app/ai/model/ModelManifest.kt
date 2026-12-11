@@ -16,11 +16,14 @@ data class ModelManifest(
     val schemaVersion: Int = 1,
     val modelId: String,
     val revision: String,
-    val format: String, // e.g. "mediapipe_task", "tflite", "gguf"
-    val runtime: String, // e.g. "tasks-genai"
+    // e.g. "mediapipe_task", "tflite", "gguf"
+    val format: String,
+    // e.g. "tasks-genai"
+    val runtime: String,
     val files: List<ModelFileDescriptor>,
     val licence: String,
-    val capabilities: List<String>, // e.g. ["text_generation", "rag", "summarization", "multimodal"]
+    // e.g. ["text_generation", "rag", "summarization", "multimodal"]
+    val capabilities: List<String>,
     val minRamMb: Long = 2048,
     val source: String
 )

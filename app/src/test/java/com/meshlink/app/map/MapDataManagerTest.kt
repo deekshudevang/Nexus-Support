@@ -10,6 +10,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -32,8 +34,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowStatFs
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import java.io.File
-import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -66,12 +66,11 @@ class MapDataManagerTest {
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun createBackend(baseUrl: String): MeshBackendService =
-        Retrofit.Builder()
-            .baseUrl(baseUrl)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(MeshBackendService::class.java)
+    private fun createBackend(baseUrl: String): MeshBackendService = Retrofit.Builder()
+        .baseUrl(baseUrl)
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+        .create(MeshBackendService::class.java)
 
     private fun fakeSettings(baseUrl: String, maxMb: Int = 512): SettingsRepository {
         val repo = mockk<SettingsRepository>(relaxed = true)
@@ -110,7 +109,8 @@ class MapDataManagerTest {
         val lon = 77.5946
         val cell = MapGridSnapper.snapToCell(lat, lon)
         val regionId = MapGridSnapper.buildRegionId(cell, 20)
-        val mapBytes = "mapsforge binary OSM\u0000\u0000\u0000\u0005".toByteArray(Charsets.US_ASCII) + ByteArray(256) { (it % 127).toByte() }
+        val header = "mapsforge binary OSM\u0000\u0000\u0000\u0005".toByteArray(Charsets.US_ASCII)
+        val mapBytes = header + ByteArray(256) { (it % 127).toByte() }
         val sha = sha256Hex(mapBytes)
         var capturedPostBody = ""
 
@@ -232,8 +232,40 @@ class MapDataManagerTest {
     fun `enforceLruCacheBudget deletes oldest accessed map files over cap`() = runTest {
         val oldFile = File(mapsDir, "cell_10_10_r10.map").apply { writeBytes(ByteArray(1_200_000)) }
         val newFile = File(mapsDir, "cell_11_11_r10.map").apply { writeBytes(ByteArray(800_000)) }
-        val oldEntity = OfflineMapRegionEntity("cell_10_10_r10", "cell_10_10", "Old", 10, "READY", 10.0, 10.0, 11.0, 11.0, oldFile.name, oldFile.length(), oldFile.length(), createdAt = 100, updatedAt = 100, lastAccessedAt = 100)
-        val newEntity = OfflineMapRegionEntity("cell_11_11_r10", "cell_11_11", "New", 10, "READY", 11.0, 11.0, 12.0, 12.0, newFile.name, newFile.length(), newFile.length(), createdAt = 200, updatedAt = 200, lastAccessedAt = 999)
+        val oldEntity = OfflineMapRegionEntity(
+            "cell_10_10_r10",
+            "cell_10_10",
+            "Old",
+            10,
+            "READY",
+            10.0,
+            10.0,
+            11.0,
+            11.0,
+            oldFile.name,
+            oldFile.length(),
+            oldFile.length(),
+            createdAt = 100,
+            updatedAt = 100,
+            lastAccessedAt = 100
+        )
+        val newEntity = OfflineMapRegionEntity(
+            "cell_11_11_r10",
+            "cell_11_11",
+            "New",
+            10,
+            "READY",
+            11.0,
+            11.0,
+            12.0,
+            12.0,
+            newFile.name,
+            newFile.length(),
+            newFile.length(),
+            createdAt = 200,
+            updatedAt = 200,
+            lastAccessedAt = 999
+        )
 
         val dao = mockk<OfflineMapRegionDao>(relaxed = true)
         coEvery { dao.getReadyOldestFirst() } returns listOf(oldEntity, newEntity)
@@ -262,7 +294,9 @@ class MapDataManagerTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 return when {
                     request.path == "/api/v1/maps/regions" -> MockResponse().setResponseCode(200).setBody(
-                        """{"region_id":"cell_162_969_r10","cell":"cell_162_969","radius_km":10,"status":"ready","bbox":[12.9,77.5,13.0,77.6],"size_bytes":${mapBytes.size},"sha256":"$sha","data_version":"2026","expires_at":9999999999}"""
+                        "{\"region_id\":\"cell_162_969_r10\",\"cell\":\"cell_162_969\",\"radius_km\":10," +
+                            "\"status\":\"ready\",\"bbox\":[12.9,77.5,13.0,77.6],\"size_bytes\":${mapBytes.size}," +
+                            "\"sha256\":\"$sha\",\"data_version\":\"2026\",\"expires_at\":9999999999}"
                     )
                     request.path?.endsWith("/download") == true -> {
                         capturedDownloadGwHeader = request.getHeader("X-Gateway-Key")
@@ -279,15 +313,15 @@ class MapDataManagerTest {
         val mockApi = mockk<MeshBackendService>()
         coEvery { mockApi.requestMapRegion(any(), any(), any()) } returns retrofit2.Response.success(
             com.meshlink.app.data.remote.MapRegionResponseDto(
-                region_id = "cell_162_969_r10",
+                regionId = "cell_162_969_r10",
                 cell = "cell_162_969",
-                radius_km = 10,
+                radiusKm = 10,
                 status = "ready",
                 bbox = listOf(12.9, 77.5, 13.0, 77.6),
-                size_bytes = mapBytes.size.toLong(),
+                sizeBytes = mapBytes.size.toLong(),
                 sha256 = sha,
-                data_version = "2026",
-                expires_at = 9999999999L
+                dataVersion = "2026",
+                expiresAt = 9999999999L
             )
         )
 

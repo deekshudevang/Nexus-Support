@@ -25,14 +25,11 @@ interface OfflineMapRegionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(region: OfflineMapRegionEntity)
 
-    @Query("UPDATE offline_map_regions SET status = :status, downloadedBytes = :downloadedBytes, updatedAt = :updatedAt, errorMessage = :error WHERE id = :id")
-    suspend fun updateProgress(
-        id: String,
-        status: String,
-        downloadedBytes: Long,
-        updatedAt: Long,
-        error: String? = null
+    @Query(
+        "UPDATE offline_map_regions SET status = :status, downloadedBytes = :downloadedBytes, " +
+            "updatedAt = :updatedAt, errorMessage = :error WHERE id = :id"
     )
+    suspend fun updateProgress(id: String, status: String, downloadedBytes: Long, updatedAt: Long, error: String? = null)
 
     @Query("UPDATE offline_map_regions SET lastAccessedAt = :accessedAt WHERE id = :id")
     suspend fun touchLastAccessed(id: String, accessedAt: Long)

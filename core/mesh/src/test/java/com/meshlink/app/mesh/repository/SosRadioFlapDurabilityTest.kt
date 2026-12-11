@@ -418,7 +418,8 @@ class SosRadioFlapDurabilityTest {
             receiverId = keyProviderB.deviceId,
             originId = keyProviderA.deviceId,
             finalDestId = keyProviderB.deviceId,
-            content = """{"uuid":"sos-f6a-targeted-1","senderId":"${keyProviderA.deviceId}","emergencyType":"MEDICAL","severity":5,"message":"Targeted retry test"}""",
+            content = "{\"uuid\":\"sos-f6a-targeted-1\",\"senderId\":\"${keyProviderA.deviceId}\"," +
+                "\"emergencyType\":\"MEDICAL\",\"severity\":5,\"message\":\"Targeted retry test\"}",
             timestamp = nowMs,
             type = MeshPacket.PacketType.SOS,
             messageId = "sos-f6a-targeted-1",
@@ -500,79 +501,80 @@ class SosRadioFlapDurabilityTest {
     }
 
     @Test
-    fun `relayed SOS received with zero downstream peers persists in mule pending_messages and flushes when third peer connects`() = runTest {
-        connectAndAuthenticate()
+    fun `relayed SOS received with zero downstream peers persists in mule pending_messages and flushes when third peer connects`() =
+        runTest {
+            connectAndAuthenticate()
 
-        val sos = SosPacketData(
-            uuid = "sos-f3-mule-001",
-            senderId = keyProviderA.deviceId,
-            emergencyType = SosPacketData.EmergencyType.TRAPPED,
-            severity = 5,
-            latitude = 12.9716,
-            longitude = 77.5946,
-            message = "Carry from A via B to C"
-        )
-        sosRepoA.enqueueSos(sos)
-        repoA.sendSos(sos.toJson())
-
-        // Wait until B receives the SOS and persists its relayed copy in B's pending_messages (0 downstream peers)
-        waitUntil {
-            sosRepoB.getSosByUuid("sos-f3-mule-001") != null &&
-                pendingRepoB.getAllPending().any { it.packetJson.contains("sos-f3-mule-001") }
-        }
-        assertNotNull(sosRepoB.getSosByUuid("sos-f3-mule-001"))
-        assertTrue(
-            "Relay node B with 0 downstream peers must persist carried SOS in pending_messages",
-            pendingRepoB.getAllPending().any { it.packetJson.contains("sos-f3-mule-001") }
-        )
-
-        // Disconnect A <-> B so A is no longer reachable directly
-        fakeBus.disconnect(fakeClientA, "ep-B")
-        fakeBus.disconnect(fakeClientB, "ep-A")
-        waitUntil {
-            repoA.connectionStates.value["ep-B"] == ConnectionState.DISCONNECTED &&
-                repoB.connectionStates.value["ep-A"] == ConnectionState.DISCONNECTED
-        }
-
-        // Spin up downstream Peer C, link B <-> C, authenticate -> B flushes carried SOS to C
-        val dbC = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
-        val fakeClientC = FakeNearbyClient("Phone-C")
-        val keyProviderC = TestKeyProvider()
-        val nodeC = createNode(fakeClientC, "Phone-C", dbC, keyProviderC)
-        val repoC = nodeC.first
-        val sosRepoC = nodeC.second
-        try {
-            fakeBus.registerPair(
-                advertiser = fakeClientB,
-                advEndpointOnDiscoverer = "ep-B2",
-                discoverer = fakeClientC,
-                discEndpointOnAdvertiser = "ep-C"
+            val sos = SosPacketData(
+                uuid = "sos-f3-mule-001",
+                senderId = keyProviderA.deviceId,
+                emergencyType = SosPacketData.EmergencyType.TRAPPED,
+                severity = 5,
+                latitude = 12.9716,
+                longitude = 77.5946,
+                message = "Carry from A via B to C"
             )
-            repoB.startAdvertisingOnly()
-            fakeBus.notifyDiscovered(fakeClientB)
-            repoC.startDiscoveryOnly()
-            waitUntil { repoC.connectionStates.value["ep-B2"] == ConnectionState.DISCOVERED }
-            repoC.requestConnection("ep-B2")
+            sosRepoA.enqueueSos(sos)
+            repoA.sendSos(sos.toJson())
+
+            // Wait until B receives the SOS and persists its relayed copy in B's pending_messages (0 downstream peers)
             waitUntil {
-                repoC.pendingConnections.value.any { it.endpointId == "ep-B2" } &&
-                    repoB.pendingConnections.value.any { it.endpointId == "ep-C" }
+                sosRepoB.getSosByUuid("sos-f3-mule-001") != null &&
+                    pendingRepoB.getAllPending().any { it.packetJson.contains("sos-f3-mule-001") }
             }
-            repoC.acceptConnection("ep-B2")
-            repoB.acceptConnection("ep-C")
+            assertNotNull(sosRepoB.getSosByUuid("sos-f3-mule-001"))
+            assertTrue(
+                "Relay node B with 0 downstream peers must persist carried SOS in pending_messages",
+                pendingRepoB.getAllPending().any { it.packetJson.contains("sos-f3-mule-001") }
+            )
 
-            waitUntil(5000L) {
-                repoB.connectionStates.value["ep-C"] == ConnectionState.AUTHENTICATED &&
-                    repoC.connectionStates.value["ep-B2"] == ConnectionState.AUTHENTICATED &&
-                    sosRepoC.getSosByUuid("sos-f3-mule-001") != null
+            // Disconnect A <-> B so A is no longer reachable directly
+            fakeBus.disconnect(fakeClientA, "ep-B")
+            fakeBus.disconnect(fakeClientB, "ep-A")
+            waitUntil {
+                repoA.connectionStates.value["ep-B"] == ConnectionState.DISCONNECTED &&
+                    repoB.connectionStates.value["ep-A"] == ConnectionState.DISCONNECTED
             }
 
-            val deliveredToC = sosRepoC.getSosByUuid("sos-f3-mule-001")
-            assertNotNull("Downstream peer C must receive carried SOS once connected to relay B", deliveredToC)
-            assertEquals("Carry from A via B to C", deliveredToC?.message)
-        } finally {
-            repoC.cleanup()
-            Thread.sleep(50)
-            dbC.close()
+            // Spin up downstream Peer C, link B <-> C, authenticate -> B flushes carried SOS to C
+            val dbC = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+            val fakeClientC = FakeNearbyClient("Phone-C")
+            val keyProviderC = TestKeyProvider()
+            val nodeC = createNode(fakeClientC, "Phone-C", dbC, keyProviderC)
+            val repoC = nodeC.first
+            val sosRepoC = nodeC.second
+            try {
+                fakeBus.registerPair(
+                    advertiser = fakeClientB,
+                    advEndpointOnDiscoverer = "ep-B2",
+                    discoverer = fakeClientC,
+                    discEndpointOnAdvertiser = "ep-C"
+                )
+                repoB.startAdvertisingOnly()
+                fakeBus.notifyDiscovered(fakeClientB)
+                repoC.startDiscoveryOnly()
+                waitUntil { repoC.connectionStates.value["ep-B2"] == ConnectionState.DISCOVERED }
+                repoC.requestConnection("ep-B2")
+                waitUntil {
+                    repoC.pendingConnections.value.any { it.endpointId == "ep-B2" } &&
+                        repoB.pendingConnections.value.any { it.endpointId == "ep-C" }
+                }
+                repoC.acceptConnection("ep-B2")
+                repoB.acceptConnection("ep-C")
+
+                waitUntil(5000L) {
+                    repoB.connectionStates.value["ep-C"] == ConnectionState.AUTHENTICATED &&
+                        repoC.connectionStates.value["ep-B2"] == ConnectionState.AUTHENTICATED &&
+                        sosRepoC.getSosByUuid("sos-f3-mule-001") != null
+                }
+
+                val deliveredToC = sosRepoC.getSosByUuid("sos-f3-mule-001")
+                assertNotNull("Downstream peer C must receive carried SOS once connected to relay B", deliveredToC)
+                assertEquals("Carry from A via B to C", deliveredToC?.message)
+            } finally {
+                repoC.cleanup()
+                Thread.sleep(50)
+                dbC.close()
+            }
         }
-    }
 }

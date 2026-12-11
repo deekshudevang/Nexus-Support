@@ -4,9 +4,9 @@ import android.content.Context
 import com.meshlink.app.ai.model.ModelFileDescriptor
 import com.meshlink.app.ai.model.ModelManifest
 import dagger.hilt.android.qualifiers.ApplicationContext
-import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.json.JSONObject
 
 data class CuratedModelEntry(
     val modelId: String,
@@ -20,7 +20,7 @@ data class CuratedModelEntry(
     val downloadUrl: String,
     val license: String,
     val capabilities: List<String>,
-    val minRamMb: Long,
+    val minRamMb: Long
 ) {
     fun toModelManifest(): ModelManifest = ModelManifest(
         schemaVersion = 1,
@@ -32,7 +32,7 @@ data class CuratedModelEntry(
         licence = license,
         capabilities = capabilities,
         minRamMb = minRamMb,
-        source = downloadUrl,
+        source = downloadUrl
     )
 }
 
@@ -42,7 +42,7 @@ data class CuratedModelEntry(
  */
 @Singleton
 class CuratedModelCatalog @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @ApplicationContext private val context: Context
 ) {
     fun loadCatalog(): List<CuratedModelEntry> {
         return runCatching {
@@ -64,7 +64,8 @@ class CuratedModelCatalog @Inject constructor(
                 val url = obj.optString("downloadUrl", "").trim()
                 val modelId = obj.optString("modelId", "").trim()
                 val fileName = obj.optString("fileName", "").trim()
-                if (modelId.isBlank() || fileName.isBlank() || sha.length != 64 || !url.startsWith("https://") && !url.startsWith("http://")) {
+                val hasValidUrl = url.startsWith("https://") || url.startsWith("http://")
+                if (modelId.isBlank() || fileName.isBlank() || sha.length != 64 || !hasValidUrl) {
                     continue
                 }
                 val capsArr = obj.optJSONArray("capabilities")
@@ -87,7 +88,7 @@ class CuratedModelCatalog @Inject constructor(
                     downloadUrl = url,
                     license = obj.optString("license", "Gemma Terms of Use"),
                     capabilities = caps,
-                    minRamMb = obj.optLong("minRamMb", 2048L),
+                    minRamMb = obj.optLong("minRamMb", 2048L)
                 )
             }
             return out

@@ -45,7 +45,7 @@ class BootCompletedReceiverTest {
             Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.NEARBY_WIFI_DEVICES,
+            Manifest.permission.NEARBY_WIFI_DEVICES
         )
 
         BootCompletedReceiver { mockWorkManager }.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
@@ -65,22 +65,22 @@ class BootCompletedReceiverTest {
             mockWorkManager.enqueueUniquePeriodicWork(
                 "gateway_periodic_sync",
                 ExistingPeriodicWorkPolicy.KEEP,
-                any<PeriodicWorkRequest>(),
+                any<PeriodicWorkRequest>()
             )
             mockWorkManager.enqueueUniquePeriodicWork(
                 "cloud_sync",
                 ExistingPeriodicWorkPolicy.KEEP,
-                any<PeriodicWorkRequest>(),
+                any<PeriodicWorkRequest>()
             )
             mockWorkManager.enqueueUniquePeriodicWork(
                 "mesh_cleanup",
                 ExistingPeriodicWorkPolicy.KEEP,
-                any<PeriodicWorkRequest>(),
+                any<PeriodicWorkRequest>()
             )
             mockWorkManager.enqueueUniquePeriodicWork(
                 com.meshlink.app.map.OfflineMapSyncWorker.UNIQUE_PERIODIC_REFRESH,
                 ExistingPeriodicWorkPolicy.KEEP,
-                any<PeriodicWorkRequest>(),
+                any<PeriodicWorkRequest>()
             )
         }
     }

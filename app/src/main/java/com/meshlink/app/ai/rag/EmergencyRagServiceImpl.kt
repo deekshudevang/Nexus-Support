@@ -12,11 +12,11 @@ import com.meshlink.app.ai.model.RagResponse
 import com.meshlink.app.ai.security.AiLogger
 import com.meshlink.app.domain.model.EmergencyGuide
 import com.meshlink.app.domain.repository.EmergencyGuideRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 class EmergencyRagServiceImpl @Inject constructor(
@@ -26,11 +26,9 @@ class EmergencyRagServiceImpl @Inject constructor(
     private val localAiEngine: LocalAiEngine
 ) : EmergencyRagService {
 
-    override suspend fun answerQuery(query: String): AiResult<RagResponse> =
-        executeRag(query, invokeLlm = true)
+    override suspend fun answerQuery(query: String): AiResult<RagResponse> = executeRag(query, invokeLlm = true)
 
-    override suspend fun retrieveContext(query: String): AiResult<RagResponse> =
-        executeRag(query, invokeLlm = false)
+    override suspend fun retrieveContext(query: String): AiResult<RagResponse> = executeRag(query, invokeLlm = false)
 
     private suspend fun executeRag(query: String, invokeLlm: Boolean): AiResult<RagResponse> = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
@@ -200,11 +198,7 @@ class EmergencyRagServiceImpl @Inject constructor(
         "help", "emergency", "treatment", "response", "severe", "control", "safety", "general"
     )
 
-    private suspend fun rankGuides(
-        query: String,
-        queryEmbedding: FloatArray,
-        guides: List<EmergencyGuide>
-    ): List<ScoredGuide> {
+    private suspend fun rankGuides(query: String, queryEmbedding: FloatArray, guides: List<EmergencyGuide>): List<ScoredGuide> {
         val queryLower = query.lowercase()
         val queryTokens = queryLower.split(Regex("[^a-zA-Z0-9]+"))
             .filter { it.isNotBlank() && it !in stopWords }
@@ -227,12 +221,12 @@ class EmergencyRagServiceImpl @Inject constructor(
                 } else {
                     kw in queryTokens || queryTokens.any { token ->
                         token == kw ||
-                        token == "${kw}s" || token == "${kw}es" || token == "${kw}ed" || token == "${kw}ing" ||
-                        (kw.endsWith("e") && token == "${kw.dropLast(1)}ing") ||
-                        (kw.endsWith("y") && token == "${kw.dropLast(1)}ies") ||
-                        kw == "${token}s" || kw == "${token}es" || kw == "${token}ed" || kw == "${token}ing" ||
-                        (token.endsWith("e") && kw == "${token.dropLast(1)}ing") ||
-                        (token.endsWith("y") && kw == "${token.dropLast(1)}ies")
+                            token == "${kw}s" || token == "${kw}es" || token == "${kw}ed" || token == "${kw}ing" ||
+                            (kw.endsWith("e") && token == "${kw.dropLast(1)}ing") ||
+                            (kw.endsWith("y") && token == "${kw.dropLast(1)}ies") ||
+                            kw == "${token}s" || kw == "${token}es" || kw == "${token}ed" || kw == "${token}ing" ||
+                            (token.endsWith("e") && kw == "${token.dropLast(1)}ing") ||
+                            (token.endsWith("y") && kw == "${token.dropLast(1)}ies")
                     }
                 }
             }
@@ -249,7 +243,9 @@ class EmergencyRagServiceImpl @Inject constructor(
             val guideEmbedding = (embeddingService.embedText(guideText) as? AiResult.Success)?.data ?: FloatArray(0)
             val vectorScore = if (queryEmbedding.isNotEmpty() && guideEmbedding.isNotEmpty()) {
                 embeddingService.calculateCosineSimilarity(queryEmbedding, guideEmbedding)
-            } else 0.0f
+            } else {
+                0.0f
+            }
 
             // Hybrid blended score (60% keyword/title, 40% vector)
             val blendedScore = (0.6f * keywordScore + 0.4f * vectorScore).coerceIn(0.0f, 1.0f)
@@ -257,10 +253,7 @@ class EmergencyRagServiceImpl @Inject constructor(
         }.sortedByDescending { it.score }
     }
 
-    private fun buildFallbackResponse(
-        guide: EmergencyGuide,
-        prefix: String = RagConstants.GUIDE_EXCERPT_PREFIX
-    ): String = buildString {
+    private fun buildFallbackResponse(guide: EmergencyGuide, prefix: String = RagConstants.GUIDE_EXCERPT_PREFIX): String = buildString {
         append(prefix).append("\n\n")
         append("Protocol: ").append(guide.title).append("\n\n")
         if (guide.warnings.isNotEmpty()) {

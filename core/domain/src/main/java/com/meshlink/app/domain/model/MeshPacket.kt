@@ -49,20 +49,28 @@ data class MeshPacket(
     enum class PacketType {
         /** Direct link — AES-256-GCM with ECDH session key. */
         CHAT,
+
         /** ECDH public-key exchange — direct link only, never forwarded. */
         HANDSHAKE,
+
         /** Multi-hop — ECIES encrypted for finalDestId's public key. Relays are opaque. */
         ROUTED_CHAT,
+
         /** Delivery acknowledgment packet. Plaintext `messageId` of original packet. */
         ACK,
+
         /** Flood to all reachable nodes. finalDestId == BROADCAST_DEST. Plaintext. */
         BROADCAST,
+
         /** Emergency SOS flood. Plaintext, high priority. */
         SOS,
+
         /** Routing metadata. Plaintext JSON (battery, link quality). 1-2 hops max. */
         HEARTBEAT,
+
         /** Location synchronization payload. Contains JSON array of LocationEventEntity. */
         LOCATION_SYNC,
+
         /** Node role/resource status announcement. JSON NodeStatus payload. */
         STATUS_UPDATE
     }

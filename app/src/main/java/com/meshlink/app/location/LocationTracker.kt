@@ -10,13 +10,14 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
-import javax.inject.Inject
-import javax.inject.Singleton
+import timber.log.Timber
 
 @Singleton
 class LocationTracker @Inject constructor(
@@ -45,6 +46,7 @@ class LocationTracker @Inject constructor(
                 ).await()
             } ?: fusedLocationClient.lastLocation.await()
         } catch (e: Exception) {
+            Timber.d(e, "Location lookup failed; returning null")
             null
         }
     }
@@ -60,9 +62,9 @@ class LocationTracker @Inject constructor(
         val level = batteryStatus?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryStatus?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
         val batteryPct = if (scale > 0) level * 100 / scale.toFloat() else 100f
-        
+
         val isLowBattery = batteryPct < 20f
-        
+
         // Duty cycle adjustments based on battery
         val priority = if (isLowBattery) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY
         val intervalMs = if (isLowBattery) 15 * 60 * 1000L else 5 * 60 * 1000L

@@ -1,11 +1,11 @@
 package com.meshlink.app.crypto.storage
 
 import androidx.annotation.VisibleForTesting
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
-import java.util.concurrent.ConcurrentHashMap
 
 data class DegradedKeystoreComponent(
     val component: String,
@@ -45,11 +45,7 @@ object KeystoreSecurityMonitor {
         }
     }
 
-    fun reportSoftwareKeysetFallback(
-        component: String,
-        reason: String,
-        throwable: Throwable? = null
-    ) {
+    fun reportSoftwareKeysetFallback(component: String, reason: String, throwable: Throwable? = null) {
         val cleanReason = reason.ifBlank { "AndroidKeyStore unavailable" }
         Timber.e(
             throwable,

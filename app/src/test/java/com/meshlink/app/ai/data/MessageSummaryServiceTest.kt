@@ -1,12 +1,12 @@
 package com.meshlink.app.ai.data
 
 import com.meshlink.app.ai.coordinator.OfflineAiCoordinatorImpl
-import com.meshlink.app.ai.domain.LocalAiEngine
+import com.meshlink.app.ai.fakes.FakeLocalAiEngine
+import com.meshlink.app.ai.fakes.FakeModelAssetManager
 import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.domain.model.Message
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -14,9 +14,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-
-import com.meshlink.app.ai.fakes.FakeLocalAiEngine
-import com.meshlink.app.ai.fakes.FakeModelAssetManager
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MessageSummaryServiceTest {

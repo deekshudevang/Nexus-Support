@@ -1,13 +1,6 @@
 package com.meshlink.app.crypto.identity
 
 import android.util.Base64
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Test
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -15,6 +8,13 @@ import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.KeyAgreement
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
 
 class EcdsaSecurityTest {
 
@@ -91,7 +91,10 @@ class EcdsaSecurityTest {
         val signatureFromB = signData(payload, keyPairB)
 
         // Receiver verifies against KeyPair A's registered public key
-        assertFalse("Signature signed by impostor key must fail verification", verifySignature(payload, signatureFromB, keyPairA.public.encoded))
+        assertFalse(
+            "Signature signed by impostor key must fail verification",
+            verifySignature(payload, signatureFromB, keyPairA.public.encoded)
+        )
     }
 
     @Test
@@ -102,7 +105,10 @@ class EcdsaSecurityTest {
         // Corrupt signature string
         val corruptedSig = validSignature.substring(0, validSignature.length - 4) + "AAAA"
 
-        assertFalse("Corrupted signature must fail verification gracefully", verifySignature(payload, corruptedSig, keyPairA.public.encoded))
+        assertFalse(
+            "Corrupted signature must fail verification gracefully",
+            verifySignature(payload, corruptedSig, keyPairA.public.encoded)
+        )
     }
 
     @Test

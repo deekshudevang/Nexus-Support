@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 interface DeviceRepository {
     fun getAllDevices(): Flow<List<KnownDevice>>
     suspend fun upsertDevice(device: KnownDevice)
+
     /** Returns the [KnownDevice] for [deviceId], or null if not yet encountered. */
     suspend fun getDeviceById(deviceId: String): KnownDevice?
 

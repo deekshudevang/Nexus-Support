@@ -2,12 +2,12 @@ package com.meshlink.app.mesh.battery
 
 import com.meshlink.app.domain.model.PowerOperationMode
 import com.meshlink.app.domain.model.ScanStrategy
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Tracks Nearby scan activity and recommends a restart delay, implementing an
@@ -19,15 +19,16 @@ class AdaptiveScanController @Inject constructor() {
     private enum class ScanMode { FAST, SLOW }
 
     companion object {
-        private const val FAST_DELAY_MS          =  1_500L
-        private const val SLOW_INITIAL_DELAY_MS  =  5_000L
-        private const val SLOW_MAX_DELAY_MS      = 30_000L
+        private const val FAST_DELAY_MS = 1_500L
+        private const val SLOW_INITIAL_DELAY_MS = 5_000L
+        private const val SLOW_MAX_DELAY_MS = 30_000L
         private const val NO_DEVICE_THRESHOLD_MS = 60_000L
-        private const val CRITICAL_BATTERY_PCT   = 15
+        private const val CRITICAL_BATTERY_PCT = 15
     }
 
-    private var mode            = ScanMode.FAST
-    private var currentDelayMs  = FAST_DELAY_MS
+    private var mode = ScanMode.FAST
+    private var currentDelayMs = FAST_DELAY_MS
+
     @Volatile var lastDeviceFoundAt: Long = System.currentTimeMillis()
 
     private val _scanStrategy = MutableStateFlow(ScanStrategy.CONTINUOUS)
@@ -114,8 +115,8 @@ class AdaptiveScanController @Inject constructor() {
             mode = ScanMode.SLOW
             currentDelayMs = when {
                 currentDelayMs < SLOW_INITIAL_DELAY_MS -> SLOW_INITIAL_DELAY_MS
-                currentDelayMs < SLOW_MAX_DELAY_MS     -> minOf(currentDelayMs * 2, SLOW_MAX_DELAY_MS)
-                else                                   -> SLOW_MAX_DELAY_MS
+                currentDelayMs < SLOW_MAX_DELAY_MS -> minOf(currentDelayMs * 2, SLOW_MAX_DELAY_MS)
+                else -> SLOW_MAX_DELAY_MS
             }
             Timber.d("AdaptiveScan: no devices for ${idleMs}ms → SLOW mode (delay=${currentDelayMs}ms)")
             updateStrategy()

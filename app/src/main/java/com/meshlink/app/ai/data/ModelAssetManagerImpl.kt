@@ -12,17 +12,17 @@ import com.meshlink.app.ai.model.ModelFileDescriptor
 import com.meshlink.app.ai.model.ModelManifest
 import com.meshlink.app.ai.security.AiLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 @Singleton
 class ModelAssetManagerImpl @Inject constructor(
@@ -68,9 +68,9 @@ class ModelAssetManagerImpl @Inject constructor(
             val existingFile = dir.listFiles()?.firstOrNull { file ->
                 file.isFile && file.length() > 0L && (
                     file.name.endsWith(".task") ||
-                    file.name.endsWith(".bin") ||
-                    file.name.endsWith(".litertlm")
-                )
+                        file.name.endsWith(".bin") ||
+                        file.name.endsWith(".litertlm")
+                    )
             }
             if (existingFile != null) return existingFile
         }
@@ -108,10 +108,16 @@ class ModelAssetManagerImpl @Inject constructor(
                             val bakText = bakFile.readText()
                             JSONObject(bakText)
                             AiLogger.i("Recovered model registry from crash backup model_registry.json.bak")
-                            try { bakFile.copyTo(registryFile, overwrite = true) } catch (_: Exception) {}
+                            try {
+                                bakFile.copyTo(registryFile, overwrite = true)
+                            } catch (_: Exception) {}
                             bakText
-                        } catch (_: Exception) { null }
-                    } else null
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                 }
             }
             bakFile.exists() && bakFile.length() > 0L -> {
@@ -119,9 +125,13 @@ class ModelAssetManagerImpl @Inject constructor(
                     val bakText = bakFile.readText()
                     JSONObject(bakText)
                     AiLogger.i("Restoring missing model_registry.json from model_registry.json.bak")
-                    try { bakFile.copyTo(registryFile, overwrite = true) } catch (_: Exception) {}
+                    try {
+                        bakFile.copyTo(registryFile, overwrite = true)
+                    } catch (_: Exception) {}
                     bakText
-                } catch (_: Exception) { null }
+                } catch (_: Exception) {
+                    null
+                }
             }
             else -> null
         }
@@ -150,7 +160,7 @@ class ModelAssetManagerImpl @Inject constructor(
                     val roleStr = sObj.optString("role", ModelSlotRole.ACTIVE.name)
                     val role = try {
                         ModelSlotRole.valueOf(roleStr)
-                    } catch (e: Exception) {
+                    } catch (_: IllegalArgumentException) {
                         ModelSlotRole.ACTIVE
                     }
 
@@ -233,7 +243,7 @@ class ModelAssetManagerImpl @Inject constructor(
                     val sObj = JSONObject().apply {
                         val relPath = try {
                             slot.file.relativeTo(context.filesDir).invariantSeparatorsPath
-                        } catch (e: Exception) {
+                        } catch (_: IllegalArgumentException) {
                             slot.file.absolutePath
                         }
                         put("relativePath", relPath)
@@ -250,7 +260,9 @@ class ModelAssetManagerImpl @Inject constructor(
             FileOutputStream(tmpFile).use { fos ->
                 fos.write(json.toString(2).toByteArray(Charsets.UTF_8))
                 fos.flush()
-                try { fos.fd.sync() } catch (_: Exception) {}
+                try {
+                    fos.fd.sync()
+                } catch (_: Exception) {}
             }
 
             if (registryFile.exists()) {
@@ -330,6 +342,7 @@ class ModelAssetManagerImpl @Inject constructor(
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         } catch (e: Exception) {
+            AiLogger.w("Failed to compute SHA-256 for ${file.name}: ${e.message}")
             ""
         }
     }
@@ -389,8 +402,13 @@ class ModelAssetManagerImpl @Inject constructor(
         val sha256 = if (manifestFile.exists()) {
             try {
                 JSONObject(manifestFile.readText()).optString("sha256", "")
-            } catch (e: Exception) { "" }
-        } else ""
+            } catch (e: Exception) {
+                AiLogger.w("Failed to read manifest.json sha256: ${e.message}")
+                ""
+            }
+        } else {
+            ""
+        }
 
         val format = detectFormat(file)
 
@@ -414,10 +432,7 @@ class ModelAssetManagerImpl @Inject constructor(
         )
     }
 
-    override suspend fun stageCandidateFromUri(
-        sourceUri: Uri,
-        expectedSha256: String
-    ): AiResult<File> = withContext(Dispatchers.IO) {
+    override suspend fun stageCandidateFromUri(sourceUri: Uri, expectedSha256: String): AiResult<File> = withContext(Dispatchers.IO) {
         lifecycleMutex.withLock {
             val tempFile = File(stagingDir, "stage_${System.currentTimeMillis()}.tmp")
 
@@ -435,7 +450,6 @@ class ModelAssetManagerImpl @Inject constructor(
                     return@withContext AiResult.Failure(AiError.LowStorage)
                 }
 
-
                 val contentResolver = context.contentResolver
                 val inputStream = contentResolver.openInputStream(sourceUri)
                     ?: return@withContext AiResult.Failure(AiError.ModelMissing)
@@ -452,7 +466,9 @@ class ModelAssetManagerImpl @Inject constructor(
                             digest.update(buffer, 0, bytesRead)
                         }
                         output.flush()
-                        try { output.fd.sync() } catch (_: Exception) {}
+                        try {
+                            output.fd.sync()
+                        } catch (_: Exception) {}
                     }
                 }
 
@@ -683,26 +699,23 @@ class ModelAssetManagerImpl @Inject constructor(
         }
     }
 
-    override suspend fun importModelFromUri(
-        sourceUri: Uri,
-        expectedSha256: String,
-        manifest: ModelManifest?
-    ): AiResult<File> = withContext(Dispatchers.IO) {
-        // Safe staging step (active model untouched)
-        val stageResult = stageCandidateFromUri(sourceUri, expectedSha256)
-        if (stageResult.isFailure) {
-            return@withContext stageResult
-        }
+    override suspend fun importModelFromUri(sourceUri: Uri, expectedSha256: String, manifest: ModelManifest?): AiResult<File> =
+        withContext(Dispatchers.IO) {
+            // Safe staging step (active model untouched)
+            val stageResult = stageCandidateFromUri(sourceUri, expectedSha256)
+            if (stageResult.isFailure) {
+                return@withContext stageResult
+            }
 
-        // If pinned SHA-256 provided, automatically confirm and activate
-        if (expectedSha256.isNotBlank()) {
-            confirmModelHash(expectedSha256)
-            activateStagedModel()
-        } else {
-            // Awaiting explicit user confirmation
-            stageResult
+            // If pinned SHA-256 provided, automatically confirm and activate
+            if (expectedSha256.isNotBlank()) {
+                confirmModelHash(expectedSha256)
+                activateStagedModel()
+            } else {
+                // Awaiting explicit user confirmation
+                stageResult
+            }
         }
-    }
 
     override suspend fun computeSha256(file: File): String = withContext(Dispatchers.IO) {
         computeSha256Sync(file)
@@ -773,14 +786,15 @@ class ModelAssetManagerImpl @Inject constructor(
                 // Clean legacy files in modelsDir, preserving baseline if in files/models
                 modelsDir.listFiles()?.forEach { file ->
                     if (file.isFile && (
-                        file.name.endsWith(".litertlm") ||
-                        file.name.endsWith(".task") ||
-                        file.name.endsWith(".bin") ||
-                        file.name == "manifest.json" ||
-                        file.name == "model_registry.json" ||
-                        file.name == "model_registry.json.bak" ||
-                        file.name.endsWith(".tmp")
-                    )) {
+                            file.name.endsWith(".litertlm") ||
+                                file.name.endsWith(".task") ||
+                                file.name.endsWith(".bin") ||
+                                file.name == "manifest.json" ||
+                                file.name == "model_registry.json" ||
+                                file.name == "model_registry.json.bak" ||
+                                file.name.endsWith(".tmp")
+                            )
+                    ) {
                         file.delete()
                     }
                 }

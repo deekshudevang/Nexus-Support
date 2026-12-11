@@ -1,11 +1,11 @@
 package com.meshlink.app.crypto.session
 
-import timber.log.Timber
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKey
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * In-memory store for per-endpoint AES-256 session keys and replay-prevention state.
@@ -33,13 +33,17 @@ class SessionKeyStore @Inject constructor() {
                 if (contains(element)) return false
                 if (size >= MAX_MESSAGE_IDS) {
                     // Evict oldest entry
-                    iterator().apply { if (hasNext()) { next(); remove() } }
+                    iterator().apply {
+                        if (hasNext()) {
+                            next()
+                            remove()
+                        }
+                    }
                 }
                 return super.add(element)
             }
         }
     )
-
 
     fun storeSessionKey(endpointId: String, key: SecretKey) {
         sessionKeys[endpointId] = key
@@ -60,12 +64,11 @@ class SessionKeyStore @Inject constructor() {
         Timber.d("SessionKeyStore: cleared session for $endpointId")
     }
 
-
     /**
      * Returns true and records [messageId] if it is new (first time seen).
      * Returns false (replay detected) if [messageId] was already recorded.
      */
     fun isNewMessage(messageId: String): Boolean {
-        return recentMessageIds.add(messageId)   // add() returns false if already present
+        return recentMessageIds.add(messageId) // add() returns false if already present
     }
 }

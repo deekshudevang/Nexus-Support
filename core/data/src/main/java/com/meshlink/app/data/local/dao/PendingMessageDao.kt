@@ -13,7 +13,9 @@ interface PendingMessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: PendingMessageEntity)
 
-    @Query("SELECT * FROM pending_messages WHERE targetDeviceId = :targetDeviceId AND expiresAt > :now ORDER BY priority DESC, enqueuedAt ASC")
+    @Query(
+        "SELECT * FROM pending_messages WHERE targetDeviceId = :targetDeviceId AND expiresAt > :now ORDER BY priority DESC, enqueuedAt ASC"
+    )
     suspend fun getPendingFor(targetDeviceId: String, now: Long): List<PendingMessageEntity>
 
     @Query("SELECT * FROM pending_messages WHERE expiresAt > :now ORDER BY priority DESC, enqueuedAt ASC")

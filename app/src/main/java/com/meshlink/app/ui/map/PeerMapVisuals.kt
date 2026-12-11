@@ -6,25 +6,35 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import org.osmdroid.util.GeoPoint
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import org.osmdroid.util.GeoPoint
 
 internal const val SELF_LOCATION_COLOR: Int = 0xFF0284C7.toInt() // #0284C7 primary blue reserved for Me
 
 internal val PEER_HUMAN_PALETTE: List<Int> = listOf(
-    0xFF10B981.toInt(), // Emerald #10B981
-    0xFFF59E0B.toInt(), // Amber #F59E0B
-    0xFFF43F5E.toInt(), // Rose #F43F5E
-    0xFF8B5CF6.toInt(), // Violet #8B5CF6
-    0xFF06B6D4.toInt(), // Cyan #06B6D4
-    0xFFEC4899.toInt(), // Pink #EC4899
-    0xFF84CC16.toInt(), // Lime #84CC16
-    0xFFEA580C.toInt(), // Deep Orange #EA580C
-    0xFF6366F1.toInt(), // Indigo #6366F1
-    0xFF0D9488.toInt()  // Deep Teal #0D9488
+    // Emerald #10B981
+    0xFF10B981.toInt(),
+    // Amber #F59E0B
+    0xFFF59E0B.toInt(),
+    // Rose #F43F5E
+    0xFFF43F5E.toInt(),
+    // Violet #8B5CF6
+    0xFF8B5CF6.toInt(),
+    // Cyan #06B6D4
+    0xFF06B6D4.toInt(),
+    // Pink #EC4899
+    0xFFEC4899.toInt(),
+    // Lime #84CC16
+    0xFF84CC16.toInt(),
+    // Deep Orange #EA580C
+    0xFFEA580C.toInt(),
+    // Indigo #6366F1
+    0xFF6366F1.toInt(),
+    // Deep Teal #0D9488
+    0xFF0D9488.toInt()
 )
 
 internal fun isValidCoordinate(lat: Double?, lon: Double?): Boolean {
@@ -64,11 +74,7 @@ internal fun assignPeerColors(peerIds: Collection<String>): Map<String, Int> {
  * near-identical coordinates (e.g., phones indoors on the same table or overlapping "Me"),
  * separates them on a small deterministic ring (~18 m) so every human icon stays visible and tappable.
  */
-internal fun computeNonOverlappingPoints(
-    nodes: List<MeshNode>,
-    myLat: Double? = null,
-    myLon: Double? = null
-): Map<String, GeoPoint> {
+internal fun computeNonOverlappingPoints(nodes: List<MeshNode>, myLat: Double? = null, myLon: Double? = null): Map<String, GeoPoint> {
     val placed = mutableListOf<Pair<Double, Double>>()
     if (isValidCoordinate(myLat, myLon)) {
         placed.add(myLat!! to myLon!!)
@@ -116,13 +122,7 @@ internal const val HUMAN_PIN_ANCHOR_V = 0.38f
  * Draws a high-contrast colored circular badge containing a crisp white human/person silhouette,
  * optional multi-hop indicator badge, and a compact name pill directly below.
  */
-internal fun createHumanPinBitmap(
-    colorInt: Int,
-    label: String,
-    isDirect: Boolean,
-    hopCount: Int,
-    density: Float
-): Bitmap {
+internal fun createHumanPinBitmap(colorInt: Int, label: String, isDirect: Boolean, hopCount: Int, density: Float): Bitmap {
     val scale = density.coerceIn(1.5f, 4.0f)
     val circleRadius = 15f * scale
     val shortLabel = label.trim().ifEmpty { "Peer" }.take(11)
@@ -252,13 +252,7 @@ internal fun createMyLocationHumanBitmap(density: Float): Bitmap {
     return bitmap
 }
 
-private fun drawHumanSilhouette(
-    canvas: Canvas,
-    cx: Float,
-    cy: Float,
-    glyphRadius: Float,
-    colorInt: Int
-) {
+private fun drawHumanSilhouette(canvas: Canvas, cx: Float, cy: Float, glyphRadius: Float, colorInt: Int) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = colorInt
         style = Paint.Style.FILL

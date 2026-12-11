@@ -7,6 +7,8 @@ import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.AppDatabase
 import com.meshlink.app.domain.model.PendingMessage
 import com.meshlink.app.domain.model.SosPacketData
+import java.io.File
+import java.security.KeyPair
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,8 +20,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.File
-import java.security.KeyPair
 
 /**
  * Task 1.5a process-death Room SQLite durability tests for local + relayed SOS outbox
@@ -49,10 +49,9 @@ class SosOutboxDurabilityTest {
         dbFile = tempFolder.newFile("room_sos_durability.db")
     }
 
-    private fun openDb(): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
-            .allowMainThreadQueries()
-            .build()
+    private fun openDb(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
+        .allowMainThreadQueries()
+        .build()
 
     @Test
     fun `active SENT and RELAYED SOS rows and priority-10 pending_messages survive Room close and reopen`() = runTest {

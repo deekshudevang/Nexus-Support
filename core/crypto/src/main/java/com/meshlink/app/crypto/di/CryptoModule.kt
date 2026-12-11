@@ -14,7 +14,5 @@ abstract class CryptoModule {
 
     @Binds
     @Singleton
-    abstract fun bindKeyProvider(
-        keyManager: ProductionKeyManager
-    ): KeyProvider
+    abstract fun bindKeyProvider(keyManager: ProductionKeyManager): KeyProvider
 }

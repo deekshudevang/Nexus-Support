@@ -10,9 +10,8 @@ enum class HardwareSosGesture {
     VOLUME_CHORD;
 
     companion object {
-        fun fromString(raw: String?): HardwareSosGesture =
-            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
-                ?: TRIPLE_VOLUME_DOWN
+        fun fromString(raw: String?): HardwareSosGesture = entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+            ?: TRIPLE_VOLUME_DOWN
     }
 }
 
@@ -25,8 +24,7 @@ enum class PowerOperationMode {
     SOS_ONLY;
 
     companion object {
-        fun fromString(raw: String?): PowerOperationMode =
-            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
-                ?: BALANCED
+        fun fromString(raw: String?): PowerOperationMode = entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+            ?: BALANCED
     }
 }

@@ -6,6 +6,7 @@ import com.meshlink.app.domain.map.MapGridSnapper
 import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.location.LocationTracker
 import com.meshlink.app.map.MapDataManager
+import com.meshlink.app.testing.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import com.meshlink.app.testing.MainDispatcherRule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -95,7 +95,9 @@ class MapDownloadViewModelTest {
             every { longitude } returns 77.5946
         }
         coEvery { locationTracker.getCurrentLocation(any()) } returns loc
-        val vm = mainDispatcherRule.track(MapDownloadViewModel::class.java) { spyk(MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context)) }
+        val vm = mainDispatcherRule.track(MapDownloadViewModel::class.java) {
+            spyk(MapDownloadViewModel(mapDataManager, settingsRepository, locationTracker, context))
+        }
         every { vm.isMeteredConnection(any()) } returns true
 
         vm.downloadMyArea(overrideMetered = false)

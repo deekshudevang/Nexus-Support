@@ -4,6 +4,10 @@ import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.domain.repository.SettingsRepository
 import io.mockk.every
 import io.mockk.mockk
+import java.security.KeyPairGenerator
+import java.security.PublicKey
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLPeerUnverifiedException
 import kotlinx.coroutines.test.runTest
 import okhttp3.CertificatePinner
 import okhttp3.mockwebserver.MockResponse
@@ -16,10 +20,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.security.KeyPairGenerator
-import java.security.PublicKey
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLPeerUnverifiedException
 
 class NetworkModuleTest {
 

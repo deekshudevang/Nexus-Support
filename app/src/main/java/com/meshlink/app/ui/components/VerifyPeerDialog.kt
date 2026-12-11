@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -216,8 +215,11 @@ fun VerifyPeerDialog(
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                if (copiedNotice) stringResource(R.string.verify_copied_uri)
-                                else stringResource(R.string.verify_copy_code)
+                                if (copiedNotice) {
+                                    stringResource(R.string.verify_copied_uri)
+                                } else {
+                                    stringResource(R.string.verify_copy_code)
+                                }
                             )
                         }
                     }
@@ -357,7 +359,7 @@ internal object QrV4LowMatrix {
                     reserved[rr][cc] = true
                     grid[rr][cc] = r in 0..6 && c in 0..6 && (
                         r == 0 || r == 6 || c == 0 || c == 6 || (r in 2..4 && c in 2..4)
-                    )
+                        )
                 }
             }
         }
@@ -412,7 +414,9 @@ internal object QrV4LowMatrix {
                     if (!reserved[row][cc]) {
                         val rawBit = if (bitCursor < totalBits) {
                             (fullBytes[bitCursor ushr 3] ushr (7 - (bitCursor and 7))) and 1
-                        } else 0
+                        } else {
+                            0
+                        }
                         bitCursor++
                         val masked = if ((row + cc) % 2 == 0) rawBit xor 1 else rawBit
                         grid[row][cc] = (masked == 1)

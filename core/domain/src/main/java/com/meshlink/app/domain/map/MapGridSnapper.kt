@@ -109,7 +109,8 @@ object MapGridSnapper {
     fun shouldAutoDownloadForLocation(
         lat: Double,
         lon: Double,
-        readyRegions: List<Triple<String, MapBoundingBox, String>>, // (regionId, bbox, dataVersion)
+        // (regionId, bbox, dataVersion)
+        readyRegions: List<Triple<String, MapBoundingBox, String>>,
         edgeThresholdKm: Int = DEFAULT_EDGE_TRIGGER_KM,
         latestVersion: String? = null
     ): Boolean {

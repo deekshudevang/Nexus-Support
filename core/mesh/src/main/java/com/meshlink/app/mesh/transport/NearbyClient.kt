@@ -43,25 +43,11 @@ interface NearbyClient {
         onFailure: (Exception) -> Unit
     )
 
-    fun acceptConnection(
-        endpointId: String,
-        payloadCallback: PayloadCallback,
-        onSuccess: () -> Unit,
-        onFailure: (Exception) -> Unit
-    )
+    fun acceptConnection(endpointId: String, payloadCallback: PayloadCallback, onSuccess: () -> Unit, onFailure: (Exception) -> Unit)
 
-    fun rejectConnection(
-        endpointId: String,
-        onSuccess: () -> Unit,
-        onFailure: (Exception) -> Unit
-    )
+    fun rejectConnection(endpointId: String, onSuccess: () -> Unit, onFailure: (Exception) -> Unit)
 
-    fun sendPayload(
-        endpointId: String,
-        payload: Payload,
-        onSuccess: () -> Unit,
-        onFailure: (Exception) -> Unit
-    )
+    fun sendPayload(endpointId: String, payload: Payload, onSuccess: () -> Unit, onFailure: (Exception) -> Unit)
 
     fun disconnectFromEndpoint(endpointId: String)
 
@@ -131,22 +117,13 @@ class GoogleNearbyClient(
         task.addOnFailureListener { onFailure(it) }
     }
 
-    override fun rejectConnection(
-        endpointId: String,
-        onSuccess: () -> Unit,
-        onFailure: (Exception) -> Unit
-    ) {
+    override fun rejectConnection(endpointId: String, onSuccess: () -> Unit, onFailure: (Exception) -> Unit) {
         val task = connectionsClient.rejectConnection(endpointId)
         task.addOnSuccessListener { onSuccess() }
         task.addOnFailureListener { onFailure(it) }
     }
 
-    override fun sendPayload(
-        endpointId: String,
-        payload: Payload,
-        onSuccess: () -> Unit,
-        onFailure: (Exception) -> Unit
-    ) {
+    override fun sendPayload(endpointId: String, payload: Payload, onSuccess: () -> Unit, onFailure: (Exception) -> Unit) {
         val task = connectionsClient.sendPayload(endpointId, payload)
         task.addOnSuccessListener { onSuccess() }
         task.addOnFailureListener { onFailure(it) }

@@ -23,10 +23,6 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.ResponseBody.Companion.toResponseBody
-import retrofit2.HttpException
-import retrofit2.Response
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -37,12 +33,16 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AdminDashboardViewModelTest {
@@ -119,10 +119,10 @@ class AdminDashboardViewModelTest {
             username = "operator"
         )
         coEvery { backendService.getAdminHealth(any()) } returns AdminHealthDto(
-            backend_status = "ok",
-            database_status = "ok",
-            websocket_subscribers = 2,
-            outbox_queue_size = 0
+            backendStatus = "ok",
+            databaseStatus = "ok",
+            websocketSubscribers = 2,
+            outboxQueueSize = 0
         )
         coEvery { backendService.getSosIncidents(any()) } returns listOf(
             SosSyncPacketDto(
@@ -143,16 +143,16 @@ class AdminDashboardViewModelTest {
             )
         )
         coEvery { backendService.getResponders(any()) } returns listOf(
-            ResponderDto(id = "resp-1", callsign = "SAR-1", responder_type = "SAR", availability = "AVAILABLE")
+            ResponderDto(id = "resp-1", callsign = "SAR-1", responderType = "SAR", availability = "AVAILABLE")
         )
         coEvery { backendService.assignResponder("sos-cloud-1", any(), any()) } returns DispatchAssignmentResponse(
             id = "asgn-1",
-            incident_id = "sos-cloud-1",
-            responder_id = "resp-1",
+            incidentId = "sos-cloud-1",
+            responderId = "resp-1",
             status = "DISPATCHED"
         )
         coEvery { backendService.getIncidentStatusChain("sos-cloud-1", any()) } returns IncidentStatusChainDto(
-            incident_id = "sos-cloud-1",
+            incidentId = "sos-cloud-1",
             status = "DISPATCHED",
             steps = listOf(StatusChainStepDto("DISPATCHED", "Dispatched", completed = true, timestamp = 1726816100L))
         )
@@ -164,7 +164,7 @@ class AdminDashboardViewModelTest {
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.isAuthenticated)
-        assertEquals("ok", vm.uiState.value.health?.database_status)
+        assertEquals("ok", vm.uiState.value.health?.databaseStatus)
         assertEquals(1, vm.incidents.value.size)
         assertEquals("gw-9", vm.incidents.value[0].gatewayDeviceId)
 
@@ -196,7 +196,7 @@ class AdminDashboardViewModelTest {
         coEvery { backendService.getSosIncidents(any()) } returns emptyList()
         coEvery { backendService.getResponders(any()) } returns emptyList()
         coEvery { backendService.reassignIncident("sos-json-1", any(), any()) } returns DispatchAssignmentResponse(
-            id = "asgn-2", incident_id = "sos-json-1", responder_id = "resp-2", status = "DISPATCHED"
+            id = "asgn-2", incidentId = "sos-json-1", responderId = "resp-2", status = "DISPATCHED"
         )
         coEvery { backendService.closeIncident("sos-json-1", any(), any()) } returns AdminActionResponse(
             id = "sos-json-1", status = "CLOSED"
@@ -260,20 +260,20 @@ class AdminDashboardViewModelTest {
         coEvery { backendService.getSosIncidents(any()) } returns emptyList()
         coEvery { backendService.getResponders(any()) } returns emptyList()
         coEvery { backendService.listDevices(any()) } returns listOf(
-            DeviceSummaryDto(id = "d1", device_id = "dev-alpha", role = "gateway", status = "ACTIVE")
+            DeviceSummaryDto(id = "d1", deviceId = "dev-alpha", role = "gateway", status = "ACTIVE")
         )
         coEvery { backendService.listAdminUsers(any()) } returns listOf(
-            AdminUserDto(id = 1, username = "chief", role = "operator", is_active = true)
+            AdminUserDto(id = 1, username = "chief", role = "operator", isActive = true)
         )
         coEvery { backendService.listAuditLogs(any(), any(), any(), any()) } returns listOf(
-            AuditLogDto(id = 7, event_type = "DEVICE_REVOKED", actor_id = "chief", target_type = "device", target_id = "dev-alpha")
+            AuditLogDto(id = 7, eventType = "DEVICE_REVOKED", actorId = "chief", targetType = "device", targetId = "dev-alpha")
         )
         coEvery { backendService.updateDeviceStatus("dev-alpha", any(), any()) } returns
-            DeviceSummaryDto(id = "d1", device_id = "dev-alpha", role = "gateway", status = "REVOKED")
+            DeviceSummaryDto(id = "d1", deviceId = "dev-alpha", role = "gateway", status = "REVOKED")
         coEvery { backendService.createAdminUser(any(), any()) } returns
-            AdminUserDto(id = 2, username = "dispatch1", role = "dispatcher", is_active = true)
+            AdminUserDto(id = 2, username = "dispatch1", role = "dispatcher", isActive = true)
         coEvery { backendService.updateAdminUser(2, any(), any()) } returns
-            AdminUserDto(id = 2, username = "dispatch1", role = "commander", is_active = false)
+            AdminUserDto(id = 2, username = "dispatch1", role = "commander", isActive = false)
 
         val vm = AdminDashboardViewModel(sosDao, backendService, sessionStore)
         val collectJob = launch { vm.incidents.collect() }
@@ -286,9 +286,9 @@ class AdminDashboardViewModelTest {
         vm.unlockSavedSession()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.isAuthenticated)
-        assertEquals("dev-alpha", vm.uiState.value.devices.first().device_id)
+        assertEquals("dev-alpha", vm.uiState.value.devices.first().deviceId)
         assertEquals("chief", vm.uiState.value.users.first().username)
-        assertEquals("DEVICE_REVOKED", vm.uiState.value.auditLogs.first().event_type)
+        assertEquals("DEVICE_REVOKED", vm.uiState.value.auditLogs.first().eventType)
 
         vm.updateDeviceStatus("dev-alpha", "REVOKED")
         advanceUntilIdle()
@@ -300,7 +300,7 @@ class AdminDashboardViewModelTest {
 
         vm.updateUser(2, role = "commander", isActive = false)
         advanceUntilIdle()
-        coVerify { backendService.updateAdminUser(2, match { it.role == "commander" && it.is_active == false }, "Bearer saved.jwt.tok") }
+        coVerify { backendService.updateAdminUser(2, match { it.role == "commander" && it.isActive == false }, "Bearer saved.jwt.tok") }
 
         vm.loadAuditLogs("SOS_RECEIVED")
         advanceUntilIdle()

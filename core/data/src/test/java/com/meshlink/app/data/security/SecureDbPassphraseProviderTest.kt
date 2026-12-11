@@ -3,6 +3,7 @@ package com.meshlink.app.data.security
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.meshlink.app.crypto.storage.KeystoreSecurityMonitor
+import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -13,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

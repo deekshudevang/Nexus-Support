@@ -32,7 +32,7 @@ class TinkSecureStorageTest {
     @Test
     fun putAndGetString_returnsDecryptedPlaintext() {
         storage.putString("auth_token", "super_secret_payload_12345")
-        
+
         val retrieved = storage.getString("auth_token")
         assertEquals("super_secret_payload_12345", retrieved)
     }

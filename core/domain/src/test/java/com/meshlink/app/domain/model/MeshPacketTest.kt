@@ -15,7 +15,7 @@ class MeshPacketTest {
             timestamp = 1000L,
             finalDestId = MeshPacket.BROADCAST_DEST
         )
-        
+
         assertTrue("Packet should be recognized as a broadcast", packet.isBroadcast)
     }
 
@@ -27,7 +27,7 @@ class MeshPacketTest {
             content = "Hello",
             timestamp = 1000L
         )
-        
+
         assertEquals("originId should default to senderId", "A", packet.originId)
         assertEquals("finalDestId should default to receiverId", "B", packet.finalDestId)
         assertEquals("hopCount should default to 0", 0, packet.hopCount)

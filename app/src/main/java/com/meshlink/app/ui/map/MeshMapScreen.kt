@@ -14,7 +14,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,8 +37,28 @@ import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,7 +72,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.meshlink.app.R
-import com.meshlink.app.data.local.entity.OfflineMapRegionEntity
 import com.meshlink.app.domain.map.MapBoundingBox
 import com.meshlink.app.domain.map.MapGridSnapper
 import com.meshlink.app.map.DownloadState
@@ -49,6 +79,11 @@ import com.meshlink.app.map.MapDataManager
 import com.meshlink.app.ui.chat.rememberAnimationsEnabled
 import com.meshlink.app.ui.components.MetricBadge
 import com.meshlink.app.ui.components.NexusCard
+import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.rendertheme.InternalRenderTheme
 import org.osmdroid.config.Configuration
@@ -66,18 +101,10 @@ import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.IMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.Locale
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MeshMapScreen(
-    viewModel: MeshMapViewModel = hiltViewModel(),
-    onNavigateToDownloads: () -> Unit = {}
-) {
+fun MeshMapScreen(viewModel: MeshMapViewModel = hiltViewModel(), onNavigateToDownloads: () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsState()
     val readyRegions by viewModel.readyRegions.collectAsState()
     val downloadStates by viewModel.downloadStates.collectAsState()
@@ -149,7 +176,7 @@ fun MeshMapScreen(
         val config = Configuration.getInstance()
         config.load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
         config.userAgentValue = context.packageName // Important for Mapnik to not reject tile requests
-        
+
         // Performance & Battery Tuning: Map rendering limits
         config.tileFileSystemCacheMaxBytes = 50L * 1024 * 1024 // Limit cache to 50MB
         config.tileFileSystemCacheTrimBytes = 40L * 1024 * 1024 // Trim to 40MB when limit reached
@@ -228,7 +255,8 @@ fun MeshMapScreen(
                                 }
                             })
 
-                            // Persistent MyLocationNewOverlay kept across Compose recompositions (works offline via GPS/PASSIVE in Airplane Mode)
+                            // Persistent MyLocationNewOverlay kept across Compose recompositions
+                            // (works offline via GPS/PASSIVE in Airplane Mode)
                             val locProvider = GpsMyLocationProvider(ctx).apply {
                                 addLocationSource(LocationManager.GPS_PROVIDER)
                                 addLocationSource(LocationManager.PASSIVE_PROVIDER)
@@ -492,7 +520,7 @@ fun MeshMapScreen(
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
                 )
-                
+
                 // Stats overlay
                 NexusCard(
                     modifier = Modifier
@@ -506,7 +534,7 @@ fun MeshMapScreen(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    
+
                     if (uiState.nodes.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -614,7 +642,7 @@ fun MeshMapScreen(
                 }
             }
         }
-        
+
         // Node Details Bottom Sheet
         val activeNode = selectedNode
         if (activeNode != null) {
@@ -653,17 +681,25 @@ fun MeshMapScreen(
                                     stringResource(R.string.mesh_map_hops_away, activeNode.hopCount)
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (activeNode.isDirect) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (activeNode.isDirect) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
-                    
+
                     NexusCard(elevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(stringResource(R.string.mesh_map_details), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                stringResource(R.string.mesh_map_details),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Spacer(modifier = Modifier.height(8.dp))
-                            
+
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(stringResource(R.string.mesh_map_battery_level), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${activeNode.batteryLevel}%", fontWeight = FontWeight.Bold)
@@ -677,7 +713,11 @@ fun MeshMapScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(stringResource(R.string.mesh_map_coordinates), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val coordText = if (isValidCoordinate(activeNode.latitude, activeNode.longitude)) {
-                                    "${String.format(Locale.US, "%.4f", activeNode.latitude)}, ${String.format(Locale.US, "%.4f", activeNode.longitude)}"
+                                    "${String.format(
+                                        Locale.US,
+                                        "%.4f",
+                                        activeNode.latitude
+                                    )}, ${String.format(Locale.US, "%.4f", activeNode.longitude)}"
                                 } else {
                                     stringResource(R.string.mesh_map_awaiting_gps)
                                 }
@@ -719,32 +759,27 @@ private fun getLastKnownGeoPoint(context: Context): GeoPoint? {
 }
 
 @Composable
-internal fun MapTileStatusChip(
-    offlineMapCount: Int,
-    downloadProgressPct: Int?,
-    hasNetwork: Boolean,
-    onClick: () -> Unit
-) {
-    val (label, icon, borderColor, contentColor) = when {
-        downloadProgressPct != null -> Quadruple(
+internal fun MapTileStatusChip(offlineMapCount: Int, downloadProgressPct: Int?, hasNetwork: Boolean, onClick: () -> Unit) {
+    val style = when {
+        downloadProgressPct != null -> MapTileChipStyle(
             stringResource(R.string.mesh_map_pill_downloading, downloadProgressPct),
             Icons.Default.Download,
             MaterialTheme.colorScheme.primary,
             MaterialTheme.colorScheme.primary
         )
-        offlineMapCount > 0 -> Quadruple(
+        offlineMapCount > 0 -> MapTileChipStyle(
             stringResource(R.string.mesh_map_pill_ready, offlineMapCount),
             Icons.Default.OfflinePin,
             MaterialTheme.colorScheme.tertiary,
             MaterialTheme.colorScheme.tertiary
         )
-        hasNetwork -> Quadruple(
+        hasNetwork -> MapTileChipStyle(
             stringResource(R.string.mesh_map_pill_online),
             Icons.Default.Public,
             MaterialTheme.colorScheme.outline,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
-        else -> Quadruple(
+        else -> MapTileChipStyle(
             stringResource(R.string.mesh_map_pill_none),
             Icons.Default.CloudOff,
             MaterialTheme.colorScheme.error,
@@ -752,11 +787,11 @@ internal fun MapTileStatusChip(
         )
     }
 
-    val mapPillCd = stringResource(R.string.mesh_map_pill_cd, label)
+    val mapPillCd = stringResource(R.string.mesh_map_pill_cd, style.label)
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, style.borderColor),
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .clickable(onClick = onClick)
@@ -767,22 +802,19 @@ internal fun MapTileStatusChip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+            Icon(imageVector = style.icon, contentDescription = null, tint = style.contentColor, modifier = Modifier.size(18.dp))
             Text(
-                text = label,
+                text = style.label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = contentColor
+                color = style.contentColor
             )
         }
     }
 }
 
 @Composable
-internal fun OutsideDownloadedAreaBanner(
-    onRecenter: () -> Unit,
-    onDownloadArea: () -> Unit
-) {
+internal fun OutsideDownloadedAreaBanner(onRecenter: () -> Unit, onDownloadArea: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.96f),
@@ -823,11 +855,7 @@ internal fun OutsideDownloadedAreaBanner(
 }
 
 @Composable
-internal fun MapWarningBanner(
-    text: String,
-    actionLabel: String?,
-    onAction: (() -> Unit)?
-) {
+internal fun MapWarningBanner(text: String, actionLabel: String?, onAction: (() -> Unit)?) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.96f)
@@ -875,7 +903,12 @@ internal fun OsmAttributionBadge(modifier: Modifier = Modifier) {
     }
 }
 
-private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+private data class MapTileChipStyle(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val borderColor: Color,
+    val contentColor: Color
+)
 
 private class ScannedOfflineMaps(
     val signature: String,
@@ -884,9 +917,11 @@ private class ScannedOfflineMaps(
 
 private fun scanOfflineMapFiles(ctx: Context): ScannedOfflineMaps {
     val mapDir = File(ctx.filesDir, "offline_maps")
-    val mapFiles = (mapDir.listFiles { file ->
-        file.name.endsWith(".map") && MapDataManager.isValidMapsforgeFile(file)
-    } ?: emptyArray()).sortedBy { it.name }.toTypedArray()
+    val mapFiles = (
+        mapDir.listFiles { file ->
+            file.name.endsWith(".map") && MapDataManager.isValidMapsforgeFile(file)
+        } ?: emptyArray()
+        ).sortedBy { it.name }.toTypedArray()
     val sig = if (mapFiles.isEmpty()) {
         "ONLINE"
     } else {

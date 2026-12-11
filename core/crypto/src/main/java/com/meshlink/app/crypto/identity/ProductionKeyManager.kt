@@ -1,7 +1,6 @@
 package com.meshlink.app.crypto.identity
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -9,7 +8,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.meshlink.app.crypto.storage.TinkSecureStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
-import timber.log.Timber
 import java.io.File
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -23,6 +21,7 @@ import java.security.spec.X509EncodedKeySpec
 import javax.crypto.KeyAgreement
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 @Singleton
 class ProductionKeyManager @Inject constructor(
@@ -30,13 +29,13 @@ class ProductionKeyManager @Inject constructor(
 ) : KeyProvider {
 
     companion object {
-        private const val PREFS_FILE    = "meshlink_identity_v1"
-        private const val KEY_PRIVATE   = "ec_private_key"
-        private const val KEY_PUBLIC    = "ec_public_key"
-        private const val EC_ALGORITHM  = "EC"
-        private const val CURVE         = "secp256r1"
+        private const val PREFS_FILE = "meshlink_identity_v1"
+        private const val KEY_PRIVATE = "ec_private_key"
+        private const val KEY_PUBLIC = "ec_public_key"
+        private const val EC_ALGORITHM = "EC"
+        private const val CURVE = "secp256r1"
         private const val ECDH_ALGORITHM = "ECDH"
-        
+
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEYSTORE_ALIAS = "meshlink_identity_ec_p256"
     }
@@ -108,7 +107,8 @@ class ProductionKeyManager @Inject constructor(
                 Timber.d("KeyManager: Loaded hardware identity key (deviceId=${sha256Hex(hardwarePair.public.encoded).take(16)})")
                 return hardwarePair
             }
-            // Note: AndroidKeyStore on API < 31 does not support PURPOSE_AGREE_KEY ECDH; fall through to Tink-backed EC pair only if needed.
+            // Note: AndroidKeyStore on API < 31 does not support PURPOSE_AGREE_KEY ECDH;
+            // fall through to Tink-backed EC pair only if needed.
         }
 
         // 3. API 31+ uses AndroidKeyStore (PURPOSE_AGREE_KEY | PURPOSE_SIGN); API < 31 generates EC P-256 stored in TinkSecureStorage
@@ -126,7 +126,9 @@ class ProductionKeyManager @Inject constructor(
         val pubB64 = Base64.encodeToString(kp.public.encoded, Base64.NO_WRAP)
         secureStorage.putString(KEY_PRIVATE, privB64)
         secureStorage.putString(KEY_PUBLIC, pubB64)
-        Timber.d("KeyManager: generated Tink-encrypted EC P-256 identity key for API < 31 (deviceId=${sha256Hex(kp.public.encoded).take(16)})")
+        Timber.d(
+            "KeyManager: generated Tink-encrypted EC P-256 identity key for API < 31 (deviceId=${sha256Hex(kp.public.encoded).take(16)})"
+        )
         return kp
     }
 
@@ -160,7 +162,7 @@ class ProductionKeyManager @Inject constructor(
             return try {
                 val kf = KeyFactory.getInstance(EC_ALGORITHM)
                 val priv = kf.generatePrivate(PKCS8EncodedKeySpec(Base64.decode(storedPriv, Base64.NO_WRAP)))
-                val pub  = kf.generatePublic(X509EncodedKeySpec(Base64.decode(storedPub, Base64.NO_WRAP)))
+                val pub = kf.generatePublic(X509EncodedKeySpec(Base64.decode(storedPub, Base64.NO_WRAP)))
                 KeyPair(pub, priv)
             } catch (e: Exception) {
                 Timber.e(e, "KeyManager: failed to load legacy stored keys")
@@ -174,7 +176,7 @@ class ProductionKeyManager @Inject constructor(
         return try {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (!ks.containsAlias(KEYSTORE_ALIAS)) return null
-            
+
             val publicKey = ks.getCertificate(KEYSTORE_ALIAS).publicKey
             val privateKey = ks.getKey(KEYSTORE_ALIAS, null) as PrivateKey
             KeyPair(publicKey, privateKey)
@@ -207,7 +209,11 @@ class ProductionKeyManager @Inject constructor(
         return try {
             generator.initialize(builder.build())
             val kp = generator.generateKeyPair()
-            Timber.d("KeyManager: generated new hardware identity key (StrongBox=$hasStrongBox, deviceId=${sha256Hex(kp.public.encoded).take(16)})")
+            Timber.d(
+                "KeyManager: generated new hardware identity key (StrongBox=$hasStrongBox, deviceId=${sha256Hex(
+                    kp.public.encoded
+                ).take(16)})"
+            )
             kp
         } catch (e: java.security.ProviderException) {
             if (hasStrongBox && e.javaClass.simpleName == "StrongBoxUnavailableException") {
@@ -216,7 +222,11 @@ class ProductionKeyManager @Inject constructor(
                 try {
                     generator.initialize(builder.build())
                     val kp = generator.generateKeyPair()
-                    Timber.d("KeyManager: generated new hardware identity key (StrongBox=false fallback, deviceId=${sha256Hex(kp.public.encoded).take(16)})")
+                    Timber.d(
+                        "KeyManager: generated new hardware identity key (StrongBox=false fallback, deviceId=${sha256Hex(
+                            kp.public.encoded
+                        ).take(16)})"
+                    )
                     kp
                 } catch (fallbackEx: Exception) {
                     Timber.w(fallbackEx, "KeyManager: TEE ECDH key generation failed; using Tink-encrypted EC keypair")
@@ -229,8 +239,7 @@ class ProductionKeyManager @Inject constructor(
         }
     }
 
-    private fun sha256Hex(input: ByteArray): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(input)
-            .joinToString("") { "%02x".format(it) }
+    private fun sha256Hex(input: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(input)
+        .joinToString("") { "%02x".format(it) }
 }

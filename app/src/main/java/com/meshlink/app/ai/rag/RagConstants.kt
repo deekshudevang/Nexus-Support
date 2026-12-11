@@ -10,7 +10,8 @@ object RagConstants {
     const val SIMILARITY_THRESHOLD = 0.30f
 
     const val ABSTENTION_MESSAGE =
-        "I do not have verified emergency guidance for that question in my offline knowledge base. Please refer to standard emergency protocols or contact qualified emergency personnel."
+        "I do not have verified emergency guidance for that question in my offline knowledge base. " +
+            "Please refer to standard emergency protocols or contact qualified emergency personnel."
 
     const val GUIDE_EXCERPT_PREFIX = "AI model not installed: showing guide excerpts only"
 
@@ -87,11 +88,11 @@ object RagConstants {
         val priorHistory = history
             .filter {
                 it.first.isNotBlank() &&
-                !it.first.startsWith("Welcome to Nexus") &&
-                !it.first.startsWith("[AI Error]") &&
-                !it.first.startsWith("[Error]") &&
-                !it.first.startsWith("[Summarization") &&
-                !it.first.startsWith("AI model not installed")
+                    !it.first.startsWith("Welcome to Nexus") &&
+                    !it.first.startsWith("[AI Error]") &&
+                    !it.first.startsWith("[Error]") &&
+                    !it.first.startsWith("[Summarization") &&
+                    !it.first.startsWith("AI model not installed")
             }
             .let { list ->
                 if (list.isNotEmpty() && list.last().first.trim() == query.trim() && list.last().second) {

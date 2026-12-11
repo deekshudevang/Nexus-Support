@@ -6,6 +6,7 @@ import com.meshlink.app.ai.fakes.FakeModelAssetManager
 import com.meshlink.app.ai.model.AiCapabilityState
 import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -17,7 +18,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OfflineAiCoordinatorTest {
@@ -269,7 +269,7 @@ class OfflineAiCoordinatorTest {
         coordinator.enableAi()
 
         val throwingEngine = object : com.meshlink.app.ai.domain.LocalAiEngine {
-            override suspend fun initialize(modelFile: File): AiResult<Unit> = throw IllegalStateException("Native crash")
+            override suspend fun initialize(modelFile: File): AiResult<Unit> = error("Native crash")
             override suspend fun generate(prompt: String): AiResult<String> = AiResult.Failure(AiError.RuntimeError("crash"))
             override fun generateStream(prompt: String) = kotlinx.coroutines.flow.emptyFlow<AiResult<String>>()
             override suspend fun unload() {}

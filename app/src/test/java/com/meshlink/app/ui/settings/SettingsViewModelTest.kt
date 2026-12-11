@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -91,11 +90,11 @@ class SettingsViewModelTest {
         coEvery { mockBackendService.checkHealth() } returns HealthResponseDto(
             status = "ok",
             environment = "development",
-            database_connected = true,
-            migration_head = "6f1a8b92c431"
+            databaseConnected = true,
+            migrationHead = "6f1a8b92c431"
         )
         coEvery { mockBackendService.checkReadiness() } returns retrofit2.Response.success(
-            HealthReadyResponseDto(status = "ready", database = "OK", outbox_lag = 0)
+            HealthReadyResponseDto(status = "ready", database = "OK", outboxLag = 0)
         )
 
         val vm = createViewModel()
@@ -161,7 +160,7 @@ class SettingsViewModelTest {
     @Test
     fun toggleMasterScanning_pausesAndResumesScanningAndLocation() = runTest(testDispatcher) {
         val vm = createViewModel()
-        
+
         vm.toggleMasterScanning(true)
         assertTrue(vm.isMasterScanningPaused.value)
         verify { mockNearbyRepository.pauseScanning() }

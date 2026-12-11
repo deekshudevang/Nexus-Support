@@ -1,23 +1,25 @@
 package com.meshlink.app.location
 
+import com.meshlink.app.crypto.identity.KeyProvider
 import com.meshlink.app.data.local.dao.LocationEventDao
 import com.meshlink.app.data.local.dao.LocationSyncQueueDao
 import com.meshlink.app.data.local.dao.ProcessedEventDao
 import com.meshlink.app.data.local.entity.LocationEventEntity
-import com.meshlink.app.data.local.entity.ProcessedEventEntity
 import com.meshlink.app.domain.model.VectorClock
 import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.mesh.routing.MeshRouter
-import com.meshlink.app.crypto.identity.KeyProvider
-import io.mockk.*
+import dagger.Lazy
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
-import org.junit.Before
-import org.junit.Test
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.Assert.assertEquals
-import dagger.Lazy
+import org.junit.Before
+import org.junit.Test
 
 /**
  * Regression tests for the CRDT partition+reconnect bug.
@@ -86,12 +88,17 @@ class PartitionReconnectTest {
         val bClock = JSONObject().apply {
             put("type", "vector_clock")
             put("sourceDeviceId", "node-B")
-            put("clocks", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("peerId", "node-A")
-                    put("sequenceNumber", 2)
-                })
-            })
+            put(
+                "clocks",
+                JSONArray().apply {
+                    put(
+                        JSONObject().apply {
+                            put("peerId", "node-A")
+                            put("sequenceNumber", 2)
+                        }
+                    )
+                }
+            )
         }.toString()
 
         syncManager.processIncomingSync(bClock, "node-B")
@@ -119,9 +126,11 @@ class PartitionReconnectTest {
 
         // Both events must be inserted — not dropped for being "out of order"
         coVerify {
-            locationEventDao.insertEvents(match { events ->
-                events.any { it.sequenceNumber == 4 } && events.any { it.sequenceNumber == 5 }
-            })
+            locationEventDao.insertEvents(
+                match { events ->
+                    events.any { it.sequenceNumber == 4 } && events.any { it.sequenceNumber == 5 }
+                }
+            )
         }
     }
 
@@ -140,12 +149,17 @@ class PartitionReconnectTest {
         val bClock = JSONObject().apply {
             put("type", "vector_clock")
             put("sourceDeviceId", "node-B")
-            put("clocks", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("peerId", "node-A")
-                    put("sequenceNumber", 3) // B thinks A is at 3, but A is at 5
-                })
-            })
+            put(
+                "clocks",
+                JSONArray().apply {
+                    put(
+                        JSONObject().apply {
+                            put("peerId", "node-A")
+                            put("sequenceNumber", 3) // B thinks A is at 3, but A is at 5
+                        }
+                    )
+                }
+            )
         }.toString()
 
         syncManager.processIncomingSync(bClock, "node-B")
@@ -160,7 +174,6 @@ class PartitionReconnectTest {
         }
     }
 
-
     private fun fakeEvent(peerId: String, seq: Int) = LocationEventEntity(
         eventId = "evt-$seq",
         peerId = peerId,
@@ -174,17 +187,16 @@ class PartitionReconnectTest {
         syncStatus = 0
     )
 
-    private fun buildEventJson(peerId: String, seq: Int, eventId: String): JSONObject =
-        JSONObject().apply {
-            put("eventId", eventId)
-            put("peerId", peerId)
-            put("sequenceNumber", seq)
-            put("latitude", 12.9)
-            put("longitude", 77.6)
-            put("accuracy", 5.0)
-            put("timestamp", System.currentTimeMillis())
-            put("signature", "valid-sig")
-            put("publicKey", "pk")
-            put("ttl", 3)
-        }
+    private fun buildEventJson(peerId: String, seq: Int, eventId: String): JSONObject = JSONObject().apply {
+        put("eventId", eventId)
+        put("peerId", peerId)
+        put("sequenceNumber", seq)
+        put("latitude", 12.9)
+        put("longitude", 77.6)
+        put("accuracy", 5.0)
+        put("timestamp", System.currentTimeMillis())
+        put("signature", "valid-sig")
+        put("publicKey", "pk")
+        put("ttl", 3)
+    }
 }

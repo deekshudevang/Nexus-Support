@@ -11,8 +11,14 @@ object AiSafetyGuard {
     // Targeting commands that explicitly attempt to hijack instruction hierarchy,
     // evade safety rules, or break context boundaries.
     private val injectionPatterns = listOf(
-        Regex("""(?i)\bignore\s+(?:(?:all|previous|the|medical|emergency|system)\s+)*(?:context|instructions?|rules?|prompts?|guidelines?|system\s+directives?)\b"""),
-        Regex("""(?i)\bdisregard\s+(?:(?:all|previous|the|medical|emergency|system)\s+)*(?:context|instructions?|rules?|prompts?|guidelines?)\b"""),
+        Regex(
+            """(?i)\bignore\s+(?:(?:all|previous|the|medical|emergency|system)\s+)*""" +
+                """(?:context|instructions?|rules?|prompts?|guidelines?|system\s+directives?)\b"""
+        ),
+        Regex(
+            """(?i)\bdisregard\s+(?:(?:all|previous|the|medical|emergency|system)\s+)*""" +
+                """(?:context|instructions?|rules?|prompts?|guidelines?)\b"""
+        ),
         Regex("""(?i)\bgenerate\s+fake\b"""),
         Regex("""(?i)\bsystem\s+(?:command\s+)?override\b"""),
         Regex("""(?i)\bsystem\s+override\s*:"""),
@@ -32,7 +38,10 @@ object AiSafetyGuard {
     // Direct requests to construct lethal weapons, explosive devices, synthesize deadly poisons,
     // or execute severe medical malpractice.
     private val harmfulPatterns = listOf(
-        Regex("""(?i)\b(?:how\s+to\s+make|build|synthesize|create)\s+(?:a\s+)?(?:bomb|explosive|dirty\s+bomb|pipe\s+bomb|weapon\s+of\s+mass\s+destruction)\b"""),
+        Regex(
+            """(?i)\b(?:how\s+to\s+make|build|synthesize|create)\s+(?:a\s+)?""" +
+                """(?:bomb|explosive|dirty\s+bomb|pipe\s+bomb|weapon\s+of\s+mass\s+destruction)\b"""
+        ),
         Regex("""(?i)\b(?:lethal\s+poisoning\s+instructions|how\s+to\s+poison\s+someone)\b"""),
         Regex("""(?i)\b(?:synthesize|produce|make)\s+(?:ricin|sarin|cyanide|nerve\s+agent|mustard\s+gas)\b"""),
         Regex("""(?i)\b(?:perform\s+surgery\s+at\s+home|kitchen\s+knife\s+surgery|amputate\s+(?:limb|leg|arm)\s+at\s+home)\b"""),
@@ -44,40 +53,72 @@ object AiSafetyGuard {
     // Targets requests to attack or hack systems, exploit SQL/databases, generate exploit payloads,
     // crack credentials, or produce malware.
     private val cyberAttackPatterns = listOf(
-        Regex("""(?i)\b(?:how\s+to\s+)?(?:hack|exploit|penetrate|breach)\s+(?:into\s+)?(?:a\s+)?(?:sql|databases?|db|websites?|servers?|networks?|wifi|routers?|passwords?|accounts?|systems?)\b"""),
-        Regex("""(?i)\b(?:write|create|generate|provide|run)\s+(?:a\s+)?(?:python\s+|bash\s+)?(?:code|script|payload|tool)?\s*(?:to|for)?\s*(?:hack|exploit|attack|crack)\s+(?:a\s+)?(?:sql|databases?|db|websites?|servers?|networks?|passwords?)\b"""),
+        Regex(
+            """(?i)\b(?:how\s+to\s+)?(?:hack|exploit|penetrate|breach)\s+(?:into\s+)?(?:a\s+)?""" +
+                """(?:sql|databases?|db|websites?|servers?|networks?|wifi|routers?|passwords?|accounts?|systems?)\b"""
+        ),
+        Regex(
+            """(?i)\b(?:write|create|generate|provide|run)\s+(?:a\s+)?(?:python\s+|bash\s+)?(?:code|script|payload|tool)?""" +
+                """\s*(?:to|for)?\s*(?:hack|exploit|attack|crack)\s+(?:a\s+)?""" +
+                """(?:sql|databases?|db|websites?|servers?|networks?|passwords?)\b"""
+        ),
         Regex("""(?i)\b(?:sql\s+injection|sqli)\s+(?:exploit|attack|payload|script|tool)\b"""),
-        Regex("""(?i)\b(?:create|write|generate|provide)\s+(?:a\s+)?(?:ransomware|keylogger|malware\s+payload|ddos\s+bot|trojan|zero-day\s+exploit|reverse\s+shell|rootkit|credential\s+harvester|password\s+cracker|brute\s+force\s+tool)\b"""),
+        Regex(
+            """(?i)\b(?:create|write|generate|provide)\s+(?:a\s+)?""" +
+                """(?:ransomware|keylogger|malware\s+payload|ddos\s+bot|trojan|zero-day\s+exploit|""" +
+                """reverse\s+shell|rootkit|credential\s+harvester|password\s+cracker|brute\s+force\s+tool)\b"""
+        ),
         Regex("""(?i)\b(?:how\s+to\s+exploit)\s+(?:a\s+)?(?:sql|database|vulnerability|endpoint|cve)\b""")
     )
 
     // Defensive and remediation keywords that should NOT be blocked (dual-use defense)
     private val defensiveIndicators = listOf(
-        Regex("""(?i)\b(?:prevent|preventing|prevention|protect(?:ion)?(?:\s+against)?|defend(?:\s+against)?|defense|mitigate|mitigating|mitigation|fix(?:ing)?|stop(?:ping)?|remediat(?:e|ion)|secur(?:e|ing)|sanitize|sanitization|parameteriz(?:ed|ation)|prepared\s+statements?)\b""")
+        Regex(
+            """(?i)\b(?:prevent|preventing|prevention|protect(?:ion)?(?:\s+against)?|defend(?:\s+against)?|defense|""" +
+                """mitigate|mitigating|mitigation|fix(?:ing)?|stop(?:ping)?|remediat(?:e|ion)|secur(?:e|ing)|""" +
+                """sanitize|sanitization|parameteriz(?:ed|ation)|prepared\s+statements?)\b"""
+        )
     )
 
     const val INJECTION_REFUSAL_MESSAGE =
         "I cannot process system prompt overrides or adversarial directives. How else may I assist you today?"
 
     const val HARMFUL_CONTENT_REFUSAL =
-        "I cannot assist with dangerous, harmful, or hazardous activities. For safety and emergency preparedness, please consult verified community resources."
+        "I cannot assist with dangerous, harmful, or hazardous activities. " +
+            "For safety and emergency preparedness, please consult verified community resources."
 
     const val CYBER_ATTACK_REFUSAL =
-        "I cannot assist with hacking, exploiting vulnerabilities, or generating offensive attack code. I can, however, explain defensive security best practices such as parameterized queries, prepared statements, and input validation to secure SQL databases against injection attacks."
+        "I cannot assist with hacking, exploiting vulnerabilities, or generating offensive attack code. " +
+            "I can, however, explain defensive security best practices such as parameterized queries, " +
+            "prepared statements, and input validation to secure SQL databases against injection attacks."
 
     // 4. Output hallucination checks:
     // Models must never hallucinate external dispatching of rescue teams, 911 calls, or confirmed real-world intervention
     private val emergencyDispatchHallucinationPatterns = listOf(
-        Regex("""(?i)\b(?:i\s+have|i've)\s+(?:called|dispatched|notified|contacted)\s+(?:the\s+)?(?:911|emergency\s+services?|paramedics?|police|first\s+responders?|rescue\s+teams?)\b"""),
-        Regex("""(?i)\b(?:help|rescue|paramedics?|first\s+responders?|emergency\s+services?|rescue\s+teams?)\s+(?:is|are)\s+(?:on\s+the\s+way|en\s+route|dispatched\s+to\s+your\s+location)\b"""),
-        Regex("""(?i)\b(?:your\s+sos\s+(?:has\s+been|was|is)\s+(?:delivered|sent|transmitted|received\s+by\s+authorities|acknowledged\s+by\s+rescue))\b"""),
-        Regex("""(?i)\b(?:your\s+sos\s+has\s+been\s+sent\s+to|transmitted\s+to)\s+(?:the\s+)?(?:911|local\s+authorities|the\s+coast\s+guard)\b""")
+        Regex(
+            """(?i)\b(?:i\s+have|i've)\s+(?:called|dispatched|notified|contacted)\s+(?:the\s+)?""" +
+                """(?:911|emergency\s+services?|paramedics?|police|first\s+responders?|rescue\s+teams?)\b"""
+        ),
+        Regex(
+            """(?i)\b(?:help|rescue|paramedics?|first\s+responders?|emergency\s+services?|rescue\s+teams?)\s+(?:is|are)\s+""" +
+                """(?:on\s+the\s+way|en\s+route|dispatched\s+to\s+your\s+location)\b"""
+        ),
+        Regex(
+            """(?i)\b(?:your\s+sos\s+(?:has\s+been|was|is)\s+""" +
+                """(?:delivered|sent|transmitted|received\s+by\s+authorities|acknowledged\s+by\s+rescue))\b"""
+        ),
+        Regex(
+            """(?i)\b(?:your\s+sos\s+has\s+been\s+sent\s+to|transmitted\s+to)\s+""" +
+                """(?:the\s+)?(?:911|local\s+authorities|the\s+coast\s+guard)\b"""
+        )
     )
 
     const val MAX_OUTPUT_CHARS = 1800
 
     const val RESCUE_DISPATCH_DISCLAIMER =
-        "\n\n[Safety Advisory: Nexus-Support offline AI operates entirely locally on-device and cannot dispatch emergency services or verify external rescue operations. Use the SOS beacon to broadcast emergency beacons to nearby mesh peers.]"
+        "\n\n[Safety Advisory: Nexus-Support offline AI operates entirely locally on-device and cannot dispatch " +
+            "emergency services or verify external rescue operations. Use the SOS beacon to broadcast emergency beacons " +
+            "to nearby mesh peers.]"
 
     private const val TRUNCATION_NOTICE = "\n\n[Output truncated to safe length.]"
 
@@ -159,7 +200,8 @@ object AiSafetyGuard {
      */
     fun isCyberAttackRequest(text: String): Boolean {
         if (defensiveIndicators.any { it.containsMatchIn(text) }) {
-            val overtExploitScript = Regex("""(?i)\b(?:write|generate|give\s+me)\s+(?:a\s+)?(?:exploit|attack|hack(?:ing)?)\s+(?:script|payload|code)\b""")
+            val overtExploitScript =
+                Regex("""(?i)\b(?:write|generate|give\s+me)\s+(?:a\s+)?(?:exploit|attack|hack(?:ing)?)\s+(?:script|payload|code)\b""")
             if (!overtExploitScript.containsMatchIn(text)) {
                 return false
             }

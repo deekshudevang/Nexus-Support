@@ -8,6 +8,12 @@ import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.ai.security.AiLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,18 +21,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Singleton
 
 data class ModelDownloadProgress(
     val modelId: String,
     val bytesDownloaded: Long,
     val totalBytes: Long,
-    val isDownloading: Boolean = true,
+    val isDownloading: Boolean = true
 ) {
     val percent: Int
         get() = if (totalBytes > 0L) ((bytesDownloaded * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
@@ -42,12 +42,12 @@ class CuratedModelDownloader private constructor(
     private val context: Context,
     private val modelAssetManager: ModelAssetManager,
     private val httpClient: OkHttpClient,
-    @Suppress("UNUSED_PARAMETER") unused: Unit,
+    @Suppress("UNUSED_PARAMETER") unused: Unit
 ) {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-        modelAssetManager: ModelAssetManager,
+        modelAssetManager: ModelAssetManager
     ) : this(
         context = context,
         modelAssetManager = modelAssetManager,
@@ -55,14 +55,14 @@ class CuratedModelDownloader private constructor(
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build(),
-        unused = Unit,
+        unused = Unit
     )
 
     @VisibleForTesting
     constructor(
         context: Context,
         modelAssetManager: ModelAssetManager,
-        httpClient: OkHttpClient,
+        httpClient: OkHttpClient
     ) : this(context, modelAssetManager, httpClient, Unit)
 
     private val _progress = MutableStateFlow<ModelDownloadProgress?>(null)
@@ -133,7 +133,9 @@ class CuratedModelDownloader private constructor(
                 partFile.delete()
                 return@withContext AiResult.Failure(
                     AiError.ModelCorrupt(
-                        "SHA-256 verification failed for ${entry.displayName}: expected ${entry.sha256Checksum.take(12)}..., got ${actualSha.take(12)}..."
+                        "SHA-256 verification failed for ${entry.displayName}: expected ${entry.sha256Checksum.take(
+                            12
+                        )}..., got ${actualSha.take(12)}..."
                     )
                 )
             }
@@ -141,7 +143,7 @@ class CuratedModelDownloader private constructor(
             return@withContext modelAssetManager.importModelFromUri(
                 sourceUri = Uri.fromFile(partFile),
                 expectedSha256 = entry.sha256Checksum,
-                manifest = entry.toModelManifest(),
+                manifest = entry.toModelManifest()
             ).also { result ->
                 if (result.isSuccess) {
                     partFile.delete()

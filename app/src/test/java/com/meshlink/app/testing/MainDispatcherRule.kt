@@ -42,8 +42,7 @@ class MainDispatcherRule(
         return ViewModelProvider(viewModelStore, factory)[key, viewModelClass]
     }
 
-    inline fun <reified T : ViewModel> track(noinline creator: () -> T): T =
-        track(T::class.java, creator)
+    inline fun <reified T : ViewModel> track(noinline creator: () -> T): T = track(T::class.java, creator)
 
     fun clearViewModels() {
         viewModelStore.clear()

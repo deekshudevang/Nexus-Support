@@ -3,15 +3,15 @@ package com.meshlink.app.data.security
 import android.content.Context
 import com.meshlink.app.crypto.storage.TinkSecureStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
-import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.json.JSONObject
 
 data class PersistedAdminSession(
     val authHeader: String,
     val username: String,
     val role: String,
-    val savedAtMs: Long,
+    val savedAtMs: Long
 )
 
 /**
@@ -20,12 +20,12 @@ data class PersistedAdminSession(
  */
 @Singleton
 class AdminSessionStore @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext context: Context
 ) {
     private val secureStorage = TinkSecureStorage(
         context = context,
         prefFileName = PREF_FILE,
-        masterKeyAlias = MASTER_KEY_ALIAS,
+        masterKeyAlias = MASTER_KEY_ALIAS
     )
 
     fun saveSession(authHeader: String, username: String, role: String, nowMs: Long = System.currentTimeMillis()) {

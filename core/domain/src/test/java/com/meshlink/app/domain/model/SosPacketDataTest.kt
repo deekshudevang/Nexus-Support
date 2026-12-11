@@ -33,13 +33,13 @@ class SosPacketDataTest {
         )
 
         val jsonString = packet.toJson()
-        
+
         // Proper JSON parser must parse this cleanly
         val jsonElement = JsonParser.parseString(jsonString)
         assertNotNull(jsonElement)
         assertTrue(jsonElement.isJsonObject)
         val jsonObj = jsonElement.asJsonObject
-        
+
         assertEquals(packet.uuid, jsonObj.get("uuid").asString)
         assertEquals(packet.senderId, jsonObj.get("senderId").asString)
         assertEquals(packet.senderName, jsonObj.get("senderName").asString)

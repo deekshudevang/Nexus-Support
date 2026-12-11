@@ -13,11 +13,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
 import net.zetetic.database.sqlcipher.SQLiteConnection
 import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import timber.log.Timber
-import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -77,7 +77,6 @@ object DatabaseModule {
             }.build()
     }
 
-
     @Provides
     fun provideMessageDao(db: AppDatabase): MessageDao = db.messageDao()
 
@@ -91,13 +90,16 @@ object DatabaseModule {
     fun provideLocationEventDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.LocationEventDao = appDatabase.locationEventDao()
 
     @Provides
-    fun provideLocationSyncQueueDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.LocationSyncQueueDao = appDatabase.locationSyncQueueDao()
+    fun provideLocationSyncQueueDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.LocationSyncQueueDao =
+        appDatabase.locationSyncQueueDao()
 
     @Provides
-    fun provideProcessedEventDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.ProcessedEventDao = appDatabase.processedEventDao()
+    fun provideProcessedEventDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.ProcessedEventDao =
+        appDatabase.processedEventDao()
 
     @Provides
-    fun provideOfflineMapRegionDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.OfflineMapRegionDao = appDatabase.offlineMapRegionDao()
+    fun provideOfflineMapRegionDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.OfflineMapRegionDao =
+        appDatabase.offlineMapRegionDao()
 
     @Provides
     fun provideSosPacketDao(appDatabase: AppDatabase): com.meshlink.app.data.local.dao.SosPacketDao = appDatabase.sosPacketDao()

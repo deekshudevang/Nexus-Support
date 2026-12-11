@@ -34,7 +34,7 @@ object BiometricUnlockHelper {
         title: String = context.getString(R.string.biometric_title),
         subtitle: String = context.getString(R.string.biometric_subtitle),
         onAuthenticated: () -> Unit,
-        onError: (String) -> Unit,
+        onError: (String) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !isDeviceAuthenticationAvailable(context)) {
             onAuthenticated()
@@ -71,7 +71,7 @@ object BiometricUnlockHelper {
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                     onError(errString?.toString() ?: context.getString(R.string.biometric_failed))
                 }
-            },
+            }
         )
     }
 }

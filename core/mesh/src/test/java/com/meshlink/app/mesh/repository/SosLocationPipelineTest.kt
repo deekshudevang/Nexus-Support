@@ -1,11 +1,10 @@
 package com.meshlink.app.mesh.repository
 
-import android.app.NotificationManager
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.cipher.EciesService
+import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.session.SessionKeyStore
 import com.meshlink.app.data.local.AppDatabase
 import com.meshlink.app.data.local.entity.KnownDeviceEntity
@@ -19,16 +18,21 @@ import com.meshlink.app.mesh.routing.RoutingTable
 import com.meshlink.app.mesh.routing.SeenMessageCache
 import com.meshlink.app.mesh.transport.SosBeaconCodec
 import io.mockk.mockk
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 @RunWith(RobolectricTestRunner::class)
 class SosLocationPipelineTest {
@@ -59,7 +63,6 @@ class SosLocationPipelineTest {
         val sessionKeyStore: SessionKeyStore = mockk(relaxed = true)
         val pendingRepo: PendingMessageRepository = mockk(relaxed = true)
         val userProfileManager: UserProfileManager = mockk(relaxed = true)
-        val notificationManager: NotificationManager = mockk(relaxed = true)
 
         meshRouter = MeshRouter(
             context = context,
@@ -204,7 +207,8 @@ class SosLocationPipelineTest {
         val noGpsPacket = MeshPacket(
             senderId = senderDeviceId,
             receiverId = MeshPacket.BROADCAST_DEST,
-            content = """{"uuid":"sos-no-gps-1","senderId":"$senderDeviceId","emergencyType":"MEDICAL","severity":5,"message":"Trapped in rubble, GPS failed"}""",
+            content = "{\"uuid\":\"sos-no-gps-1\",\"senderId\":\"$senderDeviceId\",\"emergencyType\":\"MEDICAL\"," +
+                "\"severity\":5,\"message\":\"Trapped in rubble, GPS failed\"}",
             timestamp = 1000L,
             type = MeshPacket.PacketType.SOS,
             messageId = "sos-no-gps-1",
@@ -231,7 +235,8 @@ class SosLocationPipelineTest {
         val legacy00Packet = MeshPacket(
             senderId = senderDeviceId,
             receiverId = MeshPacket.BROADCAST_DEST,
-            content = """{"uuid":"sos-legacy-00","senderId":"$senderDeviceId","emergencyType":"FIRE","severity":4,"latitude":0.0,"longitude":0.0,"message":"Old device SOS"}""",
+            content = "{\"uuid\":\"sos-legacy-00\",\"senderId\":\"$senderDeviceId\",\"emergencyType\":\"FIRE\"," +
+                "\"severity\":4,\"latitude\":0.0,\"longitude\":0.0,\"message\":\"Old device SOS\"}",
             timestamp = 2000L,
             type = MeshPacket.PacketType.SOS,
             messageId = "sos-legacy-00",
@@ -250,7 +255,8 @@ class SosLocationPipelineTest {
         val validGpsPacket = MeshPacket(
             senderId = senderDeviceId,
             receiverId = MeshPacket.BROADCAST_DEST,
-            content = """{"uuid":"sos-valid-gps","senderId":"$senderDeviceId","emergencyType":"MEDICAL","severity":5,"latitude":12.9716,"longitude":77.5946,"message":"GPS acquired"}""",
+            content = "{\"uuid\":\"sos-valid-gps\",\"senderId\":\"$senderDeviceId\",\"emergencyType\":\"MEDICAL\"," +
+                "\"severity\":5,\"latitude\":12.9716,\"longitude\":77.5946,\"message\":\"GPS acquired\"}",
             timestamp = 3000L,
             type = MeshPacket.PacketType.SOS,
             messageId = "sos-valid-gps",

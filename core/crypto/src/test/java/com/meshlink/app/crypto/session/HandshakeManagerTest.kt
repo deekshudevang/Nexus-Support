@@ -8,6 +8,12 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
+import javax.crypto.KeyAgreement
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,12 +21,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.security.KeyFactory
-import java.security.KeyPair
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
-import java.security.spec.X509EncodedKeySpec
-import javax.crypto.KeyAgreement
 
 class HandshakeManagerTest {
 
@@ -189,7 +189,11 @@ class HandshakeManagerTest {
         // Mismatched SAS, device ID, or key fingerprint (MITM) fail closed
         assertFalse(HandshakeManager.matchesVerificationInput("", sas, "DEVICE_B", fpB))
         assertFalse(HandshakeManager.matchesVerificationInput("000000".takeIf { sas != "000000" } ?: "111111", sas, "DEVICE_B", fpB))
-        assertFalse(HandshakeManager.matchesVerificationInput("meshlink://v1?id=EVIL&sas=$sas&fp=${fpB.replace(" ", "")}", sas, "DEVICE_B", fpB))
-        assertFalse(HandshakeManager.matchesVerificationInput("meshlink://v1?id=DEVICE_B&sas=$sas&fp=DEADBEEFDEADBEEF", sas, "DEVICE_B", fpB))
+        assertFalse(
+            HandshakeManager.matchesVerificationInput("meshlink://v1?id=EVIL&sas=$sas&fp=${fpB.replace(" ", "")}", sas, "DEVICE_B", fpB)
+        )
+        assertFalse(
+            HandshakeManager.matchesVerificationInput("meshlink://v1?id=DEVICE_B&sas=$sas&fp=DEADBEEFDEADBEEF", sas, "DEVICE_B", fpB)
+        )
     }
 }

@@ -5,19 +5,14 @@ import android.content.Context
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.MeshPacket.PacketType
 import com.meshlink.app.domain.model.PendingMessage
-import com.meshlink.app.domain.repository.DeviceRepository
-import com.meshlink.app.domain.repository.MessageRepository
-import com.meshlink.app.domain.repository.PendingMessageRepository
-import com.meshlink.app.domain.repository.UserProfileManager
 import io.mockk.every
 import io.mockk.mockk
+import java.util.PriorityQueue
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.PriorityQueue
-import java.util.UUID
 
 /**
  * Verification Suite for Safety Invariant 7:

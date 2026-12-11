@@ -11,20 +11,19 @@ import com.meshlink.app.domain.repository.DeviceRepository
 import com.meshlink.app.domain.repository.LocationSyncManager
 import com.meshlink.app.domain.repository.NearbyRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
-import com.meshlink.app.domain.repository.SettingsRepository
 import com.meshlink.app.domain.repository.UserProfileManager
 import com.meshlink.app.map.DownloadState
 import com.meshlink.app.map.MapDataManager
 import com.meshlink.app.map.OfflineMapSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class MeshNode(
     val id: String,
@@ -57,7 +56,6 @@ class MeshMapViewModel @Inject constructor(
     private val pendingMessageRepository: PendingMessageRepository,
     private val userProfileManager: UserProfileManager,
     private val mapDataManager: MapDataManager,
-    private val settingsRepository: SettingsRepository,
     private val locationSyncManager: LocationSyncManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -137,17 +135,17 @@ class MeshMapViewModel @Inject constructor(
     private val myDeviceId = "ME"
     private val myName = userProfileManager.getDisplayName()
 
-    private val _hopLimit = kotlinx.coroutines.flow.MutableStateFlow(7)
+    private val hopLimitFlow = kotlinx.coroutines.flow.MutableStateFlow(7)
 
     fun setHopLimit(limit: Int) {
-        _hopLimit.value = limit
+        hopLimitFlow.value = limit
     }
 
     val uiState: StateFlow<MeshMapUiState> = combine(
         nearbyRepository.connectionStates,
         nearbyRepository.graphFlow,
         deviceRepository.getAllDevices(),
-        _hopLimit,
+        hopLimitFlow,
         pendingMessageRepository.getPendingCountFlow()
     ) { connStates, graph, knownDevices, hopLimit, pendingCount ->
 

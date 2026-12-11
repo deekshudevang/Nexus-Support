@@ -2,10 +2,10 @@ package com.meshlink.app.mesh.transport
 
 import android.util.Base64
 import com.meshlink.app.crypto.storage.TinkSecureStorage
-import org.json.JSONObject
-import timber.log.Timber
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * Manages the local BLE SOS HMAC secret and known peers' shared beacon secrets.

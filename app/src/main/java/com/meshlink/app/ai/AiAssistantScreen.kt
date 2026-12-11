@@ -6,7 +6,20 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,8 +33,28 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +68,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.meshlink.app.R
 import com.meshlink.app.ai.model.AiCapabilityState
 import com.meshlink.app.ai.model.EmergencySourceCitation
+import timber.log.Timber
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,10 +124,18 @@ fun AiAssistantScreen(
                             !isAiEnabled -> stringResource(R.string.ai_status_disabled)
                             isGenerating -> stringResource(R.string.ai_status_generating)
                             capabilityState == com.meshlink.app.ai.model.AiCapabilityState.READY -> stringResource(R.string.ai_status_ready)
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.NOT_INSTALLED -> stringResource(R.string.ai_status_guides_only)
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.VERIFYING -> stringResource(R.string.ai_status_verifying)
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOADING -> stringResource(R.string.ai_status_loading)
-                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOW_MEMORY -> stringResource(R.string.ai_status_low_memory)
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.NOT_INSTALLED -> stringResource(
+                                R.string.ai_status_guides_only
+                            )
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.VERIFYING -> stringResource(
+                                R.string.ai_status_verifying
+                            )
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOADING -> stringResource(
+                                R.string.ai_status_loading
+                            )
+                            capabilityState == com.meshlink.app.ai.model.AiCapabilityState.LOW_MEMORY -> stringResource(
+                                R.string.ai_status_low_memory
+                            )
                             capabilityState == com.meshlink.app.ai.model.AiCapabilityState.ERROR -> stringResource(R.string.ai_status_error)
                             else -> stringResource(R.string.ai_status_fallback, capabilityState.name)
                         }
@@ -220,10 +262,15 @@ fun AiAssistantScreen(
                         if (isListening) {
                             viewModel.stopListening()
                         } else {
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            val hasAudioPermission = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasAudioPermission) {
                                 try {
                                     viewModel.startListening()
                                 } catch (e: Exception) {
+                                    Timber.w(e, "Failed to start voice input")
                                     Toast.makeText(context, voiceUnavailableText, Toast.LENGTH_SHORT).show()
                                 }
                             } else {
@@ -269,7 +316,13 @@ fun AiAssistantScreen(
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(R.string.ai_send_message_cd),
-                        tint = if (inputText.isNotBlank() && !isGenerating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                        tint = if (inputText.isNotBlank() && !isGenerating) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.38f
+                            )
+                        }
                     )
                 }
             }

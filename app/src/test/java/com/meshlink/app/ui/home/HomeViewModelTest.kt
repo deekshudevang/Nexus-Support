@@ -44,8 +44,8 @@ class HomeViewModelTest {
     @Before
     fun setUp() {
         messageRepo = mockk(relaxed = true)
-        deviceRepo  = mockk(relaxed = true)
-        nearbyRepo  = mockk(relaxed = true)
+        deviceRepo = mockk(relaxed = true)
+        nearbyRepo = mockk(relaxed = true)
         pendingMessageRepo = mockk(relaxed = true)
 
         // Default: no connections
@@ -66,7 +66,7 @@ class HomeViewModelTest {
     @Test
     fun `conversations is empty when no messages`() = testScope.runTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
@@ -80,27 +80,27 @@ class HomeViewModelTest {
     fun `conversations maps peer name from device repository`() = testScope.runTest {
         val now = System.currentTimeMillis()
         val msg = Message(
-            id         = "msg-1",
-            senderId   = "peer-id",
+            id = "msg-1",
+            senderId = "peer-id",
             receiverId = localDeviceId,
             ciphertext = "hello".toByteArray(),
-            timestamp  = now,
-            delivered  = true
+            timestamp = now,
+            delivered = true
         )
         val device = KnownDevice(
-            deviceId    = "peer-id",
+            deviceId = "peer-id",
             displayName = "Alice",
-            publicKey   = ByteArray(0),
-            lastSeen    = now
+            publicKey = ByteArray(0),
+            lastSeen = now
         )
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(msg))
-        every { deviceRepo.getAllDevices() }                    returns flowOf(listOf(device))
+        every { deviceRepo.getAllDevices() } returns flowOf(listOf(device))
 
         viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial state
-            
+
             val conversations = awaitItem() // computed state
             assertEquals(1, conversations.size)
             assertEquals("Alice", conversations[0].deviceName)
@@ -113,24 +113,24 @@ class HomeViewModelTest {
     fun `conversations falls back to truncated deviceId when device not in repo`() = testScope.runTest {
         val now = System.currentTimeMillis()
         val msg = Message(
-            id         = "msg-1",
-            senderId   = "unknown-peer-device",
+            id = "msg-1",
+            senderId = "unknown-peer-device",
             receiverId = localDeviceId,
             ciphertext = "hello".toByteArray(),
-            timestamp  = now,
-            delivered  = false
+            timestamp = now,
+            delivered = false
         )
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(msg))
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial state
-            
+
             val conversations = awaitItem() // computed state
             assertEquals(1, conversations.size)
-            assertEquals("unknown-", conversations[0].deviceName)  // take(8)
+            assertEquals("unknown-", conversations[0].deviceName) // take(8)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -141,13 +141,13 @@ class HomeViewModelTest {
         val newer = Message("msg-2", "peer-b", localDeviceId, "new".toByteArray(), 9_000L, true)
 
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(listOf(older, newer))
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
         viewModel.conversations.test {
             assertTrue(awaitItem().isEmpty()) // initial state
-            
+
             val conversations = awaitItem() // computed state
             assertEquals(2, conversations.size)
             assertTrue(conversations[0].timestamp > conversations[1].timestamp)
@@ -158,7 +158,7 @@ class HomeViewModelTest {
     @Test
     fun `renameDevice delegates to deviceRepository`() = testScope.runTest {
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
@@ -179,7 +179,7 @@ class HomeViewModelTest {
         )
         every { nearbyRepo.connectionStates } returns states
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
@@ -188,13 +188,13 @@ class HomeViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
-    
+
     @Test
     fun `peerCount updates correctly upon state changes`() = testScope.runTest {
         val statesFlow = MutableStateFlow<Map<String, ConnectionState>>(emptyMap())
         every { nearbyRepo.connectionStates } returns statesFlow
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
@@ -227,58 +227,86 @@ class HomeViewModelTest {
 
         collectJob.cancel()
     }
-    
+
     @Test
     fun `PAUSED strategy with active connections yields CONNECTED or SECURE_ACTIVE`() = testScope.runTest {
         val statesFlow = MutableStateFlow(mapOf("ep-1" to ConnectionState.CONNECTED))
         val strategyFlow = MutableStateFlow(com.meshlink.app.domain.model.ScanStrategy.PAUSED)
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
-        every { nearbyRepo.connectionStates }                   returns statesFlow
-        every { nearbyRepo.scanStrategy }                       returns strategyFlow
-        every { pendingMessageRepo.getPendingCountFlow() }      returns flowOf(0)
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
+        every { nearbyRepo.connectionStates } returns statesFlow
+        every { nearbyRepo.scanStrategy } returns strategyFlow
+        every { pendingMessageRepo.getPendingCountFlow() } returns flowOf(0)
 
         val viewModel = createViewModel()
-        
+
         viewModel.networkState.test {
             // First item should be CONNECTED since we start with CONNECTED and PAUSED
             assertEquals(MeshNetworkState.CONNECTED, awaitItem())
-            
+
             // Transition to AUTHENTICATED should emit SECURE_ACTIVE
             statesFlow.value = mapOf("ep-1" to ConnectionState.AUTHENTICATED)
             assertEquals(MeshNetworkState.SECURE_ACTIVE, awaitItem())
-            
+
             cancelAndIgnoreRemainingEvents()
         }
     }
-    
+
     @Test
     fun `networkState reflects highest priority connection state`() = testScope.runTest {
         val testCases = listOf(
-            Triple(mapOf("ep-1" to ConnectionState.AUTHENTICATED, "ep-2" to ConnectionState.CONNECTED), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.SECURE_ACTIVE),
-            Triple(mapOf("ep-1" to ConnectionState.CONNECTED, "ep-2" to ConnectionState.CONNECTING), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.CONNECTED),
-            Triple(mapOf("ep-1" to ConnectionState.CONNECTING), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.CONNECTING),
-            Triple(mapOf("ep-1" to ConnectionState.HANDSHAKING), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.CONNECTING),
-            Triple(mapOf("ep-1" to ConnectionState.DISCOVERED), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.SCANNING),
+            Triple(
+                mapOf("ep-1" to ConnectionState.AUTHENTICATED, "ep-2" to ConnectionState.CONNECTED),
+                com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS,
+                MeshNetworkState.SECURE_ACTIVE
+            ),
+            Triple(
+                mapOf("ep-1" to ConnectionState.CONNECTED, "ep-2" to ConnectionState.CONNECTING),
+                com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS,
+                MeshNetworkState.CONNECTED
+            ),
+            Triple(
+                mapOf("ep-1" to ConnectionState.CONNECTING),
+                com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS,
+                MeshNetworkState.CONNECTING
+            ),
+            Triple(
+                mapOf("ep-1" to ConnectionState.HANDSHAKING),
+                com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS,
+                MeshNetworkState.CONNECTING
+            ),
+            Triple(
+                mapOf("ep-1" to ConnectionState.DISCOVERED),
+                com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS,
+                MeshNetworkState.SCANNING
+            ),
             Triple(emptyMap<String, ConnectionState>(), com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS, MeshNetworkState.SCANNING),
             Triple(emptyMap<String, ConnectionState>(), com.meshlink.app.domain.model.ScanStrategy.PAUSED, MeshNetworkState.PAUSED),
             Triple(mapOf("ep-1" to ConnectionState.DISCOVERED), com.meshlink.app.domain.model.ScanStrategy.PAUSED, MeshNetworkState.PAUSED),
-            Triple(mapOf("ep-1" to ConnectionState.CONNECTED), com.meshlink.app.domain.model.ScanStrategy.PAUSED, MeshNetworkState.CONNECTED),
-            Triple(mapOf("ep-1" to ConnectionState.AUTHENTICATED), com.meshlink.app.domain.model.ScanStrategy.PAUSED, MeshNetworkState.SECURE_ACTIVE)
+            Triple(
+                mapOf("ep-1" to ConnectionState.CONNECTED),
+                com.meshlink.app.domain.model.ScanStrategy.PAUSED,
+                MeshNetworkState.CONNECTED
+            ),
+            Triple(
+                mapOf("ep-1" to ConnectionState.AUTHENTICATED),
+                com.meshlink.app.domain.model.ScanStrategy.PAUSED,
+                MeshNetworkState.SECURE_ACTIVE
+            )
         )
-        
+
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         testCases.forEach { (statesMap, strategy, expected) ->
             val statesFlow = MutableStateFlow(statesMap)
             val strategyFlow = MutableStateFlow(strategy)
-            
+
             every { nearbyRepo.connectionStates } returns statesFlow
             every { nearbyRepo.scanStrategy } returns strategyFlow
 
             val tempViewModel = createViewModel()
-            
+
             tempViewModel.networkState.test {
                 val state = awaitItem()
                 assertEquals("Failed for case: states=$statesMap, strategy=$strategy", expected, state)
@@ -291,11 +319,11 @@ class HomeViewModelTest {
     fun `networkState reacts dynamically to flow emissions`() = testScope.runTest {
         val statesFlow = MutableStateFlow<Map<String, ConnectionState>>(emptyMap())
         val strategyFlow = MutableStateFlow(com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS)
-        
+
         every { nearbyRepo.connectionStates } returns statesFlow
         every { nearbyRepo.scanStrategy } returns strategyFlow
         every { messageRepo.getLatestMessagePerConversation() } returns flowOf(emptyList())
-        every { deviceRepo.getAllDevices() }                    returns flowOf(emptyList())
+        every { deviceRepo.getAllDevices() } returns flowOf(emptyList())
 
         viewModel = createViewModel()
 
@@ -307,57 +335,57 @@ class HomeViewModelTest {
         // Give stateIn a chance to collect
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.SCANNING, viewModel.networkState.value) // initial state
-        
+
         // CONNECTING
         statesFlow.value = mapOf("ep-1" to ConnectionState.CONNECTING)
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.CONNECTING, viewModel.networkState.value)
-        
+
         // CONNECTED
         statesFlow.value = mapOf("ep-1" to ConnectionState.CONNECTED)
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.CONNECTED, viewModel.networkState.value)
-        
+
         // AUTHENTICATED
         statesFlow.value = mapOf("ep-1" to ConnectionState.AUTHENTICATED)
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.SECURE_ACTIVE, viewModel.networkState.value)
-        
+
         // DISCONNECTED -> SCANNING
         statesFlow.value = emptyMap()
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.SCANNING, viewModel.networkState.value)
-        
+
         // PAUSED
         strategyFlow.value = com.meshlink.app.domain.model.ScanStrategy.PAUSED
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.PAUSED, viewModel.networkState.value)
-        
+
         // RESUMED
         strategyFlow.value = com.meshlink.app.domain.model.ScanStrategy.CONTINUOUS
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.SCANNING, viewModel.networkState.value)
-        
+
         // reconnect
         statesFlow.value = mapOf("ep-1" to ConnectionState.CONNECTING)
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.CONNECTING, viewModel.networkState.value)
-        
+
         // a stale DISCONNECTED entry not counted
         statesFlow.value = mapOf("ep-1" to ConnectionState.CONNECTING, "ep-2" to ConnectionState.DISCONNECTED)
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.CONNECTING, viewModel.networkState.value)
-        
+
         // DISCOVERED while PAUSED
         statesFlow.value = emptyMap()
         strategyFlow.value = com.meshlink.app.domain.model.ScanStrategy.PAUSED
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.PAUSED, viewModel.networkState.value)
-        
+
         statesFlow.value = mapOf("ep-1" to ConnectionState.DISCOVERED, "ep-2" to ConnectionState.DISCONNECTED)
         testDispatcher.scheduler.runCurrent()
         assertEquals(MeshNetworkState.PAUSED, viewModel.networkState.value)
-        
+
         collectJob.cancel()
     }
 

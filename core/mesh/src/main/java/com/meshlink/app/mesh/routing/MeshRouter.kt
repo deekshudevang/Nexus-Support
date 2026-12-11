@@ -1,12 +1,15 @@
 package com.meshlink.app.mesh.routing
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
 import android.util.Base64
 import com.meshlink.app.crypto.cipher.EciesService
 import com.meshlink.app.crypto.cipher.EncryptionService
 import com.meshlink.app.crypto.session.SessionKeyStore
-import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.domain.model.MeshPacket.PacketType
+import com.meshlink.app.domain.model.Message
 import com.meshlink.app.domain.model.NodeStatus
 import com.meshlink.app.domain.model.PendingMessage
 import com.meshlink.app.domain.model.SosPacketData
@@ -15,22 +18,19 @@ import com.meshlink.app.domain.repository.MessageRepository
 import com.meshlink.app.domain.repository.PendingMessageRepository
 import com.meshlink.app.domain.repository.SosRepository
 import com.meshlink.app.domain.repository.UserProfileManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import timber.log.Timber
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
-import android.content.Context
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * Core mesh routing engine — pure logic, no Nearby transport calls.
@@ -104,7 +104,9 @@ class MeshRouter(
     )
 
     private val notificationManager: NotificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
     @Volatile private var isNearbyCached: Boolean = true
+
     @Volatile private var isMeshtasticCached: Boolean = false
     private val routerScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
 
@@ -131,15 +133,20 @@ class MeshRouter(
     private val isMeshtasticActive: Boolean
         get() = (settingsRepository?.useMeshtastic as? kotlinx.coroutines.flow.StateFlow<Boolean>)?.value ?: isMeshtasticCached
     companion object {
-        private const val PENDING_TTL_MS = 48 * 60 * 60 * 1_000L  // 48 hours
+        private const val PENDING_TTL_MS = 48 * 60 * 60 * 1_000L // 48 hours
+
         /** Bounded pending outbox capacity to avoid unbounded SQLite growth; lower-priority items evict first. */
         const val MAX_PENDING_QUEUE_SIZE = 100
+
         /** Minimum interval between accepted heartbeats from any single peer (anti-flood). */
         private const val HEARTBEAT_MIN_INTERVAL_MS = 5_000L
+
         /** Maximum number of unverified beacon alert records kept in memory to prevent exhaustion. */
         const val MAX_UNVERIFIED_BEACONS = 100
+
         /** Minimum interval between unverified beacon alerts from the same source hash (anti-flood). */
         const val BEACON_MIN_INTERVAL_PER_SOURCE_MS = 2_000L
+
         /** Sliding window limit: maximum unverified beacon alerts processed globally per minute. */
         const val MAX_BEACONS_PER_MINUTE_GLOBAL = 30
     }
@@ -180,9 +187,9 @@ class MeshRouter(
     suspend fun route(
         fromEndpointId: String,
         packet: MeshPacket,
-        connectedPeers: Map<String, String>    // endpointId → peerDeviceId
+        // endpointId → peerDeviceId
+        connectedPeers: Map<String, String>
     ): RoutingResult = withContext(Dispatchers.IO) {
-
         // PATH A: Unauthenticated BLE SOS Beacon
         // A beacon is unauthenticated and must never share a deduplication namespace with authenticated packets.
         if (fromEndpointId == "sos-beacon") {
@@ -291,9 +298,9 @@ class MeshRouter(
             return@withContext RoutingResult.Drop
         }
 
-        val isForMe       = packet.finalDestId == myDeviceId
-        val isBroadcast   = packet.isBroadcast
-        val needForward   = !isForMe  // broadcasts are always forwarded AND delivered
+        val isForMe = packet.finalDestId == myDeviceId
+        val isBroadcast = packet.isBroadcast
+        val needForward = !isForMe // broadcasts are always forwarded AND delivered
 
         // 3. Local delivery
         var localMessage: Message? = null
@@ -305,7 +312,9 @@ class MeshRouter(
         if (packet.type == PacketType.SOS) {
             val beaconKey = try {
                 org.json.JSONObject(packet.content).optString("beaconKey").ifEmpty { null }
-            } catch (_: Exception) { null }
+            } catch (_: Exception) {
+                null
+            }
 
             val originHash = com.meshlink.app.mesh.transport.SosBeaconCodec.crc32(packet.originId.toByteArray())
             val authRecord = AuthenticatedSosRecord(
@@ -336,12 +345,14 @@ class MeshRouter(
         // 4. Forward / flood
         val forwardTargets = mutableListOf<ForwardTarget>()
         if (needForward || isBroadcast) {
-            forwardTargets.addAll(buildForwardTargets(
-                packet          = packet,
-                fromEndpointId  = fromEndpointId,
-                connectedPeers  = connectedPeers,
-                isForMe         = isForMe
-            ))
+            forwardTargets.addAll(
+                buildForwardTargets(
+                    packet = packet,
+                    fromEndpointId = fromEndpointId,
+                    connectedPeers = connectedPeers,
+                    isForMe = isForMe
+                )
+            )
         }
 
         // 5. Generate ACK if we received a direct/routed message meant for us
@@ -369,11 +380,10 @@ class MeshRouter(
         }
 
         RoutingResult.Processed(
-            localMessage   = localMessage,
+            localMessage = localMessage,
             forwardTargets = forwardTargets
         )
     }
-
 
     /**
      * Encrypt and route an outgoing message from the local device.
@@ -389,13 +399,13 @@ class MeshRouter(
     suspend fun buildAndRoute(
         finalDestDeviceId: String,
         plaintext: String,
-        connectedPeers: Map<String, String>,   // endpointId → peerDeviceId
+        // endpointId → peerDeviceId
+        connectedPeers: Map<String, String>,
         timestamp: Long = System.currentTimeMillis()
     ): RoutingResult = withContext(Dispatchers.IO) {
-
-        val plaintextBytes    = plaintext.toByteArray(Charsets.UTF_8)
-        val messageId         = UUID.randomUUID().toString()
-        val localDisplayName  = userProfileManager.getDisplayName()
+        val plaintextBytes = plaintext.toByteArray(Charsets.UTF_8)
+        val messageId = UUID.randomUUID().toString()
+        val localDisplayName = userProfileManager.getDisplayName()
 
         val useNearby = isNearbyActive
         val useMeshtastic = isMeshtasticActive
@@ -409,40 +419,41 @@ class MeshRouter(
         if (directEndpoint != null) {
             val sessionKey = sessionKeyStore.getSessionKey(directEndpoint)
             if (sessionKey != null) {
-                val encryptedBytes   = encryptionService.encrypt(plaintextBytes, sessionKey)
+                val encryptedBytes = encryptionService.encrypt(plaintextBytes, sessionKey)
                 val encryptedContent = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
 
                 val packet = MeshPacket(
-                    senderId     = myDeviceId,
-                    receiverId   = finalDestDeviceId,
-                    content      = encryptedContent,
-                    timestamp    = timestamp,
-                    type         = PacketType.CHAT,
-                    messageId    = messageId,
-                    originId     = myDeviceId,
-                    finalDestId  = finalDestDeviceId,
-                    hopCount     = 0,
-                    maxHops      = 7,
-                    senderName   = localDisplayName
+                    senderId = myDeviceId,
+                    receiverId = finalDestDeviceId,
+                    content = encryptedContent,
+                    timestamp = timestamp,
+                    type = PacketType.CHAT,
+                    messageId = messageId,
+                    originId = myDeviceId,
+                    finalDestId = finalDestDeviceId,
+                    hopCount = 0,
+                    maxHops = 7,
+                    senderName = localDisplayName
                 )
 
                 // Persist plaintext (sender side)
                 messageRepository.insertMessage(
                     Message(
-                        id         = messageId,
-                        senderId   = myDeviceId,
+                        id = messageId,
+                        senderId = myDeviceId,
                         receiverId = finalDestDeviceId,
                         ciphertext = plaintextBytes,
-                        timestamp  = timestamp,
-                        delivered  = false,
+                        timestamp = timestamp,
+                        delivered = false,
                         senderName = localDisplayName,
-                        status     = 1 // 1 = SENT to network
+                        // 1 = SENT to network
+                        status = 1
                     )
                 )
 
                 seenMessageCache.markSeen(messageId)
                 return@withContext RoutingResult.Processed(
-                    localMessage   = null,
+                    localMessage = null,
                     forwardTargets = listOf(ForwardTarget(directEndpoint, packet, com.meshlink.app.mesh.transport.TransportType.NEARBY))
                 )
             }
@@ -454,25 +465,27 @@ class MeshRouter(
             val eciesContent = eciesService.encryptToBase64(plaintextBytes, destDevice.publicKey)
 
             val packet = MeshPacket(
-                senderId     = myDeviceId,
-                receiverId   = finalDestDeviceId,  // will be updated per-hop by forwarder
-                content      = eciesContent,
-                timestamp    = timestamp,
-                type         = PacketType.ROUTED_CHAT,
-                messageId    = messageId,
-                originId     = myDeviceId,
-                finalDestId  = finalDestDeviceId,
-                hopCount     = 0,
-                maxHops      = 7,
-                senderName   = localDisplayName
+                senderId = myDeviceId,
+                // will be updated per-hop by forwarder
+                receiverId = finalDestDeviceId,
+                content = eciesContent,
+                timestamp = timestamp,
+                type = PacketType.ROUTED_CHAT,
+                messageId = messageId,
+                originId = myDeviceId,
+                finalDestId = finalDestDeviceId,
+                hopCount = 0,
+                maxHops = 7,
+                senderName = localDisplayName
             )
 
             val forwardTargets = if (useNearby) {
                 buildForwardTargets(
-                    packet         = packet,
-                    fromEndpointId = null,       // no "from" for self-originated
+                    packet = packet,
+                    // no "from" for self-originated
+                    fromEndpointId = null,
                     connectedPeers = connectedPeers,
-                    isForMe        = false
+                    isForMe = false
                 ).toMutableList()
             } else {
                 mutableListOf()
@@ -487,15 +500,15 @@ class MeshRouter(
             // Persist plaintext on sender side (we know what we sent)
             messageRepository.insertMessage(
                 Message(
-                    id         = messageId,
-                    senderId   = myDeviceId,
+                    id = messageId,
+                    senderId = myDeviceId,
                     receiverId = finalDestDeviceId,
                     ciphertext = plaintextBytes,
-                    timestamp  = timestamp,
-                    delivered  = false,
+                    timestamp = timestamp,
+                    delivered = false,
                     senderName = localDisplayName,
                     routeHistory = packet.routeHistory,
-                    status     = initialStatus
+                    status = initialStatus
                 )
             )
 
@@ -508,7 +521,7 @@ class MeshRouter(
             }
 
             return@withContext RoutingResult.Processed(
-                localMessage   = null,
+                localMessage = null,
                 forwardTargets = forwardTargets
             )
         }
@@ -517,15 +530,11 @@ class MeshRouter(
         RoutingResult.UnknownDestination(finalDestDeviceId)
     }
 
-
     /**
      * Build a [PacketType.BROADCAST] packet originating from this device and flood it.
      * The broadcast is also delivered locally (creates a system message in Room).
      */
-    fun buildBroadcast(
-        content: String,
-        connectedPeers: Map<String, String>
-    ): RoutingResult {
+    fun buildBroadcast(content: String, connectedPeers: Map<String, String>): RoutingResult {
         val useNearby = isNearbyActive
         val useMeshtastic = isMeshtasticActive
 
@@ -533,22 +542,24 @@ class MeshRouter(
         seenMessageCache.markSeen(messageId)
 
         val packet = MeshPacket(
-            senderId    = myDeviceId,
-            receiverId  = MeshPacket.BROADCAST_DEST,
-            content     = content,
-            timestamp   = System.currentTimeMillis(),
-            type        = PacketType.BROADCAST,
-            messageId   = messageId,
-            originId    = myDeviceId,
+            senderId = myDeviceId,
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = content,
+            timestamp = System.currentTimeMillis(),
+            type = PacketType.BROADCAST,
+            messageId = messageId,
+            originId = myDeviceId,
             finalDestId = MeshPacket.BROADCAST_DEST,
-            hopCount    = 0,
-            maxHops     = 10,
-            senderName  = userProfileManager.getDisplayName()
+            hopCount = 0,
+            maxHops = 10,
+            senderName = userProfileManager.getDisplayName()
         )
 
         val targets = mutableListOf<ForwardTarget>()
         if (useNearby) {
-            targets.addAll(connectedPeers.keys.map { ep -> ForwardTarget(ep, packet, com.meshlink.app.mesh.transport.TransportType.NEARBY) })
+            targets.addAll(
+                connectedPeers.keys.map { ep -> ForwardTarget(ep, packet, com.meshlink.app.mesh.transport.TransportType.NEARBY) }
+            )
         }
         if (useMeshtastic) {
             targets.add(ForwardTarget("meshtastic", packet, com.meshlink.app.mesh.transport.TransportType.MESHTASTIC))
@@ -556,45 +567,44 @@ class MeshRouter(
         return RoutingResult.Processed(localMessage = null, forwardTargets = targets)
     }
 
-    fun buildSos(
-        content: String,
-        connectedPeers: Map<String, String>
-    ): RoutingResult {
+    fun buildSos(content: String, connectedPeers: Map<String, String>): RoutingResult {
         val useNearby = isNearbyActive
         val useMeshtastic = isMeshtasticActive
 
         val parsedId = try {
             org.json.JSONObject(content).optString("uuid").ifEmpty { null }
-        } catch (_: Exception) { null }
+        } catch (_: Exception) {
+            null
+        }
         val messageId = parsedId ?: UUID.randomUUID().toString()
         seenMessageCache.markSeen(messageId)
 
         val packet = MeshPacket(
-            senderId    = myDeviceId,
-            receiverId  = MeshPacket.BROADCAST_DEST,
-            content     = content,
-            timestamp   = System.currentTimeMillis(),
-            type        = PacketType.SOS,
-            messageId   = messageId,
-            originId    = myDeviceId,
+            senderId = myDeviceId,
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = content,
+            timestamp = System.currentTimeMillis(),
+            type = PacketType.SOS,
+            messageId = messageId,
+            originId = myDeviceId,
             finalDestId = MeshPacket.BROADCAST_DEST,
-            hopCount    = 0,
-            maxHops     = 10,
-            priority    = 10,
-            senderName  = userProfileManager.getDisplayName()
+            hopCount = 0,
+            maxHops = 10,
+            priority = 10,
+            senderName = userProfileManager.getDisplayName()
         )
 
         // Local persist
         val msg = com.meshlink.app.domain.model.Message(
-            id         = messageId,
-            senderId   = myDeviceId,
+            id = messageId,
+            senderId = myDeviceId,
             receiverId = MeshPacket.BROADCAST_DEST,
             ciphertext = content.toByteArray(Charsets.UTF_8),
-            timestamp  = packet.timestamp,
-            delivered  = false,
+            timestamp = packet.timestamp,
+            delivered = false,
             senderName = packet.senderName,
-            status     = 1,
-            isSos      = true
+            status = 1,
+            isSos = true
         )
         kotlinx.coroutines.runBlocking {
             messageRepository.insertMessage(msg)
@@ -604,7 +614,9 @@ class MeshRouter(
 
         val targets = mutableListOf<ForwardTarget>()
         if (useNearby) {
-            targets.addAll(connectedPeers.keys.map { ep -> ForwardTarget(ep, packet, com.meshlink.app.mesh.transport.TransportType.NEARBY) })
+            targets.addAll(
+                connectedPeers.keys.map { ep -> ForwardTarget(ep, packet, com.meshlink.app.mesh.transport.TransportType.NEARBY) }
+            )
         }
         if (useMeshtastic) {
             targets.add(ForwardTarget("meshtastic", packet, com.meshlink.app.mesh.transport.TransportType.MESHTASTIC))
@@ -612,10 +624,7 @@ class MeshRouter(
         return RoutingResult.Processed(localMessage = null, forwardTargets = targets)
     }
 
-    fun buildHeartbeat(
-        battery: Int,
-        connectedPeers: Map<String, String>
-    ): RoutingResult {
+    fun buildHeartbeat(battery: Int, connectedPeers: Map<String, String>): RoutingResult {
         val messageId = UUID.randomUUID().toString()
         seenMessageCache.markSeen(messageId)
 
@@ -628,44 +637,43 @@ class MeshRouter(
         val content = json.toString()
 
         val packet = MeshPacket(
-            senderId    = myDeviceId,
-            receiverId  = MeshPacket.BROADCAST_DEST,
-            content     = content,
-            timestamp   = System.currentTimeMillis(),
-            type        = PacketType.HEARTBEAT,
-            messageId   = messageId,
-            originId    = myDeviceId,
+            senderId = myDeviceId,
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = content,
+            timestamp = System.currentTimeMillis(),
+            type = PacketType.HEARTBEAT,
+            messageId = messageId,
+            originId = myDeviceId,
             finalDestId = MeshPacket.BROADCAST_DEST,
-            hopCount    = 0,
-            maxHops     = 2, // Only propagate 1-2 hops to save battery
-            priority    = 0,
-            senderName  = userProfileManager.getDisplayName()
+            hopCount = 0,
+            // Only propagate 1-2 hops to save battery
+            maxHops = 2,
+            priority = 0,
+            senderName = userProfileManager.getDisplayName()
         )
 
         val targets = connectedPeers.keys.map { ep -> ForwardTarget(ep, packet) }
         return RoutingResult.Processed(localMessage = null, forwardTargets = targets)
     }
 
-    fun buildLocationSync(
-        content: String,
-        connectedPeers: Map<String, String>
-    ): RoutingResult {
+    fun buildLocationSync(content: String, connectedPeers: Map<String, String>): RoutingResult {
         val messageId = UUID.randomUUID().toString()
         seenMessageCache.markSeen(messageId)
 
         val packet = MeshPacket(
-            senderId    = myDeviceId,
-            receiverId  = MeshPacket.BROADCAST_DEST,
-            content     = content,
-            timestamp   = System.currentTimeMillis(),
-            type        = PacketType.LOCATION_SYNC,
-            messageId   = messageId,
-            originId    = myDeviceId,
+            senderId = myDeviceId,
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = content,
+            timestamp = System.currentTimeMillis(),
+            type = PacketType.LOCATION_SYNC,
+            messageId = messageId,
+            originId = myDeviceId,
             finalDestId = MeshPacket.BROADCAST_DEST,
-            hopCount    = 0,
-            maxHops     = 5, // Location events have lower TTL to prevent stale flooding
-            priority    = 2,
-            senderName  = userProfileManager.getDisplayName()
+            hopCount = 0,
+            // Location events have lower TTL to prevent stale flooding
+            maxHops = 5,
+            priority = 2,
+            senderName = userProfileManager.getDisplayName()
         )
 
         val targets = connectedPeers.keys.map { ep -> ForwardTarget(ep, packet) }
@@ -676,10 +684,7 @@ class MeshRouter(
      * Build a [PacketType.STATUS_UPDATE] packet to announce this node's role and resources.
      * Inspired by RescueMesh-1's community dashboard resource coordination.
      */
-    fun buildStatusUpdate(
-        nodeStatus: NodeStatus,
-        connectedPeers: Map<String, String>
-    ): RoutingResult {
+    fun buildStatusUpdate(nodeStatus: NodeStatus, connectedPeers: Map<String, String>): RoutingResult {
         val messageId = UUID.randomUUID().toString()
         seenMessageCache.markSeen(messageId)
 
@@ -687,24 +692,23 @@ class MeshRouter(
         routingTable.updateNodeStatus(nodeStatus)
 
         val packet = MeshPacket(
-            senderId    = myDeviceId,
-            receiverId  = MeshPacket.BROADCAST_DEST,
-            content     = nodeStatus.toJson(),
-            timestamp   = System.currentTimeMillis(),
-            type        = PacketType.STATUS_UPDATE,
-            messageId   = messageId,
-            originId    = myDeviceId,
+            senderId = myDeviceId,
+            receiverId = MeshPacket.BROADCAST_DEST,
+            content = nodeStatus.toJson(),
+            timestamp = System.currentTimeMillis(),
+            type = PacketType.STATUS_UPDATE,
+            messageId = messageId,
+            originId = myDeviceId,
             finalDestId = MeshPacket.BROADCAST_DEST,
-            hopCount    = 0,
-            maxHops     = 5,
-            priority    = 1,
-            senderName  = userProfileManager.getDisplayName()
+            hopCount = 0,
+            maxHops = 5,
+            priority = 1,
+            senderName = userProfileManager.getDisplayName()
         )
 
         val targets = connectedPeers.keys.map { ep -> ForwardTarget(ep, packet) }
         return RoutingResult.Processed(localMessage = null, forwardTargets = targets)
     }
-
 
     /**
      * Called when a new peer connects. Returns [ForwardTarget]s for any queued messages
@@ -712,9 +716,7 @@ class MeshRouter(
      *
      * [NearbyRepositoryImpl] calls this after every successful handshake.
      */
-    suspend fun flushPendingQueue(
-        connectedPeers: Map<String, String>
-    ): List<ForwardTarget> = withContext(Dispatchers.IO) {
+    suspend fun flushPendingQueue(connectedPeers: Map<String, String>): List<ForwardTarget> = withContext(Dispatchers.IO) {
         val allPending = pendingMessageRepository.getAllPending()
         if (allPending.isEmpty()) return@withContext emptyList()
 
@@ -725,7 +727,7 @@ class MeshRouter(
             // Can any connected peer forward this to its destination?
             val nextHop = findNextHop(packet.finalDestId, connectedPeers)
             if (nextHop != null) {
-                val refreshed = packet.copy(hopCount = 0)  // reset TTL on re-send
+                val refreshed = packet.copy(hopCount = 0) // reset TTL on re-send
                 targets.add(ForwardTarget(nextHop, refreshed, pendingMessageId = pending.id))
                 Timber.i("MeshRouter: flushing pending ${packet.messageId} -> $nextHop (awaiting transport send before dequeue)")
             } else if (packet.priority >= 10 || packet.type == PacketType.SOS) {
@@ -743,19 +745,18 @@ class MeshRouter(
         targets
     }
 
-
     private suspend fun decryptAndPersist(packet: MeshPacket): Message? {
         return when (packet.type) {
             PacketType.CHAT -> {
                 // AES-256-GCM via session key with origin sender
                 val originEndpoint = findEndpointForDevice(packet.originId)
-                val sessionKey     = originEndpoint?.let { sessionKeyStore.getSessionKey(it) }
+                val sessionKey = originEndpoint?.let { sessionKeyStore.getSessionKey(it) }
                 if (sessionKey == null) {
                     Timber.w("MeshRouter: no session key for CHAT from ${packet.originId}")
                     return null
                 }
                 val encryptedBytes = Base64.decode(packet.content, Base64.NO_WRAP)
-                val plaintext      = encryptionService.decrypt(encryptedBytes, sessionKey) ?: run {
+                val plaintext = encryptionService.decrypt(encryptedBytes, sessionKey) ?: run {
                     Timber.w("MeshRouter: AES-GCM decrypt failed for msg=${packet.messageId}")
                     return null
                 }
@@ -825,18 +826,19 @@ class MeshRouter(
                 return null
             }
 
-            else -> null  // HANDSHAKE not routed through MeshRouter
+            else -> null // HANDSHAKE not routed through MeshRouter
         }
     }
 
     private suspend fun persistAndReturn(packet: MeshPacket, plaintext: ByteArray): Message {
         val msg = Message(
-            id         = packet.messageId,
-            senderId   = packet.originId,
+            id = packet.messageId,
+            senderId = packet.originId,
             receiverId = myDeviceId,
-            ciphertext = plaintext,     // stored as plaintext for UI display (at-rest = disk encryption)
-            timestamp  = packet.timestamp,
-            delivered  = true,
+            // stored as plaintext for UI display (at-rest = disk encryption)
+            ciphertext = plaintext,
+            timestamp = packet.timestamp,
+            delivered = true,
             senderName = packet.senderName,
             routeHistory = packet.routeHistory,
             isSos = packet.type == PacketType.SOS
@@ -973,9 +975,10 @@ class MeshRouter(
     ): List<ForwardTarget> {
         // Build forwarded packet — increment hopCount, append self to routeHistory
         val forwardedPacket = packet.copy(
-            hopCount     = packet.hopCount + 1,
+            hopCount = packet.hopCount + 1,
             routeHistory = packet.routeHistory + myDeviceId,
-            senderId     = myDeviceId   // we are the current hop sender
+            // we are the current hop sender
+            senderId = myDeviceId
         )
 
         val targets = if (packet.isBroadcast) {
@@ -1012,10 +1015,7 @@ class MeshRouter(
         return targets
     }
 
-    private fun findNextHop(
-        finalDestDeviceId: String,
-        connectedPeers: Map<String, String>
-    ): String? {
+    private fun findNextHop(finalDestDeviceId: String, connectedPeers: Map<String, String>): String? {
         // 1. Direct connection — best possible route
         val directEp = connectedPeers.entries.firstOrNull { it.value == finalDestDeviceId }?.key
         if (directEp != null) return directEp
@@ -1035,7 +1035,7 @@ class MeshRouter(
         // MeshRouter.route() receives connectedPeers directly — used only for outgoing buildAndRoute.
         // For incoming CHAT packets, the session key is keyed by endpointId of the immediate sender.
         // Since CHAT is only used for direct connections (hopCount == 0), fromEndpointId == origin endpoint.
-        return null  // Handled by the caller who has fromEndpointId context
+        return null // Handled by the caller who has fromEndpointId context
     }
 
     private suspend fun enqueuePending(packet: MeshPacket, targetDeviceId: String, now: Long) {
@@ -1056,22 +1056,30 @@ class MeshRouter(
             )
             if (victim != null && victim.priority < 10 && victim.priority <= packet.priority) {
                 pendingMessageRepository.remove(victim.id)
-                Timber.w("MeshRouter: Pending queue at capacity ($MAX_PENDING_QUEUE_SIZE); evicted id=${victim.id} (prio=${victim.priority})")
+                Timber.w(
+                    "MeshRouter: Pending queue at capacity ($MAX_PENDING_QUEUE_SIZE); evicted id=${victim.id} (prio=${victim.priority})"
+                )
             } else if (packet.priority >= 10) {
-                Timber.w("MeshRouter: Pending queue full of protected P10+ SOS entries (${currentQueue.size}); allowing overflow for ${packet.messageId}")
+                Timber.w(
+                    "MeshRouter: Pending queue full of protected P10+ SOS entries " +
+                        "(${currentQueue.size}); allowing overflow for ${packet.messageId}"
+                )
             } else {
-                Timber.w("MeshRouter: Dropping low-priority packet ${packet.messageId} (prio=${packet.priority}); queue full of higher-priority traffic")
+                Timber.w(
+                    "MeshRouter: Dropping low-priority packet ${packet.messageId} (prio=${packet.priority}); " +
+                        "queue full of higher-priority traffic"
+                )
                 return
             }
         }
         pendingMessageRepository.enqueue(
             PendingMessage(
-                id             = UUID.randomUUID().toString(),
-                packetJson     = packet.toJson(),
+                id = UUID.randomUUID().toString(),
+                packetJson = packet.toJson(),
                 targetDeviceId = targetDeviceId,
-                enqueuedAt     = now,
-                expiresAt      = now + PENDING_TTL_MS,
-                priority       = packet.priority
+                enqueuedAt = now,
+                expiresAt = now + PENDING_TTL_MS,
+                priority = packet.priority
             )
         )
         Timber.i("MeshRouter: queued pending message for $targetDeviceId prio=${packet.priority} (expires in 48h)")
@@ -1085,7 +1093,6 @@ class MeshRouter(
     }
 }
 
-
 /** Represents what [NearbyRepositoryImpl] should do after [MeshRouter] processes a packet. */
 sealed class RoutingResult {
     /** Silently discard — duplicate or TTL exceeded. */
@@ -1093,8 +1100,10 @@ sealed class RoutingResult {
 
     /** Normal outcome: optional local delivery + zero or more forward targets. */
     data class Processed(
-        val localMessage: Message?,              // non-null = emit to UI
-        val forwardTargets: List<ForwardTarget>  // list of Nearby sends to execute
+        // non-null = emit to UI
+        val localMessage: Message?,
+        // list of Nearby sends to execute
+        val forwardTargets: List<ForwardTarget>
     ) : RoutingResult()
 
     /** Enqueued for store-and-forward delivery. */
@@ -1108,9 +1117,8 @@ data class ForwardTarget(
     val endpointId: String,
     val packet: MeshPacket,
     val transportType: com.meshlink.app.mesh.transport.TransportType = com.meshlink.app.mesh.transport.TransportType.NEARBY,
-    val pendingMessageId: String? = null,
+    val pendingMessageId: String? = null
 )
-
 
 private fun MeshPacket.toJson(): String {
     val sb = StringBuilder()
@@ -1128,27 +1136,28 @@ private fun MeshPacket.toJson(): String {
 private fun String.toMeshPacketOrNull(): MeshPacket? = try {
     val j = org.json.JSONObject(this)
     val histArray = j.optJSONArray("routeHistory")
-    val history   = buildList {
+    val history = buildList {
         if (histArray != null) for (i in 0 until histArray.length()) add(histArray.getString(i))
     }
     val type = MeshPacket.PacketType.valueOf(j.optString("type", "CHAT"))
     val defaultPriority = if (type == MeshPacket.PacketType.SOS) 10 else 0
     MeshPacket(
-        messageId    = j.optString("messageId", java.util.UUID.randomUUID().toString()),
-        senderId     = j.getString("senderId"),
-        receiverId   = j.getString("receiverId"),
-        content      = j.getString("content"),
-        timestamp    = j.getLong("timestamp"),
-        type         = type,
-        originId     = j.optString("originId", j.getString("senderId")),
-        finalDestId  = j.optString("finalDestId", j.getString("receiverId")),
-        hopCount     = j.optInt("hopCount", 0),
-        maxHops      = j.optInt("maxHops", 7),
-        priority     = j.optInt("priority", defaultPriority),
+        messageId = j.optString("messageId", java.util.UUID.randomUUID().toString()),
+        senderId = j.getString("senderId"),
+        receiverId = j.getString("receiverId"),
+        content = j.getString("content"),
+        timestamp = j.getLong("timestamp"),
+        type = type,
+        originId = j.optString("originId", j.getString("senderId")),
+        finalDestId = j.optString("finalDestId", j.getString("receiverId")),
+        hopCount = j.optInt("hopCount", 0),
+        maxHops = j.optInt("maxHops", 7),
+        priority = j.optInt("priority", defaultPriority),
         routeHistory = history,
-        senderName   = j.optString("senderName", "")
+        senderName = j.optString("senderName", "")
     )
 } catch (e: Exception) {
+    Timber.d(e, "Ignoring malformed MeshPacket JSON")
     null
 }
 
@@ -1159,7 +1168,9 @@ private fun String.toNodeStatusOrNull(): NodeStatus? = try {
         displayName = j.optString("displayName", ""),
         role = try {
             com.meshlink.app.domain.model.NodeRole.valueOf(j.optString("role", "SURVIVOR"))
-        } catch (_: Exception) { com.meshlink.app.domain.model.NodeRole.SURVIVOR },
+        } catch (_: Exception) {
+            com.meshlink.app.domain.model.NodeRole.SURVIVOR
+        },
         batteryLevel = j.optInt("batteryLevel", 100),
         hasWater = j.optBoolean("hasWater", false),
         hasFood = j.optBoolean("hasFood", false),
@@ -1171,5 +1182,6 @@ private fun String.toNodeStatusOrNull(): NodeStatus? = try {
         timestamp = j.optLong("timestamp", System.currentTimeMillis())
     )
 } catch (e: Exception) {
+    Timber.d(e, "Ignoring malformed NodeStatus JSON")
     null
 }

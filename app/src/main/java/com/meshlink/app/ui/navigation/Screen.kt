@@ -8,94 +8,96 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface Screen {
+    val route: String
+
     /** Bottom-tab: Conversation list */
     @Serializable
     data object Home : Screen {
-        val route: String = "home"
+        override val route: String get() = "home"
     }
 
     /** Bottom-tab: Emergency device discovery */
     @Serializable
     data object Discovery : Screen {
-        val route: String = "discovery"
+        override val route: String get() = "discovery"
     }
 
     /** Bottom-tab: SOS / emergency broadcast */
     @Serializable
     data object Sos : Screen {
-        val route: String = "sos"
+        override val route: String get() = "sos"
     }
 
     /** Bottom-tab: Live Mesh Map */
     @Serializable
     data object Map : Screen {
-        val route: String = "map"
+        override val route: String get() = "map"
     }
 
     /** Full-screen: Medical profile */
     @Serializable
     data object MedicalProfile : Screen {
-        val route: String = "medical_profile"
+        override val route: String get() = "medical_profile"
     }
 
     /** Full-screen: App and mesh settings */
     @Serializable
     data object Settings : Screen {
-        val route: String = "settings"
+        override val route: String get() = "settings"
     }
 
     /** Full-screen: Broadcast message to all peers */
     @Serializable
     data object Broadcast : Screen {
-        val route: String = "broadcast"
+        override val route: String get() = "broadcast"
     }
 
     /** Full-screen: Diagnostics */
     @Serializable
     data object Diagnostics : Screen {
-        val route: String = "diagnostics"
+        override val route: String get() = "diagnostics"
     }
-    
+
     /** Full-screen: Debug Dashboard for QA testers */
     @Serializable
     data object DebugDashboard : Screen {
-        val route: String = "debug_dashboard"
+        override val route: String get() = "debug_dashboard"
     }
-    
+
     /** Full-screen: Map Download UI */
     @Serializable
     data object MapDownload : Screen {
-        val route: String = "map_download"
+        override val route: String get() = "map_download"
     }
 
     /** Full-screen: Emergency Guide Knowledge Base */
     @Serializable
     data object EmergencyGuide : Screen {
-        val route: String = "emergency_guide"
+        override val route: String get() = "emergency_guide"
     }
 
     /** Full-screen: Mesh Node Dashboard */
     @Serializable
     data object NodeDashboard : Screen {
-        val route: String = "node_dashboard"
+        override val route: String get() = "node_dashboard"
     }
 
     /** Full-screen: AI Assistant (Voice + RAG) */
     @Serializable
     data object AiAssistant : Screen {
-        val route: String = "ai_assistant"
+        override val route: String get() = "ai_assistant"
     }
 
     /** Full-screen: Tactical assignments / field dispatch */
     @Serializable
     data object Assignments : Screen {
-        val route: String = "assignments"
+        override val route: String get() = "assignments"
     }
 
     /** Full-screen: Mobile Admin & Command Dashboard */
     @Serializable
     data object AdminDashboard : Screen {
-        val route: String = "admin_dashboard"
+        override val route: String get() = "admin_dashboard"
     }
 
     /** Full-screen: Individual chat with type-safe parameters */
@@ -104,10 +106,11 @@ sealed interface Screen {
         val deviceId: String,
         val deviceName: String
     ) : Screen {
+        override val route: String get() = "chat/$deviceId/$deviceName"
+
         companion object {
-            const val routePattern = "chat/{deviceId}/{deviceName}"
-            fun createRoute(deviceId: String, deviceName: String): Chat =
-                Chat(deviceId = deviceId, deviceName = deviceName)
+            const val ROUTE_PATTERN = "chat/{deviceId}/{deviceName}"
+            fun createRoute(deviceId: String, deviceName: String): Chat = Chat(deviceId = deviceId, deviceName = deviceName)
         }
     }
 }

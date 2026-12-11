@@ -54,12 +54,7 @@ import java.util.Locale
 import kotlin.math.floor
 
 @Composable
-internal fun IncidentMapPreviewBox(
-    latitude: Double,
-    longitude: Double,
-    label: String,
-    modifier: Modifier = Modifier
-) {
+internal fun IncidentMapPreviewBox(latitude: Double, longitude: Double, label: String, modifier: Modifier = Modifier) {
     val snappedCell = remember(latitude, longitude) {
         "cell_${floor(latitude / 0.08).toInt()}_${floor(longitude / 0.08).toInt()}"
     }
@@ -133,13 +128,10 @@ internal fun IncidentMapPreviewBox(
 }
 
 @Composable
-internal fun DeviceManagementCard(
-    device: DeviceSummaryDto,
-    onUpdateStatus: (String) -> Unit
-) {
+internal fun DeviceManagementCard(device: DeviceSummaryDto, onUpdateStatus: (String) -> Unit) {
     val formatter = remember { SimpleDateFormat("MMM dd HH:mm", Locale.getDefault()) }
     val neverLabel = stringResource(R.string.common_never)
-    val lastSeenLabel = device.last_seen_at?.let {
+    val lastSeenLabel = device.lastSeenAt?.let {
         val ms = if (it < 1_000_000_000_000L) it * 1000 else it
         formatter.format(Date(ms))
     } ?: neverLabel
@@ -154,7 +146,7 @@ internal fun DeviceManagementCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = device.device_id,
+                        text = device.deviceId,
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
@@ -204,11 +196,7 @@ internal fun DeviceManagementCard(
 }
 
 @Composable
-internal fun UserManagementCard(
-    user: AdminUserDto,
-    onChangeRole: (String) -> Unit,
-    onToggleActive: (Boolean) -> Unit
-) {
+internal fun UserManagementCard(user: AdminUserDto, onChangeRole: (String) -> Unit, onToggleActive: (Boolean) -> Unit) {
     val roles = listOf("operator", "dispatcher", "commander", "viewer", "auditor")
     NexusCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -220,7 +208,7 @@ internal fun UserManagementCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(user.username, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     val activeText = stringResource(
-                        if (user.is_active) R.string.admin_user_active else R.string.admin_user_suspended
+                        if (user.isActive) R.string.admin_user_active else R.string.admin_user_suspended
                     )
                     Text(
                         text = stringResource(R.string.admin_user_role_status, user.role.uppercase(), activeText),
@@ -230,10 +218,10 @@ internal fun UserManagementCard(
                     )
                 }
                 OutlinedButton(
-                    onClick = { onToggleActive(!user.is_active) },
+                    onClick = { onToggleActive(!user.isActive) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text(stringResource(if (user.is_active) R.string.admin_suspend else R.string.admin_activate))
+                    Text(stringResource(if (user.isActive) R.string.admin_suspend else R.string.admin_activate))
                 }
             }
             Row(
@@ -256,7 +244,7 @@ internal fun UserManagementCard(
 @Composable
 internal fun AuditLogRowCard(log: AuditLogDto) {
     val formatter = remember { SimpleDateFormat("MMM dd HH:mm:ss", Locale.getDefault()) }
-    val ms = if (log.created_at < 1_000_000_000_000L) log.created_at * 1000 else log.created_at
+    val ms = if (log.createdAt < 1_000_000_000_000L) log.createdAt * 1000 else log.createdAt
     NexusCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -264,7 +252,7 @@ internal fun AuditLogRowCard(log: AuditLogDto) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = log.event_type,
+                    text = log.eventType,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -279,9 +267,9 @@ internal fun AuditLogRowCard(log: AuditLogDto) {
             Text(
                 text = stringResource(
                     R.string.admin_audit_actor_target,
-                    log.actor_id ?: "-",
-                    log.target_type ?: "-",
-                    log.target_id ?: "-"
+                    log.actorId ?: "-",
+                    log.targetType ?: "-",
+                    log.targetId ?: "-"
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace

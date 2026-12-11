@@ -1,10 +1,9 @@
 package com.meshlink.app.mesh.routing
 
 import com.meshlink.app.mesh.util.BloomFilterDedup
-import timber.log.Timber
 import java.io.File
-import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * Hybrid deduplication cache for mesh packet loop prevention.
@@ -30,8 +29,8 @@ class SeenMessageCache(
     constructor(clock: () -> Long) : this(clock, null)
 
     companion object {
-        private const val LRU_CAPACITY   = 200
-        private const val DEFAULT_TTL_MS = 10 * 60 * 1_000L  // 10 minutes
+        private const val LRU_CAPACITY = 200
+        private const val DEFAULT_TTL_MS = 10 * 60 * 1_000L // 10 minutes
     }
 
     private val bloomFilter = BloomFilterDedup(expectedInsertions = 10_000, falsePositiveRate = 0.01)
@@ -39,10 +38,11 @@ class SeenMessageCache(
     private data class Entry(val seenAt: Long)
 
     private val lruCache = object : LinkedHashMap<String, Entry>(
-        LRU_CAPACITY + 1, 0.75f, false
+        LRU_CAPACITY + 1,
+        0.75f,
+        false
     ) {
-        override fun removeEldestEntry(eldest: Map.Entry<String, Entry>): Boolean =
-            size > LRU_CAPACITY
+        override fun removeEldestEntry(eldest: Map.Entry<String, Entry>): Boolean = size > LRU_CAPACITY
     }
 
     init {
@@ -105,7 +105,7 @@ class SeenMessageCache(
                 return true
             }
         }
-        
+
         if (isCritical) {
             return false
         }

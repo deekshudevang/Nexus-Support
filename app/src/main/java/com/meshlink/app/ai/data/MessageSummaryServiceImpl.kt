@@ -3,7 +3,6 @@ package com.meshlink.app.ai.data
 import com.meshlink.app.ai.domain.LocalAiEngine
 import com.meshlink.app.ai.domain.MessageSummaryService
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
-import com.meshlink.app.ai.model.AiError
 import com.meshlink.app.ai.model.AiResult
 import com.meshlink.app.ai.rag.RagConstants
 import com.meshlink.app.ai.security.AiSafetyGuard

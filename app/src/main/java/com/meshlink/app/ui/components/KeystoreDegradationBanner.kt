@@ -31,10 +31,7 @@ import com.meshlink.app.crypto.storage.KeystoreSecurityStatus
  * is unavailable and Tink has fallen back to a software-only keyset.
  */
 @Composable
-fun KeystoreDegradationBanner(
-    status: KeystoreSecurityStatus,
-    modifier: Modifier = Modifier
-) {
+fun KeystoreDegradationBanner(status: KeystoreSecurityStatus, modifier: Modifier = Modifier) {
     if (!status.isDegraded) return
 
     Surface(

@@ -3,13 +3,21 @@ package com.meshlink.app.mesh.transport
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
-import android.bluetooth.le.*
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.ParcelUuid
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import timber.log.Timber
-import java.util.UUID
 
 /**
  * BLE advertiser/scanner for passive SOS beacon broadcasting.
@@ -39,7 +47,9 @@ class SosBeaconAdvertiser(private val context: Context) {
     val detectedBeacons: SharedFlow<SosBeaconCodec.SosBeacon> = _detectedBeacons
 
     @Volatile private var isAdvertising = false
+
     @Volatile private var lastAdvertisedPayload: ByteArray? = null
+
     @Volatile private var suspendedPayload: ByteArray? = null
 
     private val advertiseCallback = object : AdvertiseCallback() {

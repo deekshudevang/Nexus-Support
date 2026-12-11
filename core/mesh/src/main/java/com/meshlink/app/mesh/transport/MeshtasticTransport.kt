@@ -1,7 +1,6 @@
 package com.meshlink.app.mesh.transport
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -10,6 +9,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
@@ -20,6 +20,10 @@ import com.geeksville.mesh.Portnums
 import com.google.protobuf.ByteString
 import com.meshlink.app.domain.model.MeshPacket
 import com.meshlink.app.mesh.util.toMeshPacket
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,10 +40,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.UUID
 
 /**
  * Interface representing the hardware transport for Meshtastic nodes.
@@ -71,9 +71,9 @@ fun deterministicNodeId(id: String): Int {
     val md = MessageDigest.getInstance("SHA-256")
     val digest = md.digest(id.toByteArray(StandardCharsets.UTF_8))
     return (digest[0].toInt() and 0xFF shl 24) or
-           (digest[1].toInt() and 0xFF shl 16) or
-           (digest[2].toInt() and 0xFF shl 8) or
-           (digest[3].toInt() and 0xFF)
+        (digest[1].toInt() and 0xFF shl 16) or
+        (digest[2].toInt() and 0xFF shl 8) or
+        (digest[3].toInt() and 0xFF)
 }
 
 /**
@@ -84,9 +84,9 @@ fun deterministicMessageId(id: String): Int {
         val bytes = ByteArray(4)
         SecureRandom().nextBytes(bytes)
         return (bytes[0].toInt() and 0xFF shl 24) or
-               (bytes[1].toInt() and 0xFF shl 16) or
-               (bytes[2].toInt() and 0xFF shl 8) or
-               (bytes[3].toInt() and 0xFF)
+            (bytes[1].toInt() and 0xFF shl 16) or
+            (bytes[2].toInt() and 0xFF shl 8) or
+            (bytes[3].toInt() and 0xFF)
     }
     id.toLongOrNull()?.let { return it.toInt() }
     return deterministicNodeId(id)
@@ -223,6 +223,7 @@ class MeshtasticBleTransport(
     override val incomingPackets: SharedFlow<MeshPacket> = _incomingPackets.asSharedFlow()
 
     private val writeMutex = Mutex()
+
     @Volatile
     private var pendingWriteDeferred: CompletableDeferred<Boolean>? = null
     private val descriptorLock = Any()
@@ -232,7 +233,11 @@ class MeshtasticBleTransport(
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
             result?.device?.let { device ->
-                val deviceName = try { device.name } catch (_: SecurityException) { null }
+                val deviceName = try {
+                    device.name
+                } catch (_: SecurityException) {
+                    null
+                }
                 if (deviceName?.contains("Meshtastic", ignoreCase = true) == true) {
                     Timber.i("Found Meshtastic device: $deviceName [${device.address}]")
                     stopScanning()
@@ -321,11 +326,7 @@ class MeshtasticBleTransport(
             }
         }
 
-        override fun onDescriptorWrite(
-            gatt: BluetoothGatt,
-            descriptor: BluetoothGattDescriptor,
-            status: Int
-        ) {
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Timber.w("Meshtastic descriptor write failed uuid=${descriptor.uuid} status=$status")
             }
@@ -343,11 +344,7 @@ class MeshtasticBleTransport(
         }
 
         // Android 13+ (API 33+) callback for characteristic changes
-        override fun onCharacteristicChanged(
-            gatt: BluetoothGatt,
-            characteristic: BluetoothGattCharacteristic,
-            value: ByteArray
-        ) {
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
             handleCharacteristicUpdate(gatt, characteristic.uuid, value)
         }
 
@@ -359,12 +356,7 @@ class MeshtasticBleTransport(
         }
 
         // Android 13+ (API 33+) callback for characteristic reads
-        override fun onCharacteristicRead(
-            gatt: BluetoothGatt,
-            characteristic: BluetoothGattCharacteristic,
-            value: ByteArray,
-            status: Int
-        ) {
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 handleCharacteristicUpdate(gatt, characteristic.uuid, value)
             }
@@ -379,11 +371,7 @@ class MeshtasticBleTransport(
             }
         }
 
-        override fun onCharacteristicWrite(
-            gatt: BluetoothGatt,
-            characteristic: BluetoothGattCharacteristic,
-            status: Int
-        ) {
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             val success = (status == BluetoothGatt.GATT_SUCCESS)
             Timber.d("Meshtastic onCharacteristicWrite uuid=${characteristic.uuid} status=$status success=$success")
             val deferred = pendingWriteDeferred
@@ -479,7 +467,7 @@ class MeshtasticBleTransport(
     private fun hasBlePermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
-            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         } else {
             context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         }

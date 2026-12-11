@@ -8,8 +8,6 @@ import androidx.work.ListenableWorker
 import androidx.work.ProgressUpdater
 import androidx.work.WorkerParameters
 import com.google.common.util.concurrent.ListenableFuture
-import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 import com.meshlink.app.data.remote.MapsHealthDto
 import com.meshlink.app.data.remote.MeshBackendService
 import com.meshlink.app.domain.repository.SettingsRepository
@@ -18,6 +16,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -72,7 +72,7 @@ class OfflineMapSyncWorkerTest {
         every { mapDataManager.getAvailableOfflineMaps() } returns emptyList()
         coEvery { backendService.getMapsHealth(any()) } returns MapsHealthDto(
             country = "india",
-            data_version = "india-2026-11",
+            dataVersion = "india-2026-11",
             ready = 1
         )
     }

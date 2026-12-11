@@ -23,6 +23,7 @@ import com.meshlink.app.data.remote.StatusChainStepDto
 import com.meshlink.app.data.security.AdminSessionStore
 import com.meshlink.app.domain.message.MessageContentMapper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +33,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
-import javax.inject.Inject
 
 data class AdminIncidentItem(
     val uuid: String,
@@ -110,14 +110,14 @@ class AdminDashboardViewModel private constructor(
     )
     val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
 
-    private val _cloudIncidents = MutableStateFlow<List<SosSyncPacketDto>>(emptyList())
+    private val cloudIncidentsFlow = MutableStateFlow<List<SosSyncPacketDto>>(emptyList())
 
     val pendingLocalSyncCount: StateFlow<Int> = sosPacketDao.getPendingCloudSyncCountFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val incidents: StateFlow<List<AdminIncidentItem>> = combine(
         sosPacketDao.getAll(),
-        _cloudIncidents
+        cloudIncidentsFlow
     ) { localEntities, cloudDtos ->
         val merged = linkedMapOf<String, AdminIncidentItem>()
 
@@ -191,11 +191,11 @@ class AdminDashboardViewModel private constructor(
                         "Bearer ${loginResp.token}"
                     } catch (e: retrofit2.HttpException) {
                         val code = e.code()
-                        if (trimmedUser.isNotBlank() && !trimmedUser.equals("operator", ignoreCase = true)) {
-                            throw IllegalStateException("Login rejected (HTTP $code)")
+                        check(trimmedUser.isBlank() || trimmedUser.equals("operator", ignoreCase = true)) {
+                            "Login rejected (HTTP $code)"
                         }
-                        if (code == 401 || code == 403 || code == 429) {
-                            throw IllegalStateException("Authentication failed (HTTP $code)")
+                        check(code != 401 && code != 403 && code != 429) {
+                            "Authentication failed (HTTP $code)"
                         }
                         "Bearer $cleanSecret"
                     } catch (e: Exception) {
@@ -273,8 +273,14 @@ class AdminDashboardViewModel private constructor(
                 val devices = runCatching { backendService.listDevices(header) }.getOrDefault(emptyList())
                 val users = runCatching { backendService.listAdminUsers(header) }.getOrDefault(emptyList())
                 val eventFilter = _uiState.value.auditEventTypeFilter.trim().ifBlank { null }
-                val logs = runCatching { backendService.listAuditLogs(header, eventType = eventFilter, limit = 50) }.getOrDefault(emptyList())
-                _cloudIncidents.value = sosList
+                val logs = runCatching {
+                    backendService.listAuditLogs(
+                        header,
+                        eventType = eventFilter,
+                        limit = 50
+                    )
+                }.getOrDefault(emptyList())
+                cloudIncidentsFlow.value = sosList
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -312,7 +318,7 @@ class AdminDashboardViewModel private constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        devices = it.devices.map { d -> if (d.device_id == deviceId) updated else d },
+                        devices = it.devices.map { d -> if (d.deviceId == deviceId) updated else d },
                         actionBanner = "Device $deviceId set to ${updated.status}"
                     )
                 }
@@ -365,14 +371,15 @@ class AdminDashboardViewModel private constructor(
             try {
                 val updated = backendService.updateAdminUser(
                     userId = userId,
-                    req = AdminUserUpdateRequestDto(role = role, is_active = isActive),
+                    req = AdminUserUpdateRequestDto(role = role, isActive = isActive),
                     authHeader = header
                 )
                 _uiState.update {
+                    val activeLabel = if (updated.isActive) "active" else "suspended"
                     it.copy(
                         isLoading = false,
                         users = it.users.map { u -> if (u.id == userId) updated else u },
-                        actionBanner = "Updated '${updated.username}' (${updated.role}, ${if (updated.is_active) "active" else "suspended"})"
+                        actionBanner = "Updated '${updated.username}' (${updated.role}, $activeLabel)"
                     )
                 }
                 refreshCloudData()
@@ -416,18 +423,23 @@ class AdminDashboardViewModel private constructor(
                 it.copy(
                     statusChains = it.statusChains + (
                         incidentId to IncidentStatusChainDto(
-                            incident_id = incidentId,
+                            incidentId = incidentId,
                             status = local.status,
                             steps = listOf(
                                 StatusChainStepDto("SENT", "Sent", completed = true, timestamp = local.timestamp),
-                                StatusChainStepDto("MESH_ACK", "Mesh ACK", completed = acked, timestamp = if (acked) local.timestamp else null),
+                                StatusChainStepDto(
+                                    key = "MESH_ACK",
+                                    label = "Mesh ACK",
+                                    completed = acked,
+                                    timestamp = if (acked) local.timestamp else null
+                                ),
                                 StatusChainStepDto("CLOUD_RECEIVED", "Cloud Received", completed = local.cloudSynced),
                                 StatusChainStepDto("DISPATCHED", "Dispatched", completed = false),
                                 StatusChainStepDto("RESPONDER_ACKNOWLEDGED", "Responder ACK", completed = false),
                                 StatusChainStepDto("RESOLVED", "Resolved", completed = false)
                             )
                         )
-                    )
+                        )
                 )
             }
             return
@@ -452,7 +464,7 @@ class AdminDashboardViewModel private constructor(
             try {
                 backendService.assignResponder(
                     incidentId = incidentId,
-                    req = DispatchAssignmentRequest(responder_id = responderId),
+                    req = DispatchAssignmentRequest(responderId = responderId),
                     authHeader = header
                 )
                 _uiState.update { it.copy(actionBanner = "Responder assigned to incident ${incidentId.take(8)}") }
@@ -499,7 +511,7 @@ class AdminDashboardViewModel private constructor(
             try {
                 backendService.reassignIncident(
                     incidentId = incidentId,
-                    req = ReassignRequest(responder_id = responderId, reason = reason),
+                    req = ReassignRequest(responderId = responderId, reason = reason),
                     authHeader = header
                 )
                 _uiState.update { it.copy(actionBanner = "Responder reassigned for ${incidentId.take(8)}") }
@@ -525,7 +537,7 @@ class AdminDashboardViewModel private constructor(
             try {
                 val resp = backendService.closeIncident(
                     incidentId = incidentId,
-                    req = CloseIncidentRequest(notes = cleanNotes, target_status = targetStatus),
+                    req = CloseIncidentRequest(notes = cleanNotes, targetStatus = targetStatus),
                     authHeader = header
                 )
                 _uiState.update { it.copy(actionBanner = "Incident ${incidentId.take(8)} marked ${resp.status}") }
@@ -543,7 +555,7 @@ class AdminDashboardViewModel private constructor(
         if (e is HttpException && (e.code() == 401 || e.code() == 403)) {
             authHeader = null
             adminSessionStore?.clear()
-            _cloudIncidents.value = emptyList()
+            cloudIncidentsFlow.value = emptyList()
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -562,7 +574,7 @@ class AdminDashboardViewModel private constructor(
     fun signOut() {
         authHeader = null
         adminSessionStore?.clear()
-        _cloudIncidents.value = emptyList()
+        cloudIncidentsFlow.value = emptyList()
         _uiState.value = AdminDashboardUiState()
     }
 }
