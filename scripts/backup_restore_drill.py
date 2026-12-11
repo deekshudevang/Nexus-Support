@@ -19,7 +19,9 @@ import uuid
 
 @dataclass(frozen=True)
 class PgTarget:
-    mode: str  # "tcp" | "docker"
+    mode: str  # "compose" | "tcp" | "docker"
+    compose_file: str = "docker-compose.yml"
+    service: str = "db"
     container: str = "rescuemesh-postgres"
     host: str = "127.0.0.1"
     port: int = 5432
@@ -50,8 +52,22 @@ class PgTarget:
             env["PGPASSWORD"] = self.password
         return env
 
-    def pg_dump_cmd(self, output_file: str) -> Tuple[List[str], Dict[str, str]]:
+    def pg_dump_cmd(self, output_file: Optional[str] = None) -> Tuple[List[str], Dict[str, str]]:
+        if self.mode == "compose":
+            return (
+                [
+                    "docker", "compose", "-f", self.compose_file,
+                    "exec", "-T", self.service,
+                    "pg_dump", "-U", self.user, "-d", self.dbname,
+                    "--format=custom", "--no-owner", "--no-acl",
+                    "--exclude-schema=tiger", "--exclude-schema=tiger_data", "--exclude-schema=topology",
+                    "--extension=postgis",
+                ],
+                os.environ.copy(),
+            )
         if self.mode == "tcp":
+            if not output_file:
+                raise ValueError("output_file required for tcp pg_dump")
             return (
                 [
                     "pg_dump",
@@ -70,6 +86,8 @@ class PgTarget:
                 ],
                 self._tcp_env(),
             )
+        if not output_file:
+            raise ValueError("output_file required for docker pg_dump")
         return (
             [
                 "docker", "exec", self.container,
@@ -82,8 +100,20 @@ class PgTarget:
             os.environ.copy(),
         )
 
-    def pg_restore_cmd(self, dump_file: str, target_db: str) -> Tuple[List[str], Dict[str, str]]:
+    def pg_restore_cmd(self, dump_file: Optional[str], target_db: str) -> Tuple[List[str], Dict[str, str]]:
+        if self.mode == "compose":
+            return (
+                [
+                    "docker", "compose", "-f", self.compose_file,
+                    "exec", "-T", self.service,
+                    "pg_restore", "-U", self.user, "-d", target_db,
+                    "--no-owner", "--no-acl", "--exit-on-error",
+                ],
+                os.environ.copy(),
+            )
         if self.mode == "tcp":
+            if not dump_file:
+                raise ValueError("dump_file required for tcp pg_restore")
             return (
                 [
                     "pg_restore",
@@ -98,6 +128,8 @@ class PgTarget:
                 ],
                 self._tcp_env(),
             )
+        if not dump_file:
+            raise ValueError("dump_file required for docker pg_restore")
         return (
             [
                 "docker", "exec", self.container,
@@ -111,6 +143,17 @@ class PgTarget:
     def psql_cmd(self, sql: str, *, target_db: Optional[str] = None, tuples_only: bool = False) -> Tuple[List[str], Dict[str, str]]:
         db_name = target_db or self.dbname
         flags = ["-t", "-A"] if tuples_only else ["-v", "ON_ERROR_STOP=1"]
+        if self.mode == "compose":
+            return (
+                [
+                    "docker", "compose", "-f", self.compose_file,
+                    "exec", "-T", self.service,
+                    "psql", "-U", self.user, "-d", db_name,
+                    *flags,
+                    "-c", sql,
+                ],
+                os.environ.copy(),
+            )
         if self.mode == "tcp":
             return (
                 [
@@ -207,8 +250,12 @@ def execute_drill(
                     ),
                 )
 
-            dump_cmd, dump_env = target.pg_dump_cmd(dump_arg)
-            subprocess.run(dump_cmd, check=True, env=dump_env)
+            dump_cmd, dump_env = target.pg_dump_cmd(None if target.mode == "compose" else dump_arg)
+            if target.mode == "compose":
+                res = subprocess.run(dump_cmd, check=True, env=dump_env, capture_output=True)
+                local_dump.write_bytes(res.stdout or b"")
+            else:
+                subprocess.run(dump_cmd, check=True, env=dump_env)
 
             if target.mode == "docker":
                 subprocess.run(["docker", "cp", f"{target.container}:{dump_arg}", str(local_dump)], check=True)
@@ -224,8 +271,11 @@ def execute_drill(
             _run_psql(target, f"CREATE DATABASE {drill_db};")
             _run_psql(target, "CREATE EXTENSION IF NOT EXISTS postgis;", target_db=drill_db)
 
-            restore_cmd, restore_env = target.pg_restore_cmd(dump_arg, drill_db)
-            subprocess.run(restore_cmd, check=True, env=restore_env)
+            restore_cmd, restore_env = target.pg_restore_cmd(None if target.mode == "compose" else dump_arg, drill_db)
+            if target.mode == "compose":
+                subprocess.run(restore_cmd, check=True, env=restore_env, input=data)
+            else:
+                subprocess.run(restore_cmd, check=True, env=restore_env)
 
             postgis_ver = _run_psql(target, "SELECT PostGIS_Version();", target_db=drill_db, tuples_only=True)
             table_count = int(_run_psql(target, "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';", target_db=drill_db, tuples_only=True) or "0")
@@ -282,15 +332,25 @@ def run_drill(container: str = "rescuemesh-postgres", pg_user: str = "rescuemesh
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Nexus Support Postgres+PostGIS+Redis DR Drill")
+    parser.add_argument("--compose-file", default=os.getenv("COMPOSE_FILE", "").strip(), help="Compose file to run pg_dump/pg_restore inside Postgres service via docker compose exec -T")
+    parser.add_argument("--pg-service", default=os.getenv("POSTGRES_SERVICE", "db"), help="Postgres service name when --compose-file is set")
     parser.add_argument("--database-url", default=os.getenv("DATABASE_URL", "").strip(), help="Direct PostgreSQL connection URL (TCP mode)")
     parser.add_argument("--redis-url", default=os.getenv("TEST_REDIS_URL") or os.getenv("REDIS_URL", ""), help="Redis URL to verify ping + roundtrip")
-    parser.add_argument("--container", default=os.getenv("POSTGRES_CONTAINER", "rescuemesh-postgres"), help="Docker container name when --database-url is omitted")
+    parser.add_argument("--container", default=os.getenv("POSTGRES_CONTAINER", "rescuemesh-postgres"), help="Docker container name when --database-url/--compose-file omitted")
     parser.add_argument("--pg-user", default=os.getenv("POSTGRES_USER", "rescuemesh"))
     parser.add_argument("--pg-db", default=os.getenv("POSTGRES_DB", "rescuemesh"))
     parser.add_argument("--seed-canary", action="store_true", help="Insert and verify a spatial PostGIS incident canary across dump/restore")
     args = parser.parse_args()
 
-    if args.database_url:
+    if args.compose_file:
+        target = PgTarget(
+            mode="compose",
+            compose_file=args.compose_file,
+            service=args.pg_service,
+            user=args.pg_user,
+            dbname=args.pg_db,
+        )
+    elif args.database_url:
         target = PgTarget.from_database_url(args.database_url)
     else:
         target = PgTarget(mode="docker", container=args.container, user=args.pg_user, dbname=args.pg_db)

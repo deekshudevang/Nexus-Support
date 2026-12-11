@@ -65,6 +65,9 @@ def test_shell_backup_and_restore_scripts_support_tcp_and_docker_modes():
     restore_text = RESTORE_SH.read_text(encoding="utf-8")
 
     for snippet in (
+        "COMPOSE_FILE",
+        "docker compose",
+        "exec -T",
         "DATABASE_URL",
         "POSTGRES_HOST",
         "pg_dump",
@@ -74,7 +77,16 @@ def test_shell_backup_and_restore_scripts_support_tcp_and_docker_modes():
     ):
         assert snippet in backup_text, f"backup_postgres.sh missing '{snippet}'"
 
-    for snippet in ("DATABASE_URL", "POSTGRES_HOST", "pg_restore", "CREATE EXTENSION IF NOT EXISTS postgis", "sha256sum -c"):
+    for snippet in (
+        "COMPOSE_FILE",
+        "docker compose",
+        "exec -T",
+        "DATABASE_URL",
+        "POSTGRES_HOST",
+        "pg_restore",
+        "CREATE EXTENSION IF NOT EXISTS postgis",
+        "sha256sum -c",
+    ):
         assert snippet in restore_text, f"restore_postgres.sh missing '{snippet}'"
 
 
@@ -82,18 +94,21 @@ def test_ci_workflow_runs_b1_b3_b5_and_live_backup_restore_drill():
     ci_text = CI_YML.read_text(encoding="utf-8")
 
     for required in (
-        "postgis/postgis:16-3.4-alpine",
-        "redis:7.4-alpine",
+        "docker compose -f docker-compose.yml up -d --wait db redis",
         "test_b1_redis_multiworker",
         "test_b3_postgis_spatial",
         "test_b5_migrations",
-        "postgresql-client-16",
+        "COMPOSE_FILE=docker-compose.yml",
+        "--compose-file docker-compose.yml",
         "scripts/backup_postgres.sh",
         "scripts/restore_postgres.sh",
         "scripts/backup_restore_drill.py",
         "--seed-canary",
     ):
         assert required in ci_text, f"CI workflow missing Phase 5.2 requirement '{required}'"
+    assert "apt-get install" not in ci_text or "postgresql-client" not in ci_text, (
+        "CI must run pg_dump/pg_restore inside the Postgres container via docker compose exec -T, not host apt postgresql-client"
+    )
 
 
 def test_drill_tcp_flow_with_mocked_subprocess_and_redis(monkeypatch, tmp_path):
@@ -150,3 +165,57 @@ def test_drill_tcp_flow_with_mocked_subprocess_and_redis(monkeypatch, tmp_path):
     assert summary["redis_verified"] is True
     assert summary["canary_verified"] is True
     assert any(c[0] == "pg_restore" for c in calls)
+
+
+def test_drill_compose_mode_pipes_dump_and_restore_via_exec_t(monkeypatch):
+    drill = _load_drill_module()
+    calls = []
+    restored_inputs = []
+
+    def fake_run(cmd, check=True, capture_output=False, text=False, env=None, input=None):
+        calls.append(cmd)
+        if "pg_dump" in cmd:
+            return SimpleNamespace(returncode=0, stdout=b"PGDMP_COMPOSE_ARCHIVE", stderr=b"")
+        if "pg_restore" in cmd:
+            restored_inputs.append(input)
+            return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+        if "psql" in cmd:
+            sql = cmd[-1]
+            if "SELECT COUNT(*) FROM pg_tables" in sql:
+                return SimpleNamespace(returncode=0, stdout="14\n", stderr="")
+            if "SELECT version_num FROM alembic_version" in sql:
+                return SimpleNamespace(returncode=0, stdout="h3d5e7f9a1b3\n", stderr="")
+            if "SELECT PostGIS_Version()" in sql:
+                return SimpleNamespace(returncode=0, stdout="3.4 USE_GEOS=1\n", stderr="")
+            if "SELECT COUNT(*) FROM incidents" in sql or "ST_DWithin" in sql:
+                return SimpleNamespace(returncode=0, stdout="1\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    class _FakeRedis:
+        def __init__(self):
+            self.kv = {}
+
+        def set(self, k, v, ex=None):
+            self.kv[k] = v
+            return True
+
+        def get(self, k):
+            return self.kv.get(k)
+
+        def delete(self, k):
+            self.kv.pop(k, None)
+
+        def ping(self):
+            return True
+
+    monkeypatch.setattr(drill.subprocess, "run", fake_run)
+    monkeypatch.setattr(drill, "_connect_redis", lambda _url: _FakeRedis())
+
+    target = drill.PgTarget(mode="compose", compose_file="docker-compose.yml", service="db")
+    summary = drill.execute_drill(target=target, redis_url="redis://127.0.0.1:6379/15", seed_canary=True)
+
+    assert summary["mode"] == "compose"
+    assert summary["canary_verified"] is True
+    assert restored_inputs == [b"PGDMP_COMPOSE_ARCHIVE"]
+    assert any(c[:6] == ["docker", "compose", "-f", "docker-compose.yml", "exec", "-T"] and "pg_dump" in c for c in calls)
+    assert any(c[:6] == ["docker", "compose", "-f", "docker-compose.yml", "exec", "-T"] and "pg_restore" in c for c in calls)

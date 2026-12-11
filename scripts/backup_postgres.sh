@@ -2,8 +2,10 @@
 set -euo pipefail
 
 # Verified PostgreSQL custom-format backup with SHA-256 checksum & retention pruning.
-# Supports direct libpq TCP connections (DATABASE_URL / POSTGRES_HOST) and docker exec.
+# Supports docker compose exec -T, direct libpq TCP connections (DATABASE_URL / POSTGRES_HOST), and docker exec.
 BACKUP_DIR="${BACKUP_DIR:-./backups/postgres}"
+COMPOSE_FILE="${COMPOSE_FILE:-}"
+PG_SERVICE="${POSTGRES_SERVICE:-db}"
 CONTAINER_NAME="${POSTGRES_CONTAINER:-rescuemesh-postgres}"
 PG_USER="${POSTGRES_USER:-rescuemesh}"
 PG_DB="${POSTGRES_DB:-rescuemesh}"
@@ -17,7 +19,13 @@ TMP_FILE="${OUT_FILE}.tmp"
 
 mkdir -p "${BACKUP_DIR}"
 
-if [ -n "${DATABASE_URL}" ]; then
+if [ -n "${COMPOSE_FILE}" ]; then
+    echo "[backup] Dumping ${PG_DB} via docker compose (${COMPOSE_FILE} exec -T ${PG_SERVICE})..."
+    docker compose -f "${COMPOSE_FILE}" exec -T "${PG_SERVICE}" pg_dump -U "${PG_USER}" -d "${PG_DB}" \
+        --format=custom --no-owner --no-acl \
+        --exclude-schema=tiger --exclude-schema=tiger_data --exclude-schema=topology \
+        --extension=postgis > "${TMP_FILE}"
+elif [ -n "${DATABASE_URL}" ]; then
     CLEAN_URL="${DATABASE_URL/postgresql+psycopg2:\/\//postgresql://}"
     echo "[backup] Dumping via DATABASE_URL..."
     pg_dump "${CLEAN_URL}" --format=custom --no-owner --no-acl \

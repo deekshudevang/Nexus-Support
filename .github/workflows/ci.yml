@@ -118,38 +118,22 @@ jobs:
   backend-tests:
     name: Cloud Backend Pytest
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgis/postgis:16-3.4-alpine
-        env:
-          POSTGRES_DB: rescuemesh
-          POSTGRES_USER: rescuemesh
-          POSTGRES_PASSWORD: rescuemesh_dev_secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U rescuemesh -d rescuemesh"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=10s
-          --health-timeout=3s
-          --health-retries=5
     env:
-      REDIS_URL: redis://127.0.0.1:6379/0
-      TEST_REDIS_URL: redis://127.0.0.1:6379/15
+      REDIS_PASSWORD: rescuemesh_redis_dev_secret
+      REDIS_URL: redis://:rescuemesh_redis_dev_secret@127.0.0.1:6379/0
+      TEST_REDIS_URL: redis://:rescuemesh_redis_dev_secret@127.0.0.1:6379/15
       TEST_POSTGRES_URL: postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh
       FUZZ_SEED: '20261208'
       FUZZ_ITERATIONS: '300'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Generate Ephemeral CI Compose Secret For Monitoring Interpolation
+        run: echo "GRAFANA_ADMIN_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> "$GITHUB_ENV"
+
+      - name: Start Postgres+PostGIS & Redis via Docker Compose
+        run: docker compose -f docker-compose.yml up -d --wait db redis
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -211,20 +195,15 @@ jobs:
               print("\n".join(str(r[0]) for r in plan))
           PY
 
-      - name: Install PostgreSQL Client Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-16
-
-      - name: Run Live Postgres+PostGIS+Redis Backup & Restore Drill
+      - name: Run Live Postgres+PostGIS+Redis Backup & Restore Drill (Compose Container Tools)
         env:
           DATABASE_URL: postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh
         run: |
-          python scripts/backup_restore_drill.py --database-url "$DATABASE_URL" --redis-url "$TEST_REDIS_URL" --seed-canary
+          python scripts/backup_restore_drill.py --compose-file docker-compose.yml --pg-service db --redis-url "$TEST_REDIS_URL" --seed-canary
           mkdir -p /tmp/ci-pg-backups
-          BACKUP_DIR=/tmp/ci-pg-backups bash scripts/backup_postgres.sh
+          BACKUP_DIR=/tmp/ci-pg-backups COMPOSE_FILE=docker-compose.yml POSTGRES_SERVICE=db bash scripts/backup_postgres.sh
           DUMP_FILE="$(ls -1t /tmp/ci-pg-backups/*.dump | head -n 1)"
-          bash scripts/restore_postgres.sh "$DUMP_FILE" rescuemesh_ci_restore
+          COMPOSE_FILE=docker-compose.yml POSTGRES_SERVICE=db bash scripts/restore_postgres.sh "$DUMP_FILE" rescuemesh_ci_restore
           RESTORE_DB_URL="postgresql://rescuemesh:rescuemesh_dev_secret@127.0.0.1:5432/rescuemesh_ci_restore"
           DATABASE_URL="$RESTORE_DB_URL" REDIS_URL="$TEST_REDIS_URL" python - <<'PY'
           import sys
@@ -237,6 +216,10 @@ jobs:
               print("Restored DB /readyz:", r.status_code, r.text)
               assert r.status_code == 200 and r.json()["status"] == "READY"
           PY
+
+      - name: Tear Down Compose Services
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
 
       - name: Upload Backend Test Report
         if: always()
