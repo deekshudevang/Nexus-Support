@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
 import { playEmergencyAlert, requestNotificationPermission, sendBrowserNotification } from '../sound';
+import type { SosIncident, StreamEvent, WsConnectionStatus } from '../types/tactical';
+
+export interface UseAlertWebSocketOptions {
+  token: string | null;
+  soundEnabled: boolean;
+  muteUntilMs: number;
+  onSosPacket?: (pkt: SosIncident) => void;
+  onDomainEvent?: (msg: StreamEvent) => void;
+  onRefreshState?: () => void | Promise<void>;
+  onAuthFailure?: () => void;
+  onAnnouncement?: (msg: string) => void;
+}
 
 export function useAlertWebSocket({
   token,
@@ -11,23 +23,26 @@ export function useAlertWebSocket({
   onRefreshState,
   onAuthFailure,
   onAnnouncement,
-}) {
-  const [wsStatus, setWsStatus] = useState('CLOSED');
-  const [streamEvents, setStreamEvents] = useState([]);
+}: UseAlertWebSocketOptions) {
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('CLOSED');
+  const [streamEvents, setStreamEvents] = useState<StreamEvent[]>([]);
   const [lastStreamSeq, setLastStreamSeq] = useState(0);
 
-  const wsRef = useRef(null);
-  const reconnectTimerRef = useRef(null);
-  const pingTimerRef = useRef(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const soundEnabledRef = useRef(soundEnabled);
   const muteUntilRef = useRef(muteUntilMs);
   const lastSeqRef = useRef(0);
   const hasConnectedWsRef = useRef(false);
   const connGenRef = useRef(0);
+  const connectRef = useRef<() => Promise<void>>(async () => {});
 
-  soundEnabledRef.current = soundEnabled;
-  muteUntilRef.current = muteUntilMs;
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+    muteUntilRef.current = muteUntilMs;
+  }, [soundEnabled, muteUntilMs]);
 
   const closeConnection = useCallback(() => {
     connGenRef.current += 1;
@@ -50,14 +65,19 @@ export function useAlertWebSocket({
   const triggerManualReplay = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await api.fetchV1Replay(token, lastSeqRef.current, 50);
+      const res = (await api.fetchV1Replay(token, lastSeqRef.current, 50)) as {
+        events?: StreamEvent[];
+        last_seq?: number;
+        latest_seq?: number;
+      };
       if (res?.events?.length) {
+        const events = res.events;
         setStreamEvents((prev) => {
           const seen = new Set(prev.map((e) => e.stream_seq));
-          const fresh = res.events.filter((e) => !seen.has(e.stream_seq));
+          const fresh = events.filter((e) => !seen.has(e.stream_seq));
           return [...fresh.reverse(), ...prev].slice(0, 100);
         });
-        const nextSeq = res.last_seq || lastSeqRef.current;
+        const nextSeq = res.last_seq ?? res.latest_seq ?? lastSeqRef.current;
         lastSeqRef.current = nextSeq;
         setLastStreamSeq(nextSeq);
       }
@@ -106,15 +126,20 @@ export function useAlertWebSocket({
         if (gen !== connGenRef.current) return;
         if (typeof api.fetchV1Replay === 'function' && lastSeqRef.current > 0) {
           try {
-            const res = await api.fetchV1Replay(token, lastSeqRef.current, 100);
+            const res = (await api.fetchV1Replay(token, lastSeqRef.current, 100)) as {
+              events?: StreamEvent[];
+              last_seq?: number;
+              latest_seq?: number;
+            };
             if (gen !== connGenRef.current) return;
             if (res?.events?.length) {
+              const events = res.events;
               setStreamEvents((prev) => {
                 const seen = new Set(prev.map((e) => e.stream_seq));
-                const fresh = res.events.filter((e) => !seen.has(e.stream_seq));
+                const fresh = events.filter((e) => !seen.has(e.stream_seq));
                 return [...fresh.reverse(), ...prev].slice(0, 100);
               });
-              const nextSeq = res.last_seq || lastSeqRef.current;
+              const nextSeq = res.last_seq ?? res.latest_seq ?? lastSeqRef.current;
               lastSeqRef.current = nextSeq;
               setLastStreamSeq(nextSeq);
             }
@@ -124,9 +149,9 @@ export function useAlertWebSocket({
         }
       };
 
-      socket.onmessage = (event) => {
+      socket.onmessage = (event: MessageEvent<string>) => {
         try {
-          const msg = JSON.parse(event.data);
+          const msg = JSON.parse(event.data) as StreamEvent;
           if (msg.type === 'sos_alert' && msg.packet) {
             const pkt = msg.packet;
             if (onSosPacket) onSosPacket(pkt);
@@ -139,7 +164,7 @@ export function useAlertWebSocket({
               playEmergencyAlert(pkt.severity || 5);
             }
             sendBrowserNotification(
-              `${pkt.emergencyType || 'SOS'} - ${pkt.senderName || pkt.senderId}`,
+              `${pkt.emergencyType || 'SOS'} - ${pkt.senderName || pkt.senderId || 'Node'}`,
               pkt.message || 'Emergency beacon activated',
               pkt.severity || 5
             );
@@ -170,7 +195,7 @@ export function useAlertWebSocket({
         const attempt = reconnectAttemptsRef.current++;
         const delayMs = Math.min(30000, 1000 * Math.pow(2, attempt)) + Math.random() * 500;
         reconnectTimerRef.current = setTimeout(() => {
-          connectWebSocket();
+          connectRef.current();
         }, delayMs);
       };
 
@@ -180,10 +205,9 @@ export function useAlertWebSocket({
     } catch (err) {
       if (gen !== connGenRef.current) return;
       setWsStatus('CLOSED');
+      const httpErr = err as { status?: number; message?: string } | null;
       const isAuthFailure =
-        err?.status === 401 ||
-        err?.status === 403 ||
-        /\b(401|403)\b/.test(err?.message || '');
+        httpErr?.status === 401 || httpErr?.status === 403 || /\b(401|403)\b/.test(httpErr?.message || '');
       if (isAuthFailure) {
         if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
         if (onAuthFailure) onAuthFailure();
@@ -192,10 +216,14 @@ export function useAlertWebSocket({
       const attempt = reconnectAttemptsRef.current++;
       const delayMs = Math.min(30000, 2000 * Math.pow(2, attempt));
       reconnectTimerRef.current = setTimeout(() => {
-        connectWebSocket();
+        connectRef.current();
       }, delayMs);
     }
   }, [token, onSosPacket, onDomainEvent, onRefreshState, onAuthFailure, onAnnouncement]);
+
+  useEffect(() => {
+    connectRef.current = connectWebSocket;
+  }, [connectWebSocket]);
 
   useEffect(() => {
     if (!token) return undefined;

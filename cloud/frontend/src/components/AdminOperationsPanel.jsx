@@ -18,6 +18,7 @@ import {
 import * as api from '../api';
 import { can } from '../utils/permissions';
 
+/** @param {Record<string, any>} props */
 export default function AdminOperationsPanel({
   token,
   mode = 'HEALTH',

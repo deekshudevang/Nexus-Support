@@ -214,5 +214,17 @@
     "field_units_card": "ফিল্ড ইউনিট",
     "snapshot_title": "সক্রিয় ঘটনা সারির স্ন্যাপশট",
     "all_resolved": "সকল ঘটনা সমাধান বা বন্ধ হয়েছে।"
+  },
+  "resilience": {
+    "boundary_title": "প্যানেল ত্রুটি ({{scope}})",
+    "boundary_desc": "এই প্যানেলে একটি ত্রুটি ঘটেছে। অন্যান্য নিয়ন্ত্রণ সক্রিয় আছে।",
+    "retry_panel": "পুনরায় চেষ্টা করুন",
+    "reload_console": "কনসোল রিলোড করুন",
+    "offline_mode": "অফলাইন — সর্বশেষ সংরক্ষিত স্ন্যাপশট দেখানো হচ্ছে",
+    "sync_degraded": "সিঙ্ক বিঘ্নিত — ক্যাশড ডেটা দেখানো হচ্ছে",
+    "stream_reconnecting": "লাইভ স্ট্রিম {{status}} — পুরনো ডেটা",
+    "last_synced": "শেষ সিঙ্ক {{age}} আগে ({{time}})",
+    "cached_count": "{{count}} ক্যাশড SOS",
+    "retry_sync": "সিঙ্ক পুনরায় চেষ্টা"
   }
 }

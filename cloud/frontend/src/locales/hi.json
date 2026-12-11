@@ -214,5 +214,17 @@
     "field_units_card": "फ़ील्ड इकाइयां",
     "snapshot_title": "सक्रिय घटना कतार स्नैपशॉट",
     "all_resolved": "सभी घटनाएं हल या बंद हो गई हैं।"
+  },
+  "resilience": {
+    "boundary_title": "पैनल त्रुटि ({{scope}})",
+    "boundary_desc": "प्रदर्शन त्रुटि से यह पैनल बाधित हुआ। अन्य नियंत्रण सक्रिय हैं।",
+    "retry_panel": "पैनल पुनः प्रयास करें",
+    "reload_console": "कंसोल पुनः लोड करें",
+    "offline_mode": "ऑफ़लाइन — अंतिम ज्ञात स्नैपशॉट दिखाया जा रहा है",
+    "sync_degraded": "सिंक बाधित — कैश किया डेटा दिखाया जा रहा है",
+    "stream_reconnecting": "लाइव स्ट्रीम {{status}} — पुराना डेटा जोखिम",
+    "last_synced": "अंतिम सिंक {{age}} पहले ({{time}})",
+    "cached_count": "{{count}} कैश SOS",
+    "retry_sync": "सिंक पुनः प्रयास करें"
   }
 }

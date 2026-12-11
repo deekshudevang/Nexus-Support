@@ -61,6 +61,7 @@ function CountUpNumber({ value = 0 }) {
   return <>{display}</>;
 }
 
+/** @param {Record<string, any>} props */
 export default function TopHUD({
   wsStatus,
   activeIncidentCount,

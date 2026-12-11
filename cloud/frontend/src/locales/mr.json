@@ -214,5 +214,17 @@
     "field_units_card": "फील्ड तुकड्या",
     "snapshot_title": "सक्रिय घटना रांग झलक",
     "all_resolved": "सर्व घटना सोडवल्या किंवा बंद केल्या आहेत."
+  },
+  "resilience": {
+    "boundary_title": "पॅनेल त्रुटी ({{scope}})",
+    "boundary_desc": "या पॅनेलमध्ये त्रुटी आली आहे. इतर नियंत्रणे सक्रिय आहेत.",
+    "retry_panel": "पुनः प्रयत्न करा",
+    "reload_console": "कन्सोल रीलोड करा",
+    "offline_mode": "ऑफलाइन — शेवटचा जतन स्नॅपशॉट दाखवत आहे",
+    "sync_degraded": "सिंक बाधित — जतन केलेला डेटा दाखवत आहे",
+    "stream_reconnecting": "लाइव्ह स्ट्रीम {{status}} — जुना डेटा सूचना",
+    "last_synced": "शेवटचा सिंक {{age}} पूर्वी ({{time}})",
+    "cached_count": "{{count}} जतन SOS",
+    "retry_sync": "सिंक पुनः प्रयत्न"
   }
 }

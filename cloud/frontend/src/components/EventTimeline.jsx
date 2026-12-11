@@ -4,6 +4,7 @@ import { Activity, RefreshCw, ChevronUp, ChevronDown, Clock, ShieldCheck, Bug } 
 import { formatPayload, groupAndSortEvents } from '../utils/payloadFormatter';
 import '../i18n';
 
+/** @param {Record<string, any>} props */
 export default function EventTimeline({ streamEvents = [], lastSeq = 0, onTriggerReplay, debugMode = import.meta.env.DEV }) {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);

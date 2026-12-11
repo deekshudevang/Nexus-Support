@@ -48,6 +48,7 @@ export function buildSitrepMarkdown({ incidents = [], responders = [], adminHeal
   return lines.join('\n');
 }
 
+/** @param {Record<string, any>} props */
 export default function ShiftHandoverSitrepPanel({
   token,
   incidents = [],

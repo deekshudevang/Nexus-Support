@@ -48,6 +48,7 @@ function getSeverityMeta(severity, t) {
   };
 }
 
+/** @param {Record<string, any>} props */
 export default function IncidentQueue({
   incidents = [],
   selectedId,

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { formatIncidentMessage } from '../utils/payloadFormatter';
 
+/** @param {Record<string, any>} props */
 export default function DispatchPanel({
   responders = [],
   teams = [],

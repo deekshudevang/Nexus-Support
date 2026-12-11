@@ -127,6 +127,7 @@ const TILE_PRESETS = {
   },
 };
 
+/** @param {Record<string, any>} props */
 export default function TacticalMap({
   incidents = [],
   nodes = [],

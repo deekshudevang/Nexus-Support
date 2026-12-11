@@ -214,5 +214,17 @@
     "field_units_card": "FIELD UNITS",
     "snapshot_title": "Active Incident Queue Snapshot",
     "all_resolved": "All incidents resolved or closed."
+  },
+  "resilience": {
+    "boundary_title": "PANEL ERROR ({{scope}})",
+    "boundary_desc": "A display error interrupted this panel. Other tactical controls remain active.",
+    "retry_panel": "RETRY PANEL",
+    "reload_console": "RELOAD CONSOLE",
+    "offline_mode": "OFFLINE — SHOWING LAST KNOWN SNAPSHOT",
+    "sync_degraded": "SYNC DEGRADED — SHOWING CACHED DATA",
+    "stream_reconnecting": "LIVE STREAM {{status}} — STALE RISK",
+    "last_synced": "LAST SYNC {{age}} AGO ({{time}})",
+    "cached_count": "{{count}} CACHED SOS",
+    "retry_sync": "RETRY SYNC"
   }
 }
