@@ -221,9 +221,14 @@ class NearbyRepositoryImpl @Inject constructor(
     /** endpointId -> epoch ms of transition to DISCONNECTED (for bounded cache pruning) */
     private val disconnectedTimestamps = ConcurrentHashMap<String, Long>()
 
+    // NOTE(refactor): Expose test hooks explicitly and remove reflection-coupled private field names
+    //  (_connectionStates, nameToEndpointId, endpointIdToDeviceId, lastSeenTimestamps,
+    //  disconnectedTimestamps, endpointDiscoveryCallback, connectionLifecycleCallback,
+    //  payloadCallback, packetDispatcher) required by legacy unit tests.
     /** Guards HANDSHAKING pre-session buffering vs endpointIdToDeviceId + AUTHENTICATED transition. */
     private val preSessionLock = Any()
     private val preSessionBuffers = HashMap<String, ArrayDeque<DecodedWirePacket>>()
+    private val replayingPreSessionEndpoints = HashSet<String>()
     private val maxPreSessionBufferSize = 32
 
     private val endpointDiscoveryCallback = object : EndpointDiscoveryCallback() {
@@ -291,19 +296,39 @@ class NearbyRepositoryImpl @Inject constructor(
         host = NearbyHandshakeHost(
             cancelTimeout = { connectionController.cancelTimeout(it) },
             markEndpointAuthenticated = { endpointId, peerId, sas ->
-                val buffered: List<DecodedWirePacket>
                 val sessionKey = sessionKeyStore.getSessionKey(endpointId)
+                var totalReplayed = 0
                 synchronized(preSessionLock) {
                     lastSeenTimestamps[endpointId] = System.currentTimeMillis()
                     endpointIdToDeviceId[endpointId] = peerId
                     _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
                     _sasTokens.update { it + (endpointId to sas) }
-                    buffered = preSessionBuffers.remove(endpointId)?.toList().orEmpty()
+                    if (sessionKey != null && preSessionBuffers[endpointId]?.isNotEmpty() == true) {
+                        replayingPreSessionEndpoints.add(endpointId)
+                    }
                 }
-                if (sessionKey != null && buffered.isNotEmpty()) {
-                    meshLogger.logEvent("HANDSHAKE_REPLAY", "ep=$endpointId count=${buffered.size}")
-                    buffered.forEach { queuedWire ->
-                        payloadHandler.processAuthenticatedPacket(endpointId, queuedWire, sessionKey)
+                if (sessionKey != null) {
+                    while (true) {
+                        val batch = synchronized(preSessionLock) {
+                            val next = preSessionBuffers.remove(endpointId)?.toList().orEmpty()
+                            if (next.isEmpty()) {
+                                replayingPreSessionEndpoints.remove(endpointId)
+                            }
+                            next
+                        }
+                        if (batch.isEmpty()) break
+                        totalReplayed += batch.size
+                        batch.forEach { queuedWire ->
+                            payloadHandler.processAuthenticatedPacket(endpointId, queuedWire, sessionKey)
+                        }
+                    }
+                    if (totalReplayed > 0) {
+                        meshLogger.logEvent("HANDSHAKE_REPLAY", "ep=$endpointId count=$totalReplayed")
+                    }
+                } else {
+                    synchronized(preSessionLock) {
+                        replayingPreSessionEndpoints.remove(endpointId)
+                        preSessionBuffers.remove(endpointId)
                     }
                 }
             },
@@ -334,6 +359,7 @@ class NearbyRepositoryImpl @Inject constructor(
             scope = scope,
             preSessionLock = preSessionLock,
             preSessionBuffers = preSessionBuffers,
+            replayingPreSessionEndpoints = replayingPreSessionEndpoints,
             maxPreSessionBufferSize = maxPreSessionBufferSize,
             lastSeenTimestamps = lastSeenTimestamps,
             connectionStateFor = { _connectionStates.value[it] },
@@ -488,6 +514,7 @@ class NearbyRepositoryImpl @Inject constructor(
     private fun clearEndpointHandshakeState(endpointId: String) {
         synchronized(preSessionLock) {
             preSessionBuffers.remove(endpointId)
+            replayingPreSessionEndpoints.remove(endpointId)
         }
         payloadHandler.clearSource(endpointId)
         handshakeCoordinator.clearPeerConfirmation(endpointId)
@@ -616,6 +643,7 @@ class NearbyRepositoryImpl @Inject constructor(
         disconnectAll()
         synchronized(preSessionLock) {
             preSessionBuffers.clear()
+            replayingPreSessionEndpoints.clear()
         }
         handshakeCoordinator.clearAllConfirmations()
         scope.cancel()

@@ -1,6 +1,9 @@
 package com.meshlink.app.mesh.repository
 
 import android.util.Base64
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Status
+import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
 import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.meshlink.app.crypto.cipher.EciesService
@@ -560,6 +563,104 @@ class NearbyRepositoryCharacterizationTest {
             verify { nearbyClient.stopAllEndpoints() }
             verify { meshtastic.stop() }
             verify { sosAdvertiser.cleanup() }
+        } finally {
+            repo.cleanup()
+        }
+    }
+
+    @Test
+    fun `characterization - concurrent packets during markEndpointAuthenticated replay in order with none lost`() = runBlocking {
+        val repo = buildRepo()
+        try {
+            val payloadCb = reflectField<PayloadCallback>(repo, "payloadCallback")
+            val states = reflectField<MutableStateFlow<Map<String, ConnectionState>>>(repo, "_connectionStates")
+            val sessionStore = reflectField<SessionKeyStore>(repo, "sessionKeyStore")
+            val encService = reflectField<EncryptionService>(repo, "encryptionService")
+            val handshakeHost = reflectField<NearbyHandshakeCoordinator>(repo, "handshakeCoordinator")
+            val hostField = NearbyHandshakeCoordinator::class.java.getDeclaredField("host").apply { isAccessible = true }
+            val host = hostField.get(handshakeHost) as NearbyHandshakeHost
+
+            val key = testAesKey()
+            val ep = "ep-race"
+            states.value = states.value + (ep to ConnectionState.HANDSHAKING)
+            sessionStore.storeSessionKey(ep, key)
+
+            val receivedSeqs = Collections.synchronizedList(mutableListOf<Int>())
+            val collectJob = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                repo.incomingPackets.collect { pkt ->
+                    if (pkt.type == MeshPacket.PacketType.CHAT && pkt.messageId.startsWith("race-seq-")) {
+                        receivedSeqs.add(pkt.content.toInt())
+                    }
+                }
+            }
+
+            val totalPackets = 16
+            val firstBatchGate = java.util.concurrent.CountDownLatch(1)
+            val senderDone = java.util.concurrent.CountDownLatch(1)
+
+            val senderThread = Thread {
+                for (seq in 0 until totalPackets) {
+                    val cipherB64 = Base64.encodeToString(
+                        encService.encrypt(seq.toString().toByteArray(Charsets.UTF_8), key),
+                        Base64.NO_WRAP
+                    )
+                    val pkt = MeshPacket(
+                        senderId = "peer-race",
+                        receiverId = "local-char-node",
+                        content = cipherB64,
+                        timestamp = 1_700_000_010_000L + seq,
+                        type = MeshPacket.PacketType.CHAT,
+                        messageId = "race-seq-$seq",
+                        originId = "peer-race",
+                        finalDestId = "local-char-node",
+                        hopCount = 0
+                    )
+                    payloadCb.onPayloadReceived(ep, Payload.fromBytes(pkt.toJsonBytes()))
+                    if (seq == 5) {
+                        firstBatchGate.countDown()
+                    }
+                    Thread.sleep(2)
+                }
+                senderDone.countDown()
+            }
+            senderThread.start()
+
+            assertTrue(firstBatchGate.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            host.markEndpointAuthenticated(ep, "peer-race", "123456")
+            assertTrue(senderDone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            waitUntil { synchronized(receivedSeqs) { receivedSeqs.size == totalPackets } }
+            val snapshot = synchronized(receivedSeqs) { receivedSeqs.toList() }
+            assertEquals((0 until totalPackets).toList(), snapshot)
+            assertNull(repo.lastError.value)
+            collectJob.cancel()
+        } finally {
+            repo.cleanup()
+        }
+    }
+
+    @Test
+    fun `characterization - double startAdvertising and startDiscovery treat ALREADY_ACTIVE as idempotent success`() {
+        val nearbyClient = mockk<NearbyClient>(relaxed = true)
+        val advFailSlot = io.mockk.slot<(Exception) -> Unit>()
+        val discFailSlot = io.mockk.slot<(Exception) -> Unit>()
+        every {
+            nearbyClient.startAdvertising(any(), any(), any(), any(), any(), capture(advFailSlot))
+        } answers {
+            advFailSlot.captured.invoke(ApiException(Status(ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING)))
+        }
+        every {
+            nearbyClient.startDiscovery(any(), any(), any(), any(), capture(discFailSlot))
+        } answers {
+            discFailSlot.captured.invoke(ApiException(Status(ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING)))
+        }
+
+        val repo = buildRepo(nearbyClient = nearbyClient)
+        try {
+            repo.startAdvertisingAndDiscovery()
+            assertTrue(repo.isAdvertisingFlow.value)
+            assertTrue(repo.isDiscoveringFlow.value)
+            assertNull(repo.lastError.value)
         } finally {
             repo.cleanup()
         }

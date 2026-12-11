@@ -1,9 +1,11 @@
 package com.meshlink.app.mesh.repository
 
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
 import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
 import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
 import com.google.android.gms.nearby.connection.DiscoveryOptions
 import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
@@ -593,6 +595,13 @@ internal class NearbyConnectionController(
                 deps.refreshDiagnostics()
             },
             onFailure = { e ->
+                if ((e as? ApiException)?.statusCode == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING) {
+                    isAdvertising = true
+                    deps.state.isAdvertisingFlow.value = true
+                    deps.meshLogger.logEvent("ADVERTISING_STARTED", "already_active")
+                    deps.refreshDiagnostics()
+                    return@startAdvertising
+                }
                 isAdvertising = false
                 deps.state.isAdvertisingFlow.value = false
                 val (code, userMsg) = NearbyErrorMapper.mapException(e)
@@ -621,6 +630,13 @@ internal class NearbyConnectionController(
                 deps.refreshDiagnostics()
             },
             onFailure = { e ->
+                if ((e as? ApiException)?.statusCode == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING) {
+                    isDiscovering = true
+                    deps.state.isDiscoveringFlow.value = true
+                    deps.meshLogger.logEvent("DISCOVERY_STARTED", "already_active")
+                    deps.refreshDiagnostics()
+                    return@startDiscovery
+                }
                 isDiscovering = false
                 deps.state.isDiscoveringFlow.value = false
                 val (code, userMsg) = NearbyErrorMapper.mapException(e)

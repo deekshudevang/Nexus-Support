@@ -48,6 +48,7 @@ internal data class NearbyPayloadDeps(
     val scope: CoroutineScope,
     val preSessionLock: Any,
     val preSessionBuffers: MutableMap<String, ArrayDeque<DecodedWirePacket>>,
+    val replayingPreSessionEndpoints: MutableSet<String>,
     val maxPreSessionBufferSize: Int,
     val lastSeenTimestamps: MutableMap<String, Long>,
     val connectionStateFor: (String) -> ConnectionState?,
@@ -67,6 +68,7 @@ internal class NearbyPayloadHandler(
     private val deps: NearbyPayloadDeps
 ) {
     private val wireReassembler = WireReassembler()
+    private val routedDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     @Volatile
     var lastReceivedSosSummary: String? = null
@@ -109,13 +111,12 @@ internal class NearbyPayloadHandler(
 
         // Zero-trust gate: synchronized(preSessionLock) coordinates HANDSHAKING buffering vs
         // markEndpointAuthenticated transition so packets arriving around handshake completion
-        // are never dropped or processed out of order.
+        // or while pre-session replay is draining are queued FIFO and never processed out of order.
         val activeSessionKey: SecretKey = synchronized(deps.preSessionLock) {
             val connState = deps.connectionStateFor(endpointId)
             val sessionKey = deps.sessionKeyStore.getSessionKey(endpointId)
-            if ((connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) && sessionKey != null) {
-                sessionKey
-            } else if (connState == ConnectionState.HANDSHAKING) {
+            val mustBuffer = connState == ConnectionState.HANDSHAKING || endpointId in deps.replayingPreSessionEndpoints
+            if (mustBuffer) {
                 val queue = deps.preSessionBuffers.getOrPut(endpointId) { ArrayDeque() }
                 if (queue.size < deps.maxPreSessionBufferSize) {
                     queue.addLast(decodedWire)
@@ -130,6 +131,8 @@ internal class NearbyPayloadHandler(
                     )
                 }
                 return
+            } else if ((connState == ConnectionState.CONNECTED || connState == ConnectionState.AUTHENTICATED) && sessionKey != null) {
+                sessionKey
             } else {
                 deps.recordError(
                     MeshErrorCode.UNAUTHENTICATED_PEER,
@@ -283,7 +286,7 @@ internal class NearbyPayloadHandler(
     }
 
     private fun handleRoutedPacket(fromEndpointId: String, packet: MeshPacket) {
-        deps.scope.launch(Dispatchers.IO) {
+        deps.scope.launch(routedDispatcher) {
             if (packet.type == MeshPacket.PacketType.CHAT &&
                 packet.hopCount == 0 && packet.finalDestId == deps.localDeviceId
             ) {
