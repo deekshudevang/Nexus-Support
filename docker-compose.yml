@@ -137,6 +137,20 @@ services:
     ports:
       - "127.0.0.1:3001:3000"
 
+  cot-bridge:
+    build:
+      context: ./cloud/cot-bridge
+      dockerfile: Dockerfile
+    container_name: rescuemesh-cot-bridge
+    profiles: ["interop"]
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      COT_BRIDGE_ENABLED: ${COT_BRIDGE_ENABLED:-false}
+      COT_BRIDGE_SECRET: ${COT_BRIDGE_SECRET:-}
+    ports:
+      - "127.0.0.1:8090:8090"
+
 volumes:
   postgres_data:
   redis_data:

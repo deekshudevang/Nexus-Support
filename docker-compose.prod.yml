@@ -221,6 +221,31 @@ services:
       - internal
       - edge
 
+  cot-bridge:
+    build:
+      context: ./cloud/cot-bridge
+      dockerfile: Dockerfile
+    container_name: rescuemesh-cot-bridge-prod
+    profiles: ["interop"]
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      ENVIRONMENT: production
+      COT_BRIDGE_ENABLED: ${COT_BRIDGE_ENABLED:-false}
+      COT_BRIDGE_SECRET: ${COT_BRIDGE_SECRET:-}
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    networks:
+      - internal
+
 networks:
   internal:
     internal: true
