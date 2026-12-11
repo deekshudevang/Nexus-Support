@@ -299,6 +299,7 @@ from app.api.v1.events import router as events_v1_router
 from app.api.v1.incidents import router as incidents_v1_router
 from app.api.v1.maps import router as maps_v1_router
 from app.api.v1.handover import router as handover_v1_router
+from app.api.v1.interop import router as interop_v1_router
 
 
 def _mount_root_router(target_app: FastAPI, router) -> None:
@@ -361,6 +362,7 @@ def create_app(environment: Optional[str] = None) -> FastAPI:
     target.include_router(admin_v1_router, prefix="/api/v1")
     target.include_router(maps_v1_router, prefix="/api/v1")
     target.include_router(handover_v1_router, prefix="/api/v1")
+    target.include_router(interop_v1_router, prefix="/api/v1")
     return target
 
 
