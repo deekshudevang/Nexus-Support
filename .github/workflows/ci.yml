@@ -409,19 +409,22 @@ jobs:
           python -m pip install pip-audit ruff
           pip-audit --require-hashes --disable-pip -r cloud/backend/requirements.lock
           pip-audit --require-hashes --disable-pip -r cloud/backend/requirements-dev.lock
-          ruff check cloud/backend --select E9,F63,F7,F82
+          pip-audit --require-hashes --disable-pip -r cloud/cot-bridge/requirements.lock
+          ruff check cloud/backend cloud/cot-bridge --select E9,F63,F7,F82
 
       - name: Generate CycloneDX SBOM Artifacts
         run: |
           mkdir -p sbom-artifacts
           pip-audit --require-hashes --disable-pip -r cloud/backend/requirements.lock -f cyclonedx-json -o sbom-artifacts/backend-runtime-cyclonedx.json
           pip-audit --require-hashes --disable-pip -r cloud/backend/requirements-dev.lock -f cyclonedx-json -o sbom-artifacts/backend-dev-cyclonedx.json
+          pip-audit --require-hashes --disable-pip -r cloud/cot-bridge/requirements.lock -f cyclonedx-json -o sbom-artifacts/cot-bridge-cyclonedx.json
           (cd cloud/frontend && npm sbom --omit=dev --sbom-format=cyclonedx --sbom-type=application > ../../sbom-artifacts/frontend-cyclonedx.json)
           python - <<'PY'
           import json, pathlib
           for name in (
               "sbom-artifacts/backend-runtime-cyclonedx.json",
               "sbom-artifacts/backend-dev-cyclonedx.json",
+              "sbom-artifacts/cot-bridge-cyclonedx.json",
               "sbom-artifacts/frontend-cyclonedx.json",
           ):
               doc = json.loads(pathlib.Path(name).read_text(encoding="utf-8"))
@@ -598,4 +601,5 @@ jobs:
           CADDY_SITE: dispatch.meshlink.example
         run: |
           docker compose -f docker-compose.prod.yml config -q
-          docker compose -f docker-compose.prod.yml build backend frontend
+          docker compose -f docker-compose.prod.yml --profile interop config -q
+          docker compose -f docker-compose.prod.yml --profile interop build backend frontend cot-bridge
