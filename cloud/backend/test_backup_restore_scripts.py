@@ -87,7 +87,7 @@ def test_ci_workflow_runs_b1_b3_b5_and_live_backup_restore_drill():
         "test_b1_redis_multiworker",
         "test_b3_postgis_spatial",
         "test_b5_migrations",
-        "postgresql-client",
+        "postgresql-client-16",
         "scripts/backup_postgres.sh",
         "scripts/restore_postgres.sh",
         "scripts/backup_restore_drill.py",
