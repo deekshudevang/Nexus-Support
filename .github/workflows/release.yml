@@ -5,6 +5,29 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode override (optional positive integer)'
+        required: false
+        default: ''
+      version_name:
+        description: 'Android versionName override (optional semantic version, e.g. 1.0.2)'
+        required: false
+        default: ''
+      play_track:
+        description: 'Google Play rollout track (when ENABLE_PLAY_CONSOLE_UPLOAD=true)'
+        required: true
+        default: 'internal'
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      rollout_fraction:
+        description: 'Staged rollout fraction (1.0 for internal/full, 0.05..0.50 for staged beta/production)'
+        required: true
+        default: '1.0'
 
 permissions:
   contents: read
@@ -27,33 +50,76 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Verify Signing Secrets Configured
+      - name: Accept Android SDK Licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Verify Signing Secrets & Non-Placeholder TLS SPKI Pins
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PROD_URL: ${{ vars.MESHLINK_PROD_URL }}
+          TLS_HOST: ${{ vars.MESHLINK_TLS_HOST }}
+          TLS_PRIMARY: ${{ secrets.MESHLINK_TLS_PIN_PRIMARY }}
+          TLS_BACKUP: ${{ secrets.MESHLINK_TLS_PIN_BACKUP }}
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
             echo "ERROR: Missing Android release keystore GitHub Actions secrets." >&2
             exit 1
           fi
+          if [ -z "$PROD_URL" ] || echo "$PROD_URL" | grep -qi "unconfigured.meshlink.invalid"; then
+            echo "ERROR: Missing real vars.MESHLINK_PROD_URL (cannot ship unconfigured.meshlink.invalid)." >&2
+            exit 1
+          fi
+          if [ -z "$TLS_HOST" ] || [ -z "$TLS_PRIMARY" ] || [ -z "$TLS_BACKUP" ]; then
+            echo "ERROR: Missing vars.MESHLINK_TLS_HOST or secrets.MESHLINK_TLS_PIN_PRIMARY / BACKUP." >&2
+            exit 1
+          fi
+          if [ "$TLS_PRIMARY" = "$TLS_BACKUP" ] || echo "$TLS_PRIMARY$TLS_BACKUP" | grep -Eq "sha256/(A{10,}|B{10,})"; then
+            echo "ERROR: TLS SPKI pins must be real distinct non-placeholder sha256/... hashes." >&2
+            exit 1
+          fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
 
-      - name: Grant Execute Permission & Build Release
+      - name: Resolve Version Overrides
+        id: ver
+        run: |
+          VNAME="${{ inputs.version_name }}"
+          if [ -z "$VNAME" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+            VNAME="${GITHUB_REF_NAME#v}"
+          fi
+          VCODE="${{ inputs.version_code }}"
+          if [ -z "$VCODE" ] && [ -n "${{ github.run_number }}" ]; then
+            VCODE="$((${{ github.run_number }} + 100))"
+          fi
+          echo "version_name=$VNAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Vital Lint & Build Signed Release APK/AAB
         env:
           MESHLINK_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           MESHLINK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           MESHLINK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           MESHLINK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MESHLINK_PROD_URL: ${{ vars.MESHLINK_PROD_URL }}
+          MESHLINK_TLS_HOST: ${{ vars.MESHLINK_TLS_HOST }}
+          MESHLINK_TLS_PIN_PRIMARY: ${{ secrets.MESHLINK_TLS_PIN_PRIMARY }}
+          MESHLINK_TLS_PIN_BACKUP: ${{ secrets.MESHLINK_TLS_PIN_BACKUP }}
+          MESHLINK_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          MESHLINK_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
+          ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
           test -f app/build/outputs/apk/release/app-release.apk
+          test -f app/build/outputs/bundle/release/app-release.aab
 
       - name: Shred Temporary Keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Inspect ELF 16 KB Page-Size Alignment
+        run: python3 scripts/inspect_elf_alignment.py app/build/outputs/apk/release/app-release.apk | tee elf-alignment-report.txt
 
       - name: Generate Release Checksums
         run: |
@@ -74,7 +140,50 @@ jobs:
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
             app/build/outputs/mapping/release/mapping.txt
+            elf-alignment-report.txt
             SHA256SUMS.txt
+
+  play-publish:
+    name: Publish Signed AAB to Google Play Track
+    needs: android-release
+    if: github.event_name == 'workflow_dispatch' && vars.ENABLE_PLAY_CONSOLE_UPLOAD == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Signed Release AAB
+        uses: actions/download-artifact@v4
+        with:
+          name: nexus-support-android-${{ github.ref_name }}
+          path: release-artifacts
+
+      - name: Validate Play Service Account & Rollout Parameters
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          TRACK: ${{ inputs.play_track }}
+          FRACTION: ${{ inputs.rollout_fraction }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "ERROR: Missing secrets.PLAY_SERVICE_ACCOUNT_JSON for Play Console upload." >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os, sys
+          f = float(os.environ["FRACTION"])
+          if not (0.0 < f <= 1.0):
+              print(f"ERROR: rollout_fraction must be in (0, 1.0], got {f}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Uploading to track={os.environ['TRACK']} userFraction={f}")
+          PY
+
+      - name: Upload AAB to Google Play Console
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.meshlink.app
+          releaseFiles: release-artifacts/*.aab
+          mappingFile: release-artifacts/mapping.txt
+          track: ${{ inputs.play_track }}
+          status: ${{ inputs.rollout_fraction == '1.0' && 'completed' || 'inProgress' }}
+          userFraction: ${{ inputs.rollout_fraction }}
 
   container-release:
     name: Build & Push Production Containers
@@ -127,6 +236,16 @@ jobs:
             VITE_WS_URL=${{ vars.PROD_VITE_WS_URL }}
           tags: ghcr.io/${{ steps.repo.outputs.prefix }}/frontend:${{ github.ref_name }}
 
+      - name: Build and Push CoT Interop Bridge Image
+        id: cotbridge-img
+        uses: docker/build-push-action@v6
+        with:
+          context: ./cloud/cot-bridge
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ghcr.io/${{ steps.repo.outputs.prefix }}/cot-bridge:${{ github.ref_name }}
+
       - name: Attest Backend Image Provenance
         uses: actions/attest-build-provenance@v2
         with:
@@ -146,4 +265,11 @@ jobs:
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.prefix }}/frontend
           subject-digest: ${{ steps.frontend-img.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest CoT Interop Bridge Image Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ steps.repo.outputs.prefix }}/cot-bridge
+          subject-digest: ${{ steps.cotbridge-img.outputs.digest }}
           push-to-registry: true

@@ -18,7 +18,9 @@ android {
         versionCode = System.getenv("MESHLINK_VERSION_CODE")?.toIntOrNull()
             ?: (project.findProperty("meshlink.versionCode") as? String)?.toIntOrNull()
             ?: 2
-        versionName = "1.0.1"
+        versionName = System.getenv("MESHLINK_VERSION_NAME")?.takeIf { it.isNotBlank() }
+            ?: (project.findProperty("meshlink.versionName") as? String)?.takeIf { it.isNotBlank() }
+            ?: "1.0.1"
 
         testInstrumentationRunner = "com.meshlink.app.HiltTestRunner"
     }

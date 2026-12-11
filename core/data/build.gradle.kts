@@ -37,6 +37,11 @@ val tlsPinBackup: String = System.getenv("MESHLINK_TLS_PIN_BACKUP")
     ?: (project.findProperty("MESHLINK_TLS_PIN_BACKUP") as? String)
     ?: localProps.getProperty("meshlink.tls.pin.backup", "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=")
 
+fun isPlaceholderTlsPin(pin: String): Boolean {
+    val body = pin.removePrefix("sha256/").trim().trimEnd('=')
+    return body.isEmpty() || body.toSet().size <= 1
+}
+
 android {
     namespace = "com.meshlink.app.data"
     compileSdk = 36
@@ -134,4 +139,39 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+}
+
+gradle.taskGraph.whenReady {
+    val wantsReleaseArtifact = allTasks.any { task ->
+        task.name.contains("assembleRelease", ignoreCase = true) ||
+            task.name.contains("bundleRelease", ignoreCase = true)
+    }
+    val allowPlaceholder = project.hasProperty("allowUnsignedRelease") ||
+        project.hasProperty("allowPlaceholderTlsPins")
+    if (wantsReleaseArtifact && !allowPlaceholder) {
+        if (backendProdUrl.contains("unconfigured.meshlink.invalid", ignoreCase = true)) {
+            throw GradleException(
+                "Release build aborted (fail-closed): set MESHLINK_PROD_URL (or meshlink.prod.url) to a real HTTPS backend URL " +
+                    "(pass -PallowPlaceholderTlsPins or -PallowUnsignedRelease only for local dry runs)."
+            )
+        }
+        val cleanHost = tlsPinHost.trim()
+        val cleanPrimary = tlsPinPrimary.trim()
+        val cleanBackup = tlsPinBackup.trim()
+        val validPins = cleanHost.isNotEmpty() &&
+            !cleanHost.contains("unconfigured.meshlink.invalid", ignoreCase = true) &&
+            cleanPrimary.startsWith("sha256/") &&
+            cleanPrimary.length > 16 &&
+            !isPlaceholderTlsPin(cleanPrimary) &&
+            cleanBackup.startsWith("sha256/") &&
+            cleanBackup.length > 16 &&
+            !isPlaceholderTlsPin(cleanBackup) &&
+            cleanBackup != cleanPrimary
+        if (!validPins) {
+            throw GradleException(
+                "Release build aborted (fail-closed): configure non-placeholder MESHLINK_TLS_HOST, MESHLINK_TLS_PIN_PRIMARY, " +
+                    "and distinct MESHLINK_TLS_PIN_BACKUP SPKI hashes before assembling a release APK/AAB."
+            )
+        }
+    }
 }
