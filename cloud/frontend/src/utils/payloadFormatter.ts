@@ -1,9 +1,17 @@
+import type { FormattedPayload, StreamEvent } from '../types/tactical';
+
 const MAX_PAYLOAD_CHARS = 32768;
+
+type JsonRecord = Record<string, unknown>;
+
+function isPlainRecord(val: unknown): val is JsonRecord {
+  return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
 
 /**
  * Safely parse JSON strings or pass through plain objects up to bounded size.
  */
-export function safeParseJson(raw) {
+export function safeParseJson(raw: unknown): unknown {
   if (raw == null) return null;
   if (typeof raw === 'object') return raw;
   if (typeof raw !== 'string') return null;
@@ -11,13 +19,13 @@ export function safeParseJson(raw) {
   if (!trimmed || trimmed.length > MAX_PAYLOAD_CHARS) return null;
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
   try {
-    return JSON.parse(trimmed);
+    return JSON.parse(trimmed) as unknown;
   } catch {
     return null;
   }
 }
 
-function stripRawJsonText(value, fallback = '') {
+function stripRawJsonText(value: unknown, fallback = ''): string {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
   if (!trimmed) return fallback;
@@ -25,7 +33,7 @@ function stripRawJsonText(value, fallback = '') {
   return trimmed;
 }
 
-function formatCoords(lat, lon) {
+function formatCoords(lat: unknown, lon: unknown): string | null {
   if (
     typeof lat === 'number' &&
     typeof lon === 'number' &&
@@ -46,7 +54,7 @@ function formatCoords(lat, lon) {
  * Shared typed payload formatter for IncidentQueue, EventTimeline, and DispatchPanel.
  * Never returns raw JSON `{...}` in user-facing labels or summaries.
  */
-export function formatPayload(rawInput, eventTypeHint = null) {
+export function formatPayload(rawInput: unknown, eventTypeHint: string | null = null): FormattedPayload {
   if (rawInput == null || rawInput === '') {
     return {
       type: eventTypeHint || 'SYSTEM',
@@ -99,7 +107,7 @@ export function formatPayload(rawInput, eventTypeHint = null) {
   }
 
   if (Array.isArray(rawInput)) {
-    const first = rawInput[0];
+    const first = isPlainRecord(rawInput[0]) ? rawInput[0] : null;
     const coords = first ? formatCoords(first.latitude ?? first.lat, first.longitude ?? first.lon) : null;
     if (coords) {
       return {
@@ -123,7 +131,7 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     };
   }
 
-  if (typeof rawInput !== 'object') {
+  if (!isPlainRecord(rawInput)) {
     return {
       type: 'UNKNOWN',
       label: 'UNSUPPORTED',
@@ -135,35 +143,42 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     };
   }
 
-  // Unwrap nested content wrapper cleanly (max depth 1)
   if (typeof rawInput.content === 'string' && rawInput.content.trim().startsWith('{')) {
     const inner = safeParseJson(rawInput.content);
-    if (inner && typeof inner === 'object') {
-      return formatPayload(inner, rawInput.type || eventTypeHint);
+    if (isPlainRecord(inner)) {
+      const hint = typeof rawInput.type === 'string' ? rawInput.type : eventTypeHint;
+      return formatPayload(inner, hint);
     }
   }
 
   const rawJson = JSON.stringify(rawInput, null, 2);
-  const type = String(rawInput.type || eventTypeHint || '').toUpperCase().trim();
+  const type = String(rawInput.type ?? eventTypeHint ?? '')
+    .toUpperCase()
+    .trim();
 
   if (
     type === 'SOS' ||
     type === 'SOS.RECEIVED' ||
     type === 'INCIDENT.CREATED' ||
-    rawInput.emergencyType ||
-    rawInput.emergency_type
+    Boolean(rawInput.emergencyType) ||
+    Boolean(rawInput.emergency_type)
   ) {
-    const eType = String(rawInput.emergencyType || rawInput.emergency_type || 'SOS').toUpperCase();
-    const sev = rawInput.severity != null ? `Sev ${rawInput.severity}` : null;
-    const msg = stripRawJsonText(rawInput.message || rawInput.notes, '');
+    const eType = String(rawInput.emergencyType ?? rawInput.emergency_type ?? 'SOS').toUpperCase();
+    const sev = rawInput.severity != null ? `Sev ${String(rawInput.severity)}` : null;
+    const msg = stripRawJsonText(rawInput.message ?? rawInput.notes, '');
     const coords = formatCoords(rawInput.latitude ?? rawInput.lat, rawInput.longitude ?? rawInput.lon);
-    const channel = rawInput.originChannel === 'MESH_RELAY' ? 'Mesh Relay' : rawInput.originChannel === 'DIRECT_CLOUD' ? 'Direct Cloud' : null;
+    const channel =
+      rawInput.originChannel === 'MESH_RELAY'
+        ? 'Mesh Relay'
+        : rawInput.originChannel === 'DIRECT_CLOUD'
+          ? 'Direct Cloud'
+          : null;
     const parts = [
       `${eType}${sev ? ` (${sev})` : ''}`,
       msg || 'Distress signal triggered',
       coords ? `GPS ${coords}` : null,
       channel,
-    ].filter(Boolean);
+    ].filter((part): part is string => Boolean(part));
     return {
       type: 'SOS',
       label: eType,
@@ -175,14 +190,19 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     };
   }
 
-  if (type === 'INCIDENT.STATUS_CHANGED' || type === 'STATUS_UPDATE' || (rawInput.from_status && rawInput.to_status) || (rawInput.deviceId && rawInput.role)) {
-    const parts = [];
+  if (
+    type === 'INCIDENT.STATUS_CHANGED' ||
+    type === 'STATUS_UPDATE' ||
+    (Boolean(rawInput.from_status) && Boolean(rawInput.to_status)) ||
+    (Boolean(rawInput.deviceId) && Boolean(rawInput.role))
+  ) {
+    const parts: string[] = [];
     if (rawInput.from_status && rawInput.to_status) {
-      parts.push(`Status ${rawInput.from_status} -> ${rawInput.to_status}`);
+      parts.push(`Status ${String(rawInput.from_status)} -> ${String(rawInput.to_status)}`);
     } else if (rawInput.role) {
-      parts.push(`${String(rawInput.role).toUpperCase()} (${rawInput.status || 'ONLINE'})`);
+      parts.push(`${String(rawInput.role).toUpperCase()} (${String(rawInput.status ?? 'ONLINE')})`);
     } else if (rawInput.status) {
-      parts.push(`Status: ${rawInput.status}`);
+      parts.push(`Status: ${String(rawInput.status)}`);
     }
     if (rawInput.notes) parts.push(stripRawJsonText(rawInput.notes));
     if (rawInput.reason) parts.push(stripRawJsonText(rawInput.reason));
@@ -197,12 +217,12 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     };
   }
 
-  if (type === 'INCIDENT.ESCALATED' || rawInput.escalated_by) {
+  if (type === 'INCIDENT.ESCALATED' || Boolean(rawInput.escalated_by)) {
     return {
       type: 'ESCALATION',
       label: 'ESCALATED',
       title: 'Incident Escalated',
-      summary: stripRawJsonText(rawInput.reason || rawInput.notes, 'Priority escalation triggered'),
+      summary: stripRawJsonText(rawInput.reason ?? rawInput.notes, 'Priority escalation triggered'),
       isEmergency: true,
       isUnsupported: false,
       rawJson,
@@ -213,13 +233,13 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     type === 'ASSIGNMENT' ||
     type === 'ASSIGNMENT.DISPATCHED' ||
     type === 'ASSIGNMENT.STATUS_CHANGED' ||
-    rawInput.callsign ||
-    rawInput.assignment_id ||
-    rawInput.responder_id
+    Boolean(rawInput.callsign) ||
+    Boolean(rawInput.assignment_id) ||
+    Boolean(rawInput.responder_id)
   ) {
-    const unit = rawInput.callsign ? `Unit ${rawInput.callsign}` : 'Responder assigned';
-    const st = rawInput.status || 'DISPATCHED';
-    const notes = stripRawJsonText(rawInput.notes || rawInput.reason, '');
+    const unit = rawInput.callsign ? `Unit ${String(rawInput.callsign)}` : 'Responder assigned';
+    const st = String(rawInput.status ?? 'DISPATCHED');
+    const notes = stripRawJsonText(rawInput.notes ?? rawInput.reason, '');
     return {
       type: 'ASSIGNMENT',
       label: 'DISPATCH',
@@ -231,14 +251,14 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     };
   }
 
-  if (type === 'ACK' || rawInput.ackMessageId || rawInput.ack_message_id) {
-    const id = rawInput.ackMessageId || rawInput.ack_message_id || rawInput.messageId || '';
-    const st = rawInput.status || 'ACKNOWLEDGED';
+  if (type === 'ACK' || Boolean(rawInput.ackMessageId) || Boolean(rawInput.ack_message_id)) {
+    const id = String(rawInput.ackMessageId ?? rawInput.ack_message_id ?? rawInput.messageId ?? '');
+    const st = String(rawInput.status ?? 'ACKNOWLEDGED');
     return {
       type: 'ACK',
       label: 'ACK',
       title: 'Delivery Receipt',
-      summary: id ? `Delivery ${st.toLowerCase()} (${String(id).slice(0, 8)})` : `Delivery ${st.toLowerCase()}`,
+      summary: id ? `Delivery ${st.toLowerCase()} (${id.slice(0, 8)})` : `Delivery ${st.toLowerCase()}`,
       isEmergency: false,
       isUnsupported: false,
       rawJson,
@@ -251,14 +271,18 @@ export function formatPayload(rawInput, eventTypeHint = null) {
       type: 'HEARTBEAT',
       label: 'HEARTBEAT',
       title: 'Mesh Heartbeat',
-      summary: `Battery ${rawInput.battery ?? '--'}% | ${linkCount} peer link${linkCount === 1 ? '' : 's'}`,
+      summary: `Battery ${String(rawInput.battery ?? '--')}% | ${linkCount} peer link${linkCount === 1 ? '' : 's'}`,
       isEmergency: false,
       isUnsupported: false,
       rawJson,
     };
   }
 
-  if (type === 'LOCATION_SYNC' || type === 'LOCATION' || formatCoords(rawInput.latitude ?? rawInput.lat, rawInput.longitude ?? rawInput.lon)) {
+  if (
+    type === 'LOCATION_SYNC' ||
+    type === 'LOCATION' ||
+    formatCoords(rawInput.latitude ?? rawInput.lat, rawInput.longitude ?? rawInput.lon)
+  ) {
     const coords = formatCoords(rawInput.latitude ?? rawInput.lat, rawInput.longitude ?? rawInput.lon);
     return {
       type: 'LOCATION_SYNC',
@@ -272,7 +296,7 @@ export function formatPayload(rawInput, eventTypeHint = null) {
   }
 
   if (type === 'CHAT' || type === 'ROUTED_CHAT' || typeof rawInput.text === 'string') {
-    const txt = stripRawJsonText(rawInput.text || rawInput.message || rawInput.content, 'Empty message');
+    const txt = stripRawJsonText(rawInput.text ?? rawInput.message ?? rawInput.content, 'Empty message');
     return {
       type: 'CHAT',
       label: 'CHAT',
@@ -284,7 +308,6 @@ export function formatPayload(rawInput, eventTypeHint = null) {
     };
   }
 
-  // Fallback for unrecognized JSON object — NEVER leak raw keys or braces into summary
   return {
     type: 'UNKNOWN',
     label: 'UNSUPPORTED',
@@ -299,15 +322,15 @@ export function formatPayload(rawInput, eventTypeHint = null) {
 /**
  * Formats an incident card message field safely even if an upstream relay sent embedded JSON.
  */
-export function formatIncidentMessage(rawMessage) {
+export function formatIncidentMessage(rawMessage: unknown): string {
   if (!rawMessage) return 'Distress signal triggered without voice message.';
   if (typeof rawMessage === 'string') {
     const trimmed = rawMessage.trim();
     if (!trimmed) return 'Distress signal triggered without voice message.';
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return trimmed;
     const parsed = safeParseJson(trimmed);
-    if (parsed && typeof parsed === 'object') {
-      const inner = stripRawJsonText(parsed.message || parsed.text || parsed.notes, '');
+    if (isPlainRecord(parsed)) {
+      const inner = stripRawJsonText(parsed.message ?? parsed.text ?? parsed.notes, '');
       if (inner) return inner;
       return formatPayload(parsed, 'SOS').summary;
     }
@@ -316,15 +339,25 @@ export function formatIncidentMessage(rawMessage) {
   return formatPayload(rawMessage, 'SOS').summary;
 }
 
+export interface GroupedEventsResult<T extends StreamEvent = StreamEvent> {
+  ordered: T[];
+  groups: Map<string, T[]>;
+}
+
 /**
  * Deterministically orders events by occurred_at/timestamp and stream_seq, and groups by aggregate/incident id.
  */
-export function groupAndSortEvents(events = [], { order = 'DESC' } = {}) {
+export function groupAndSortEvents<T extends StreamEvent>(
+  events: Array<T | null | undefined> = [],
+  { order = 'DESC' }: { order?: 'ASC' | 'DESC' } = {}
+): GroupedEventsResult<T> {
   const dir = order === 'ASC' ? 1 : -1;
-  const deduped = new Map();
+  const deduped = new Map<string, T>();
   for (const ev of events) {
     if (!ev) continue;
-    const key = ev.event_id || (ev.stream_seq != null ? `seq-${ev.stream_seq}` : `${ev.occurred_at}-${ev.event_type}`);
+    const key =
+      ev.event_id ||
+      (ev.stream_seq != null ? `seq-${ev.stream_seq}` : `${ev.occurred_at ?? 0}-${ev.event_type ?? 'ev'}`);
     deduped.set(key, ev);
   }
   const ordered = Array.from(deduped.values()).sort((a, b) => {
@@ -336,11 +369,12 @@ export function groupAndSortEvents(events = [], { order = 'DESC' } = {}) {
     return (sa - sb) * dir;
   });
 
-  const groups = new Map();
+  const groups = new Map<string, T[]>();
   for (const ev of ordered) {
     const groupKey = ev.aggregate_id || ev.incident_id || 'general';
-    if (!groups.has(groupKey)) groups.set(groupKey, []);
-    groups.get(groupKey).push(ev);
+    const existing = groups.get(groupKey) ?? [];
+    existing.push(ev);
+    groups.set(groupKey, existing);
   }
   return { ordered, groups };
 }

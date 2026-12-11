@@ -72,7 +72,7 @@ describe('E1 Tactical Web Admin Features', () => {
       }
       send() {}
       close() {
-        this.onclose && this.onclose();
+        if (this.onclose) this.onclose();
       }
     }
     global.WebSocket = MockWs;

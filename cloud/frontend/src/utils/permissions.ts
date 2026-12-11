@@ -1,4 +1,6 @@
-const ROLE_FALLBACK_PERMISSIONS = {
+import type { ActorProfile } from '../types/tactical';
+
+const ROLE_FALLBACK_PERMISSIONS: Record<string, string[]> = {
   admin: ['*'],
   commander: [
     'incident:create',
@@ -42,7 +44,7 @@ const ROLE_FALLBACK_PERMISSIONS = {
   viewer: ['incident:read', 'assignment:read', 'responder:read', 'team:read'],
 };
 
-export function can(actor, permission) {
+export function can(actor: ActorProfile | null | undefined, permission: string): boolean {
   if (!actor) return true; // Backwards-compatible fallback when test renders without /me payload
   if (!permission) return false;
   const perms = Array.isArray(actor.permissions) ? actor.permissions : [];
@@ -54,6 +56,9 @@ export function can(actor, permission) {
   return fallback.includes('*') || fallback.includes(permission);
 }
 
-export function hasAnyPermission(actor, permissions = []) {
+export function hasAnyPermission(
+  actor: ActorProfile | null | undefined,
+  permissions: string[] = []
+): boolean {
   return permissions.some((p) => can(actor, p));
 }

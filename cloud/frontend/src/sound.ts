@@ -1,9 +1,16 @@
 // Audio notification utility using Web Audio API (Offline, Zero Assets)
 
-let sharedAudioCtx = null;
+type AudioWindow = Window &
+  typeof globalThis & {
+    webkitAudioContext?: typeof AudioContext;
+  };
 
-function getAudioContext() {
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as AudioWindow;
+  const AudioContextClass = w.AudioContext || w.webkitAudioContext;
   if (!AudioContextClass) return null;
   if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     sharedAudioCtx = new AudioContextClass();
@@ -14,13 +21,11 @@ function getAudioContext() {
   return sharedAudioCtx;
 }
 
-export function playEmergencyAlert(severity = 8) {
+export function playEmergencyAlert(severity = 8): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-
-    // High severity (>= 8) produces urgent two-tone alert
     const isCritical = severity >= 8;
 
     const osc1 = ctx.createOscillator();
@@ -40,12 +45,12 @@ export function playEmergencyAlert(severity = 8) {
 
     osc1.start(now);
     osc1.stop(now + (isCritical ? 0.6 : 0.35));
-  } catch (err) {
+  } catch {
     // Audio autoplay or permissions policy may block before interaction
   }
 }
 
-export function requestNotificationPermission() {
+export function requestNotificationPermission(): void {
   if (typeof window !== 'undefined' && 'Notification' in window) {
     if (Notification.permission === 'default') {
       Notification.requestPermission();
@@ -53,16 +58,16 @@ export function requestNotificationPermission() {
   }
 }
 
-export function sendBrowserNotification(title, body, severity) {
+export function sendBrowserNotification(title: string, body: string, severity: number): void {
   if (typeof window !== 'undefined' && 'Notification' in window) {
     if (Notification.permission === 'granted') {
       try {
         new Notification(`[SEV ${severity}] ${title}`, {
-          body: body,
+          body,
           tag: 'meshlink-alert',
           requireInteraction: severity >= 8,
         });
-      } catch (e) {
+      } catch {
         // Ignored if notifications fail
       }
     }

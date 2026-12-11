@@ -17,7 +17,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
           if (this.onopen) this.onopen();
         }, 10);
       }
-      send(data) {}
+      send(_data) {}
       close() {
         if (this.onclose) this.onclose();
       }

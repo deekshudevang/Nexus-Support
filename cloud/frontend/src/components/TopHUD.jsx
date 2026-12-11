@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   Radio,
@@ -27,27 +27,32 @@ import { SUPPORTED_LOCALES, t } from '../i18n';
 function CountUpNumber({ value = 0 }) {
   const numeric = Number(value) || 0;
   const [display, setDisplay] = useState(numeric);
+  const displayRef = useRef(numeric);
 
   useEffect(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced || display === numeric) {
+    const start = displayRef.current;
+    if (prefersReduced || start === numeric) {
+      displayRef.current = numeric;
       setDisplay(numeric);
-      return;
+      return undefined;
     }
-    const start = display;
     const diff = numeric - start;
     const steps = 6;
     let frame = 0;
     const timer = setInterval(() => {
       frame += 1;
       if (frame >= steps) {
+        displayRef.current = numeric;
         setDisplay(numeric);
         clearInterval(timer);
       } else {
-        setDisplay(Math.round(start + (diff * frame) / steps));
+        const val = Math.round(start + (diff * frame) / steps);
+        displayRef.current = val;
+        setDisplay(val);
       }
     }, 30);
     return () => clearInterval(timer);

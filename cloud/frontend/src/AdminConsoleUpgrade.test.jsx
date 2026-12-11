@@ -27,7 +27,7 @@ describe('Admin & Dispatch Console Upgrades (Part 2)', () => {
       }
       send() {}
       close() {
-        this.onclose && this.onclose();
+        if (this.onclose) this.onclose();
       }
     }
     global.WebSocket = MultiSocketMock;

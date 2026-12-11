@@ -1,15 +1,45 @@
 // API client configuration for MeshLink Dashboard
 // HARD RULE: Zero secrets in VITE_* environment variables, sessionStorage, or localStorage.
 
+import type {
+  AcknowledgementRecord,
+  ActorProfile,
+  AdminHealth,
+  NodeTelemetry,
+  ResponderUnit,
+  SosIncident,
+  StatusChainResponse,
+  StreamEvent,
+  TeamSummary,
+} from './types/tactical';
+
 export const COOKIE_SESSION_MARKER = '__cookie_session__';
 const CSRF_COOKIE_NAME = 'meshlink_csrf';
-let inMemoryCsrfToken = null;
+let inMemoryCsrfToken: string | null = null;
 
-export function setCsrfToken(value) {
+export interface RuntimeConfig {
+  apiUrl?: string;
+  wsUrl?: string;
+}
+
+export type HttpError = Error & {
+  status?: number;
+  detail?: unknown;
+};
+
+interface ErrorBody {
+  detail?: unknown;
+}
+
+declare global {
+  var __MESHLINK_CONFIG__: RuntimeConfig | undefined;
+}
+
+export function setCsrfToken(value: string | null | undefined): void {
   inMemoryCsrfToken = value || null;
 }
 
-export function getCsrfToken() {
+export function getCsrfToken(): string | null {
   if (typeof document !== 'undefined' && document.cookie) {
     const cookies = document.cookie.split(';');
     for (const part of cookies) {
@@ -24,8 +54,12 @@ export function getCsrfToken() {
   return inMemoryCsrfToken;
 }
 
-export function buildAuthHeaders(token, method = 'GET', extra = {}) {
-  const headers = {
+export function buildAuthHeaders(
+  token: string | null | undefined,
+  method = 'GET',
+  extra: Record<string, string> = {}
+): Record<string, string> {
+  const headers: Record<string, string> = {
     Accept: 'application/json',
     ...extra,
   };
@@ -41,18 +75,20 @@ export function buildAuthHeaders(token, method = 'GET', extra = {}) {
   return headers;
 }
 
-let runtimeConfig = {};
+let runtimeConfig: RuntimeConfig = {};
 
-export function setRuntimeConfig(config = {}) {
+export function setRuntimeConfig(config: RuntimeConfig = {}): void {
   runtimeConfig = config && typeof config === 'object' ? { ...config } : {};
 }
 
-export async function loadRuntimeConfig(fetchImpl = globalThis.fetch) {
+export async function loadRuntimeConfig(
+  fetchImpl: typeof globalThis.fetch = globalThis.fetch
+): Promise<RuntimeConfig> {
   if (typeof fetchImpl !== 'function') return runtimeConfig;
   try {
     const res = await fetchImpl('/config.json', { cache: 'no-store' });
     if (res && res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as RuntimeConfig;
       setRuntimeConfig(data);
     }
   } catch {
@@ -61,7 +97,7 @@ export async function loadRuntimeConfig(fetchImpl = globalThis.fetch) {
   return runtimeConfig;
 }
 
-export const getApiBaseUrl = () => {
+export const getApiBaseUrl = (): string => {
   const runtimeApi = runtimeConfig.apiUrl || globalThis.__MESHLINK_CONFIG__?.apiUrl;
   if (runtimeApi && String(runtimeApi).trim()) {
     return String(runtimeApi).trim().replace(/\/+$/, '');
@@ -75,7 +111,7 @@ export const getApiBaseUrl = () => {
   throw new Error('VITE_API_URL is not configured for production dashboard bundle.');
 };
 
-export const getWsBaseUrl = () => {
+export const getWsBaseUrl = (): string => {
   const runtimeWs = runtimeConfig.wsUrl || globalThis.__MESHLINK_CONFIG__?.wsUrl;
   if (runtimeWs && String(runtimeWs).trim()) {
     return String(runtimeWs).trim().replace(/\/+$/, '');
@@ -90,19 +126,22 @@ export const getWsBaseUrl = () => {
   return apiBase.replace('http://', 'ws://');
 };
 
-function buildHttpError(response, errorBody, fallbackMessage) {
-  const err = new Error(errorBody?.detail || `${fallbackMessage} (${response.status})`);
+function buildHttpError(response: Response, errorBody: ErrorBody, fallbackMessage: string): HttpError {
+  const detailText = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined;
+  const err = new Error(detailText || `${fallbackMessage} (${response.status})`) as HttpError;
   err.status = response.status;
   err.detail = errorBody?.detail;
   return err;
 }
 
-// Legacy compatible fetch for SOS packets
-export async function fetchSosPackets(token, severityMin = null) {
+export async function fetchSosPackets(
+  token: string | null,
+  severityMin: number | null = null
+): Promise<SosIncident[]> {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/sos`);
   if (severityMin !== null && severityMin !== undefined) {
-    url.searchParams.set('severity_min', severityMin);
+    url.searchParams.set('severity_min', String(severityMin));
   }
 
   const response = await fetch(url.toString(), {
@@ -111,15 +150,14 @@ export async function fetchSosPackets(token, severityMin = null) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Failed to fetch SOS packets');
   }
 
-  return response.json();
+  return (await response.json()) as SosIncident[];
 }
 
-// Legacy compatible fetch for mesh nodes
-export async function fetchNodes(token) {
+export async function fetchNodes(token: string | null): Promise<NodeTelemetry[]> {
   const baseUrl = getApiBaseUrl();
   const response = await fetch(`${baseUrl}/api/nodes`, {
     credentials: 'include',
@@ -127,15 +165,14 @@ export async function fetchNodes(token) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Failed to fetch nodes');
   }
 
-  return response.json();
+  return (await response.json()) as NodeTelemetry[];
 }
 
-// Request single-use ticket for WebSocket authorization
-export async function requestWsTicket(token) {
+export async function requestWsTicket(token: string | null): Promise<string> {
   const baseUrl = getApiBaseUrl();
   let response = await fetch(`${baseUrl}/api/v1/auth/ws-ticket`, {
     method: 'POST',
@@ -152,17 +189,24 @@ export async function requestWsTicket(token) {
   }
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Failed to obtain WebSocket ticket');
   }
 
-  const data = await response.json();
+  const data = (await response.json()) as { ticket: string };
   return data.ticket;
 }
 
-export async function loginOperator(password, username = 'operator') {
+export interface LoginResponse {
+  role?: string;
+  username?: string;
+  csrf_token?: string;
+  access_token?: string;
+  token?: string;
+}
+
+export async function loginOperator(password: string, username = 'operator'): Promise<LoginResponse> {
   const baseUrl = getApiBaseUrl();
-  // Prefer canonical v1 auth when non-default username is supplied, fall back to legacy operator token endpoint
   if (username && username.trim() && username.trim() !== 'operator') {
     const v1Resp = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
@@ -171,12 +215,12 @@ export async function loginOperator(password, username = 'operator') {
       body: JSON.stringify({ username: username.trim(), password }),
     });
     if (v1Resp.ok) {
-      const data = await v1Resp.json();
+      const data = (await v1Resp.json()) as LoginResponse;
       if (data?.csrf_token) setCsrfToken(data.csrf_token);
       return { role: data.role, username: data.username, csrf_token: data.csrf_token };
     }
     if (v1Resp.status !== 404 && v1Resp.status !== 405) {
-      const errorBody = await v1Resp.json().catch(() => ({}));
+      const errorBody = (await v1Resp.json().catch(() => ({}))) as ErrorBody;
       throw buildHttpError(v1Resp, errorBody, 'Invalid operator credentials');
     }
   }
@@ -189,21 +233,21 @@ export async function loginOperator(password, username = 'operator') {
     },
     body: JSON.stringify({
       username: username || 'operator',
-      password: password,
+      password,
     }),
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Invalid operator credentials');
   }
 
-  const data = await response.json();
+  const data = (await response.json()) as LoginResponse;
   if (data?.csrf_token) setCsrfToken(data.csrf_token);
   return data;
 }
 
-export async function logoutOperator(token = COOKIE_SESSION_MARKER) {
+export async function logoutOperator(token: string = COOKIE_SESSION_MARKER): Promise<void> {
   const baseUrl = getApiBaseUrl();
   try {
     const resp = await fetch(`${baseUrl}/api/v1/auth/logout`, {
@@ -223,16 +267,25 @@ export async function logoutOperator(token = COOKIE_SESSION_MARKER) {
   }
 }
 
-// --- V1 Enhanced API Services ---
+export interface IncidentQueryParams {
+  status?: string;
+  priority?: string | number;
+  min_severity?: string | number;
+  severity_min?: string | number;
+}
 
-export async function fetchV1Incidents(token, params = {}) {
+export async function fetchV1Incidents(
+  token: string | null,
+  params: IncidentQueryParams = {}
+): Promise<unknown[]> {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/v1/incidents`);
   if (params.status) url.searchParams.set('status', params.status);
-  if (params.priority) url.searchParams.set('priority', params.priority);
+  if (params.priority != null && params.priority !== '')
+    url.searchParams.set('priority', String(params.priority));
   const minSeverity = params.min_severity ?? params.severity_min;
   if (minSeverity != null && minSeverity !== '') {
-    url.searchParams.set('min_severity', minSeverity);
+    url.searchParams.set('min_severity', String(minSeverity));
   }
 
   const response = await fetch(url.toString(), {
@@ -241,14 +294,22 @@ export async function fetchV1Incidents(token, params = {}) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Failed to fetch v1 incidents');
   }
 
-  return response.json();
+  return (await response.json()) as unknown[];
 }
 
-export async function fetchV1Responders(token, params = {}) {
+export interface ResponderQueryParams {
+  availability?: string;
+  responder_type?: string;
+}
+
+export async function fetchV1Responders(
+  token: string | null,
+  params: ResponderQueryParams = {}
+): Promise<ResponderUnit[]> {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/v1/responders`);
   if (params.availability) url.searchParams.set('availability', params.availability);
@@ -260,14 +321,14 @@ export async function fetchV1Responders(token, params = {}) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Failed to fetch responders');
   }
 
-  return response.json();
+  return (await response.json()) as ResponderUnit[];
 }
 
-export async function fetchV1Teams(token) {
+export async function fetchV1Teams(token: string | null): Promise<TeamSummary[]> {
   const baseUrl = getApiBaseUrl();
   const response = await fetch(`${baseUrl}/api/v1/teams`, {
     credentials: 'include',
@@ -275,14 +336,23 @@ export async function fetchV1Teams(token) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Failed to fetch teams');
   }
 
-  return response.json();
+  return (await response.json()) as TeamSummary[];
 }
 
-export async function createV1Assignment(token, assignmentData) {
+export interface CreateAssignmentPayload {
+  incident_id: string;
+  responder_id?: string | null;
+  team_id?: string | null;
+}
+
+export async function createV1Assignment(
+  token: string | null,
+  assignmentData: CreateAssignmentPayload
+): Promise<Record<string, unknown>> {
   const baseUrl = getApiBaseUrl();
   const incidentId = assignmentData.incident_id;
   if (!incidentId) {
@@ -300,18 +370,22 @@ export async function createV1Assignment(token, assignmentData) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, 'Assignment failed');
   }
 
-  return response.json();
+  return (await response.json()) as Record<string, unknown>;
 }
 
-export async function fetchV1Replay(token, sinceSeq = 0, limit = 50) {
+export async function fetchV1Replay(
+  token: string | null,
+  sinceSeq = 0,
+  limit = 50
+): Promise<{ events?: StreamEvent[]; latest_seq?: number }> {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/v1/events/replay`);
-  url.searchParams.set('since_seq', sinceSeq);
-  url.searchParams.set('limit', limit);
+  url.searchParams.set('since_seq', String(sinceSeq));
+  url.searchParams.set('limit', String(limit));
 
   const response = await fetch(url.toString(), {
     credentials: 'include',
@@ -319,14 +393,25 @@ export async function fetchV1Replay(token, sinceSeq = 0, limit = 50) {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.detail || `Failed to replay events (${response.status})`);
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
+    throw new Error(
+      (typeof errorBody.detail === 'string' && errorBody.detail) ||
+        `Failed to replay events (${response.status})`
+    );
   }
 
-  return response.json();
+  return (await response.json()) as { events?: StreamEvent[]; latest_seq?: number };
 }
 
-async function authJsonFetch(token, path, options = {}) {
+interface JsonRequestOptions extends Omit<RequestInit, 'headers'> {
+  headers?: Record<string, string>;
+}
+
+async function authJsonFetch<T = Record<string, unknown>>(
+  token: string | null,
+  path: string,
+  options: JsonRequestOptions = {}
+): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const method = options.method || 'GET';
   const response = await fetch(`${baseUrl}${path}`, {
@@ -338,75 +423,135 @@ async function authJsonFetch(token, path, options = {}) {
     }),
   });
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
+    const errorBody = (await response.json().catch(() => ({}))) as ErrorBody;
     throw buildHttpError(response, errorBody, `Request failed: ${path}`);
   }
-  return response.json();
+  return (await response.json()) as T;
 }
 
-export const fetchCurrentActor = (token) => authJsonFetch(token, '/api/v1/auth/me');
-export const fetchAdminHealth = (token) => authJsonFetch(token, '/api/v1/admin/health');
-export const fetchIncidentStatusChain = (token, incidentId) =>
-  authJsonFetch(token, `/api/v1/admin/incidents/${encodeURIComponent(incidentId)}/status-chain`);
+export const fetchCurrentActor = (token: string | null): Promise<ActorProfile> =>
+  authJsonFetch<ActorProfile>(token, '/api/v1/auth/me');
 
-export const reassignV1Assignment = (token, incidentId, data) =>
+export const fetchAdminHealth = (token: string | null): Promise<AdminHealth> =>
+  authJsonFetch<AdminHealth>(token, '/api/v1/admin/health');
+
+export const fetchIncidentStatusChain = (
+  token: string | null,
+  incidentId: string
+): Promise<StatusChainResponse> =>
+  authJsonFetch<StatusChainResponse>(
+    token,
+    `/api/v1/admin/incidents/${encodeURIComponent(incidentId)}/status-chain`
+  );
+
+export const reassignV1Assignment = (
+  token: string | null,
+  incidentId: string,
+  data: Record<string, unknown>
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/reassign`, {
     method: 'POST',
     body: JSON.stringify(data),
   });
 
-export const escalateIncident = (token, incidentId, reason) =>
+export const escalateIncident = (
+  token: string | null,
+  incidentId: string,
+  reason?: string | null
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/escalate`, {
     method: 'POST',
     body: JSON.stringify({ reason: reason || null }),
   });
 
-export const closeIncidentWithNotes = (token, incidentId, notes, targetStatus = 'RESOLVED') =>
+export const closeIncidentWithNotes = (
+  token: string | null,
+  incidentId: string,
+  notes: string,
+  targetStatus = 'RESOLVED'
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/close`, {
     method: 'POST',
     body: JSON.stringify({ notes, target_status: targetStatus }),
   });
 
-export const checkUnacknowledgedEscalations = (token, timeoutSec = 300) =>
+export const checkUnacknowledgedEscalations = (
+  token: string | null,
+  timeoutSec = 300
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, '/api/v1/admin/escalations/check', {
     method: 'POST',
     body: JSON.stringify({ timeout_sec: timeoutSec }),
   });
 
-export const fetchV1Devices = (token) => authJsonFetch(token, '/api/v1/devices');
-export const updateDeviceStatus = (token, deviceId, status) =>
+export const fetchV1Devices = (token: string | null): Promise<unknown[]> =>
+  authJsonFetch<unknown[]>(token, '/api/v1/devices');
+
+export const updateDeviceStatus = (
+  token: string | null,
+  deviceId: string,
+  status: string
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/devices/${encodeURIComponent(deviceId)}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
   });
-export const revokeV1Device = (token, deviceId) =>
+
+export const revokeV1Device = (token: string | null, deviceId: string): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
 
-export const fetchAdminUsers = (token) => authJsonFetch(token, '/api/v1/admin/users');
-export const createAdminUser = (token, userData) =>
+export const fetchAdminUsers = (token: string | null): Promise<unknown[]> =>
+  authJsonFetch<unknown[]>(token, '/api/v1/admin/users');
+
+export const createAdminUser = (
+  token: string | null,
+  userData: Record<string, unknown>
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, '/api/v1/admin/users', { method: 'POST', body: JSON.stringify(userData) });
-export const updateAdminUser = (token, userId, patch) =>
+
+export const updateAdminUser = (
+  token: string | null,
+  userId: string | number,
+  patch: Record<string, unknown>
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/admin/users/${encodeURIComponent(userId)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
   });
 
-export const fetchAuditLogs = (token, filters = {}) => {
+export interface AuditLogFilters {
+  event_type?: string;
+  actor_id?: string;
+  target_type?: string;
+  limit?: number;
+}
+
+export const fetchAuditLogs = (token: string | null, filters: AuditLogFilters = {}): Promise<unknown[]> => {
   const qs = new URLSearchParams();
   if (filters.event_type) qs.set('event_type', filters.event_type);
   if (filters.actor_id) qs.set('actor_id', filters.actor_id);
   if (filters.target_type) qs.set('target_type', filters.target_type);
   if (filters.limit) qs.set('limit', String(filters.limit));
   const query = qs.toString();
-  return authJsonFetch(token, `/api/v1/admin/audit-logs${query ? `?${query}` : ''}`);
+  return authJsonFetch<unknown[]>(token, `/api/v1/admin/audit-logs${query ? `?${query}` : ''}`);
 };
 
-export const fetchAdminPushDeliveries = (token) => authJsonFetch(token, '/api/v1/admin/push/deliveries');
-export const fetchAdminPushDlq = (token) => authJsonFetch(token, '/api/v1/admin/push/dlq');
-export const replayAdminPushDlq = (token, dlqId) =>
+export const fetchAdminPushDeliveries = (token: string | null): Promise<unknown[]> =>
+  authJsonFetch<unknown[]>(token, '/api/v1/admin/push/deliveries');
+
+export const fetchAdminPushDlq = (token: string | null): Promise<unknown[]> =>
+  authJsonFetch<unknown[]>(token, '/api/v1/admin/push/dlq');
+
+export const replayAdminPushDlq = (
+  token: string | null,
+  dlqId: string | number
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, `/api/v1/admin/push/dlq/${encodeURIComponent(dlqId)}/replay`, { method: 'POST' });
 
-export async function exportAuditLogsCsv(token, filters = {}) {
+export async function exportAuditLogsCsv(
+  token: string | null,
+  filters: AuditLogFilters = {}
+): Promise<string> {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/api/v1/admin/audit-logs/export`);
   if (filters.event_type) url.searchParams.set('event_type', filters.event_type);
@@ -422,17 +567,28 @@ export async function exportAuditLogsCsv(token, filters = {}) {
   return response.text();
 }
 
-export const fetchShiftHandovers = (token, limit = 50) =>
-  authJsonFetch(token, `/api/v1/admin/shift-handover?limit=${encodeURIComponent(limit)}`);
+export const fetchShiftHandovers = (token: string | null, limit = 50): Promise<unknown[]> =>
+  authJsonFetch<unknown[]>(token, `/api/v1/admin/shift-handover?limit=${encodeURIComponent(limit)}`);
 
-export const createShiftHandover = (token, payload) =>
+export const createShiftHandover = (
+  token: string | null,
+  payload: Record<string, unknown>
+): Promise<Record<string, unknown>> =>
   authJsonFetch(token, '/api/v1/admin/shift-handover', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 
-export const acknowledgeIncident = (token, incidentId, note = null) =>
-  authJsonFetch(token, `/api/v1/incidents/${encodeURIComponent(incidentId)}/ack`, {
-    method: 'POST',
-    body: JSON.stringify({ note: note || null }),
-  });
+export const acknowledgeIncident = (
+  token: string | null,
+  incidentId: string,
+  note: string | null = null
+): Promise<Partial<AcknowledgementRecord>> =>
+  authJsonFetch<Partial<AcknowledgementRecord>>(
+    token,
+    `/api/v1/incidents/${encodeURIComponent(incidentId)}/ack`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ note: note || null }),
+    }
+  );

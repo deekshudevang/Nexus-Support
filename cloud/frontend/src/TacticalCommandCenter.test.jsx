@@ -16,7 +16,7 @@ describe('Tactical Command Center Enhanced Tests (PG-P6)', () => {
           if (this.onopen) this.onopen();
         }, 10);
       }
-      send(data) {}
+      send(_data) {}
       close() {
         if (this.onclose) this.onclose();
       }

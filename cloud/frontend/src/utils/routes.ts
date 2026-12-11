@@ -1,4 +1,6 @@
-export function parseRoutePath(pathname = '/') {
+import type { ParsedRoute, WorkspaceId } from '../types/tactical';
+
+export function parseRoutePath(pathname = '/'): ParsedRoute {
   const clean = String(pathname || '/').replace(/\/+$/, '') || '/';
   if (clean.startsWith('/incidents/')) {
     const rawId = clean.slice('/incidents/'.length).split('/')[0];
@@ -11,7 +13,10 @@ export function parseRoutePath(pathname = '/') {
   return { workspace: 'OPS', incidentId: null };
 }
 
-export function buildRoutePath(workspace = 'OPS', incidentId = null) {
+export function buildRoutePath(
+  workspace: WorkspaceId | string = 'OPS',
+  incidentId: string | null = null
+): string {
   const ws = String(workspace || 'OPS').toUpperCase();
   if (ws === 'HANDOVER') return '/handover';
   if (ws === 'HEALTH') return '/health';
