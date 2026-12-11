@@ -20,13 +20,19 @@ mkdir -p "${BACKUP_DIR}"
 if [ -n "${DATABASE_URL}" ]; then
     CLEAN_URL="${DATABASE_URL/postgresql+psycopg2:\/\//postgresql://}"
     echo "[backup] Dumping via DATABASE_URL..."
-    pg_dump "${CLEAN_URL}" --format=custom --no-owner --no-acl > "${TMP_FILE}"
+    pg_dump "${CLEAN_URL}" --format=custom --no-owner --no-acl \
+        --exclude-schema=tiger --exclude-schema=tiger_data --exclude-schema=topology \
+        --extension=postgis > "${TMP_FILE}"
 elif [ -n "${POSTGRES_HOST}" ]; then
     echo "[backup] Dumping ${PG_DB} from ${POSTGRES_HOST}:${POSTGRES_PORT}..."
-    pg_dump -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${PG_USER}" -d "${PG_DB}" --format=custom --no-owner --no-acl > "${TMP_FILE}"
+    pg_dump -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${PG_USER}" -d "${PG_DB}" --format=custom --no-owner --no-acl \
+        --exclude-schema=tiger --exclude-schema=tiger_data --exclude-schema=topology \
+        --extension=postgis > "${TMP_FILE}"
 else
     echo "[backup] Dumping ${PG_DB} from container ${CONTAINER_NAME}..."
-    docker exec "${CONTAINER_NAME}" pg_dump -U "${PG_USER}" -d "${PG_DB}" --format=custom --no-owner --no-acl > "${TMP_FILE}"
+    docker exec "${CONTAINER_NAME}" pg_dump -U "${PG_USER}" -d "${PG_DB}" --format=custom --no-owner --no-acl \
+        --exclude-schema=tiger --exclude-schema=tiger_data --exclude-schema=topology \
+        --extension=postgis > "${TMP_FILE}"
 fi
 
 if [ ! -s "${TMP_FILE}" ]; then

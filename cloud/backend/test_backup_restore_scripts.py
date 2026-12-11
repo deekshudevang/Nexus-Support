@@ -64,7 +64,14 @@ def test_shell_backup_and_restore_scripts_support_tcp_and_docker_modes():
     backup_text = BACKUP_SH.read_text(encoding="utf-8")
     restore_text = RESTORE_SH.read_text(encoding="utf-8")
 
-    for snippet in ("DATABASE_URL", "POSTGRES_HOST", "pg_dump", "sha256sum"):
+    for snippet in (
+        "DATABASE_URL",
+        "POSTGRES_HOST",
+        "pg_dump",
+        "--exclude-schema=tiger",
+        "--extension=postgis",
+        "sha256sum",
+    ):
         assert snippet in backup_text, f"backup_postgres.sh missing '{snippet}'"
 
     for snippet in ("DATABASE_URL", "POSTGRES_HOST", "pg_restore", "CREATE EXTENSION IF NOT EXISTS postgis", "sha256sum -c"):
