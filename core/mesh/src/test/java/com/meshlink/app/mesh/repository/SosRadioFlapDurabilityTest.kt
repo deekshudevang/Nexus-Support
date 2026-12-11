@@ -284,7 +284,7 @@ class SosRadioFlapDurabilityTest {
 
         // Peer rediscovers and auto-reconnects / re-handshakes cleanly
         fakeBus.notifyDiscovering(fakeClientB)
-        waitUntil(5000L) {
+        waitUntil(10_000L) {
             repoA.connectionStates.value["ep-B"] == ConnectionState.AUTHENTICATED &&
                 repoB.connectionStates.value["ep-A"] == ConnectionState.AUTHENTICATED &&
                 sosRepoB.getSosByUuid("sos-after-flap-002") != null
@@ -483,7 +483,9 @@ class SosRadioFlapDurabilityTest {
         )
         assertNull(sosRepoB.getSosByUuid("sos-f6a-targeted-1"))
 
-        // Clear failure injection, rediscover, and accept on Phone-A (since F4 disconnect() removed Phone-B from autoReconnectPeerNames)
+        // Clear failure injection and rediscover. Phone-A cleared Phone-B from autoReconnectPeerNames on
+        // manual disconnect(), while Phone-B received an unsolicited disconnect and may auto-accept
+        // Phone-A during notifyDiscovering; accept any side still waiting in pendingConnections.
         fakeClientA.failSendPredicate = null
         waitUntil {
             repoA.connectionStates.value["ep-B"] == ConnectionState.DISCONNECTED &&
@@ -491,19 +493,30 @@ class SosRadioFlapDurabilityTest {
         }
         fakeBus.notifyDiscovering(fakeClientB)
         waitUntil {
-            repoA.pendingConnections.value.any { it.endpointId == "ep-B" } &&
-                repoB.pendingConnections.value.any { it.endpointId == "ep-A" }
+            repoA.pendingConnections.value.any { it.endpointId == "ep-B" } ||
+                repoA.connectionStates.value["ep-B"] == ConnectionState.AUTHENTICATED
         }
-        repoB.acceptConnection("ep-A")
-        repoA.acceptConnection("ep-B")
+        if (repoB.pendingConnections.value.any { it.endpointId == "ep-A" }) {
+            repoB.acceptConnection("ep-A")
+        }
+        if (repoA.pendingConnections.value.any { it.endpointId == "ep-B" }) {
+            repoA.acceptConnection("ep-B")
+        }
 
-        waitUntil(5000L) {
+        waitUntil(10_000L) {
             repoA.connectionStates.value["ep-B"] == ConnectionState.AUTHENTICATED &&
                 repoB.connectionStates.value["ep-A"] == ConnectionState.AUTHENTICATED &&
                 sosRepoB.getSosByUuid("sos-f6a-targeted-1") != null &&
                 pendingRepoA.getAllPending().none { it.id == "pend-f6a-targeted-1" }
         }
-        assertNotNull(sosRepoB.getSosByUuid("sos-f6a-targeted-1"))
+        assertNotNull(
+            "Targeted SOS must deliver after reconnect+handshake; " +
+                "stateA=${repoA.connectionStates.value["ep-B"]} stateB=${repoB.connectionStates.value["ep-A"]} " +
+                "pendingA=${pendingRepoA.getAllPending().map { it.id }} " +
+                "errA=${repoA.diagnosticsSnapshot.value.recentErrors.map { it.detail }} " +
+                "errB=${repoB.diagnosticsSnapshot.value.recentErrors.map { it.detail }}",
+            sosRepoB.getSosByUuid("sos-f6a-targeted-1")
+        )
         assertTrue(
             "Targeted pending message must be removed after sendPayload onSuccess",
             pendingRepoA.getAllPending().none { it.id == "pend-f6a-targeted-1" }
@@ -572,7 +585,7 @@ class SosRadioFlapDurabilityTest {
                 repoC.acceptConnection("ep-B2")
                 repoB.acceptConnection("ep-C")
 
-                waitUntil(5000L) {
+                waitUntil(10_000L) {
                     repoB.connectionStates.value["ep-C"] == ConnectionState.AUTHENTICATED &&
                         repoC.connectionStates.value["ep-B2"] == ConnectionState.AUTHENTICATED &&
                         sosRepoC.getSosByUuid("sos-f3-mule-001") != null

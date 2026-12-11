@@ -53,6 +53,8 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.spec.ECGenParameterSpec
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.KeyAgreement
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -80,8 +82,8 @@ class FakeNearbyClient(
     var advertisingCallback: ConnectionLifecycleCallback? = null
     var discoveryCallback: EndpointDiscoveryCallback? = null
     var activeLifecycleCallback: ConnectionLifecycleCallback? = null
-    val acceptedPayloadCallbacks = mutableMapOf<String, PayloadCallback>()
-    val sentWirePayloads = mutableListOf<Pair<String, ByteArray>>()
+    val acceptedPayloadCallbacks = ConcurrentHashMap<String, PayloadCallback>()
+    val sentWirePayloads = CopyOnWriteArrayList<Pair<String, ByteArray>>()
     var peerBus: FakeNearbyBus? = null
     var localName: String = nodeLabel
     var isAdvertisingActive: Boolean = false
@@ -179,8 +181,8 @@ class FakeNearbyClient(
 }
 
 class FakeNearbyBus {
-    private val links = mutableMapOf<Pair<FakeNearbyClient, String>, Pair<FakeNearbyClient, String>>()
-    private val pendingAccepts = mutableSetOf<Pair<FakeNearbyClient, String>>()
+    private val links = ConcurrentHashMap<Pair<FakeNearbyClient, String>, Pair<FakeNearbyClient, String>>()
+    private val pendingAccepts = ConcurrentHashMap.newKeySet<Pair<FakeNearbyClient, String>>()
 
     fun registerPair(
         advertiser: FakeNearbyClient,
