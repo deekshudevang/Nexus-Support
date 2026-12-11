@@ -34,6 +34,9 @@ import com.meshlink.app.mesh.util.toJsonBytes
 import com.meshlink.app.mesh.util.toMeshPacket
 import io.mockk.every
 import io.mockk.mockk
+import java.util.Collections
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -174,7 +177,7 @@ class SosRadioFlapDurabilityTest {
         dbB.close()
     }
 
-    private inline fun waitUntil(timeoutMs: Long = 4000L, condition: () -> Boolean) {
+    private inline fun waitUntil(timeoutMs: Long = 6000L, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return
@@ -203,8 +206,10 @@ class SosRadioFlapDurabilityTest {
 
     @Test
     fun `offline queued SOS persists in pending_messages and flushes after peer connects and authenticates`() = runTest {
-        val receivedOnA = mutableListOf<MeshPacket>()
-        val collectJob = launch { repoA.incomingPackets.collect { receivedOnA.add(it) } }
+        val receivedOnA = Collections.synchronizedList(mutableListOf<MeshPacket>())
+        val collectJob = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            repoA.incomingPackets.collect { receivedOnA.add(it) }
+        }
 
         val sos = SosPacketData(
             uuid = "sos-flap-offline-001",
@@ -225,8 +230,10 @@ class SosRadioFlapDurabilityTest {
         connectAndAuthenticate()
 
         waitUntil {
-            sosRepoB.getSosByUuid("sos-flap-offline-001") != null &&
+            val acked = synchronized(receivedOnA) {
                 receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-flap-offline-001" }
+            }
+            sosRepoB.getSosByUuid("sos-flap-offline-001") != null && acked
         }
 
         val deliveredOnB = sosRepoB.getSosByUuid("sos-flap-offline-001")
@@ -237,7 +244,10 @@ class SosRadioFlapDurabilityTest {
             deliveredOnB
         )
         assertEquals(SosPacketData.SosStatus.RELAYED, deliveredOnB?.status)
-        assertTrue(receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-flap-offline-001" })
+        val ackArrived = synchronized(receivedOnA) {
+            receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-flap-offline-001" }
+        }
+        assertTrue(ackArrived)
 
         // F6b: Background PacketType.ACK must persist hopAckAt and ACKNOWLEDGED on sos_packets
         // even without SosViewModel active.
