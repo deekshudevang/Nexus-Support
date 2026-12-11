@@ -303,6 +303,7 @@ class NearbyRepositoryImpl @Inject constructor(
                     endpointIdToDeviceId[endpointId] = peerId
                     _connectionStates.update { it + (endpointId to ConnectionState.AUTHENTICATED) }
                     _sasTokens.update { it + (endpointId to sas) }
+                    connectionController.cancelTimeout(endpointId)
                     if (sessionKey != null && preSessionBuffers[endpointId]?.isNotEmpty() == true) {
                         replayingPreSessionEndpoints.add(endpointId)
                     }
@@ -383,6 +384,7 @@ class NearbyRepositoryImpl @Inject constructor(
             sosBeaconAdvertiser = sosBeaconAdvertiser,
             meshLogger = meshLogger,
             scope = scope,
+            preSessionLock = preSessionLock,
             autoConnectOnDiscovery = autoConnectOnDiscovery,
             autoAcceptConnections = autoAcceptConnections,
             serviceId = SERVICE_ID,

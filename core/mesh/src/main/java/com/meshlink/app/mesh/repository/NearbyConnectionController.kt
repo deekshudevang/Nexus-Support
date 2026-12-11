@@ -59,6 +59,7 @@ internal data class NearbyConnectionDeps(
     val sosBeaconAdvertiser: SosBeaconAdvertiser,
     val meshLogger: NexusMeshLogger,
     val scope: CoroutineScope,
+    val preSessionLock: Any,
     val autoConnectOnDiscovery: Boolean,
     val autoAcceptConnections: Boolean,
     val serviceId: String,
@@ -241,13 +242,18 @@ internal class NearbyConnectionController(
             deps.meshLogger.logEvent("CONNECTION_ESTABLISHED", "ep=$endpointId")
             deps.state.lastSeenTimestamps[endpointId] = System.currentTimeMillis()
             deps.state.endpointFailures.update { it - endpointId }
-            deps.state.connectionStates.update { it + (endpointId to ConnectionState.HANDSHAKING) }
-            startTimeout(
-                endpointId = endpointId,
-                timeoutMs = deps.handshakeTimeoutMs,
-                code = MeshErrorCode.HANDSHAKE_TIMEOUT,
-                message = "Secure ECDH handshake timed out. Please reconnect."
-            )
+            synchronized(deps.preSessionLock) {
+                val current = deps.state.connectionStates.value[endpointId]
+                if (current != ConnectionState.CONNECTED && current != ConnectionState.AUTHENTICATED) {
+                    deps.state.connectionStates.update { it + (endpointId to ConnectionState.HANDSHAKING) }
+                    startTimeout(
+                        endpointId = endpointId,
+                        timeoutMs = deps.handshakeTimeoutMs,
+                        code = MeshErrorCode.HANDSHAKE_TIMEOUT,
+                        message = "Secure ECDH handshake timed out. Please reconnect."
+                    )
+                }
+            }
             deps.handshakeCoordinatorProvider().sendHandshakePacket(endpointId)
             deps.scope.launch {
                 delay(500)
