@@ -22,7 +22,10 @@
    - **Airplane Mode:** `OFF`
    - **Location Services (system toggle):** `ON`
    - **Battery Optimization:** set to **Unrestricted** for MeshLink (`Settings -> Apps -> MeshLink -> Battery -> Unrestricted`)
-4. Start log capture on two terminals before testing:
+4. Start log capture using the hardware validation helper (`scripts/hw_validation/capture_mesh_logs.sh` or `.ps1`), or manually on two terminals before testing:
+   ```powershell
+   .\scripts\hw_validation\capture_mesh_logs.ps1 -Label two-device -DurationSec 180
+   ```
    ```powershell
    adb -s <serialA> logcat -c
    adb -s <serialA> logcat -s NexusMesh:* > A.log
