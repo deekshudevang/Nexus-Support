@@ -613,4 +613,5 @@
     <string name="settings_update_required">আপডেট আবশ্যক (সর্বনিম্ন বিল্ড %1$d; সর্বশেষ v%2$s)।</string>
     <string name="settings_update_offline">অফলাইনে আপডেট পরীক্ষা পাওয়া যায়নি (%1$s)। মেশ SOS সক্রিয় আছে।</string>
     <string name="settings_update_open_page">আপডেট পৃষ্ঠা খুলুন</string>
+    <string name="sos_emergency_service_disclaimer">এটি 112 বা স্থানীয় জরুরি পরিষেবার পরিপূরক, বিকল্প নয়। মোবাইল নেটওয়ার্ক থাকলে 112-এ কল করুন।</string>
 </resources>

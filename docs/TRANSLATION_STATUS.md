@@ -9,15 +9,15 @@
 
 ## 1. Android Resource Catalog Status (`app/src/main/res/values*/strings.xml`)
 
-| Locale | Resource Folder | Keys Present | Non-Emergency Copy | Emergency-Critical Copy (`140` keys) | Verification Gate |
+| Locale | Resource Folder | Keys Present | Non-Emergency Copy | Emergency-Critical Copy (`142` keys) | Verification Gate |
 |---|---|---:|---|---|---|
-| **English (`en`)** | `values/strings.xml` | 604 / 604 | `VERIFIED` (Source) | `VERIFIED` (Source) | Base canonical copy |
-| **Hindi (`hi`)** | `values-hi/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Kannada (`kn`)** | `values-kn/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Tamil (`ta`)** | `values-ta/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Telugu (`te`)** | `values-te/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Bengali (`bn`)** | `values-bn/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
-| **Marathi (`mr`)** | `values-mr/strings.xml` | 604 / 604 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **English (`en`)** | `values/strings.xml` | 614 / 614 | `VERIFIED` (Source) | `VERIFIED` (Source) | Base canonical copy |
+| **Hindi (`hi`)** | `values-hi/strings.xml` | 614 / 614 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Kannada (`kn`)** | `values-kn/strings.xml` | 614 / 614 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Tamil (`ta`)** | `values-ta/strings.xml` | 614 / 614 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Telugu (`te`)** | `values-te/strings.xml` | 614 / 614 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Bengali (`bn`)** | `values-bn/strings.xml` | 614 / 614 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
+| **Marathi (`mr`)** | `values-mr/strings.xml` | 614 / 614 | `TRANSLATED` | **`DRAFT`** (Pending native review) | Format/XML parity verified; human safety review open |
 | **Pseudo-Locales (`en-rXA`, `ar-rXB`)** | Synthetic (AGP `debug`) | Complete | `AUTO` | `AUTO` | Verified in `AccessibilityAndLocalizationUiTest` (RTL + expansion) |
 
 ---
@@ -95,8 +95,10 @@ These keys are translated for all 6 non-English locales (`hi`, `kn`, `ta`, `te`,
 | `sos_chip_hop_ack` | Hop-ACK | **`DRAFT`** | Unassigned |
 | `sos_conn_method` | Connection method | **`DRAFT`** | Unassigned |
 | `sos_delivery_stage_cd` | SOS delivery stage: %1$s | **`DRAFT`** | Unassigned |
+| `settings_update_required` | Update required (minimum build %1$d; latest v%2$s). | **`DRAFT`** | Unassigned |
 | `sos_desc_label` | Emergency description (optional) | **`DRAFT`** | Unassigned |
 | `sos_desc_placeholder` | Injuries, floor/room, number of people | **`DRAFT`** | Unassigned |
+| `sos_emergency_service_disclaimer` | Supplements and does not replace 112 or local emergency services. Dial 112 if cellular signal is available. | **`DRAFT`** | Unassigned |
 | `sos_gps_disabled` | GPS disabled by toggle | **`DRAFT`** | Unassigned |
 | `sos_gps_fix` | GPS fix acquired | **`DRAFT`** | Unassigned |
 | `sos_gps_no_fix` | No GPS fix (will send without coordinates) | **`DRAFT`** | Unassigned |

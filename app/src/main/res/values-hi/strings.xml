@@ -613,4 +613,5 @@
     <string name="settings_update_required">अपडेट आवश्यक (न्यूनतम बिल्ड %1$d; नवीनतम v%2$s)।</string>
     <string name="settings_update_offline">ऑफ़लाइन अपडेट जांच उपलब्ध नहीं (%1$s)। मेश SOS सक्रिय है।</string>
     <string name="settings_update_open_page">अपडेट पृष्ठ खोलें</string>
+    <string name="sos_emergency_service_disclaimer">यह 112 या स्थानीय आपातकालीन सेवाओं का पूरक है, विकल्प नहीं। सेल्युलर सिग्नल उपलब्ध होने पर 112 डायल करें।</string>
 </resources>

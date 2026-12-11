@@ -66,6 +66,11 @@ internal fun AppVersionUpdateSection(
                     }
                 }
             )
+            Text(
+                text = stringResource(R.string.sos_emergency_service_disclaimer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

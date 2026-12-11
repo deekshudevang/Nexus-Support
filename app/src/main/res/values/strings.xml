@@ -613,4 +613,5 @@
     <string name="settings_update_required">Update required (minimum build %1$d; latest v%2$s).</string>
     <string name="settings_update_offline">Update check unavailable offline (%1$s). Mesh SOS remains active.</string>
     <string name="settings_update_open_page">Open Update Page</string>
+    <string name="sos_emergency_service_disclaimer">Supplements and does not replace 112 or local emergency services. Dial 112 if cellular signal is available.</string>
 </resources>

@@ -278,7 +278,11 @@ fun SosScreen(viewModel: SosViewModel, onGuideClick: () -> Unit = {}, onDashboar
             }
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        SosEmergencyServiceDisclaimer()
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         WhatHappensNextCard(
             isBroadcasting = isBroadcasting,
@@ -1191,5 +1195,22 @@ internal fun WhatHappensNextCard(isBroadcasting: Boolean, deliveryStatus: SosVie
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SosEmergencyServiceDisclaimer() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Text(
+            text = stringResource(R.string.sos_emergency_service_disclaimer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(12.dp)
+        )
     }
 }

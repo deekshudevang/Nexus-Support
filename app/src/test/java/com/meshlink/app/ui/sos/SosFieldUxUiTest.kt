@@ -75,4 +75,17 @@ class SosFieldUxUiTest {
 
         assertTrue(cancelled)
     }
+
+    @Test
+    fun `SosEmergencyServiceDisclaimer displays 112 supplement notice`() {
+        composeRule.setContent {
+            MeshLinkTheme(themeMode = ThemeMode.DARK) {
+                SosEmergencyServiceDisclaimer()
+            }
+        }
+
+        composeRule.onNodeWithText(
+            "Supplements and does not replace 112 or local emergency services. Dial 112 if cellular signal is available."
+        ).assertIsDisplayed()
+    }
 }

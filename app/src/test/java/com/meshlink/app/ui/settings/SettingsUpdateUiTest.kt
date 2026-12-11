@@ -42,6 +42,9 @@ class SettingsUpdateUiTest {
         composeRule.onNodeWithText("Installed: v1.0.1 (build 2)").assertIsDisplayed()
         composeRule.onNodeWithText("Update available: v1.2.0 (build 9).").assertIsDisplayed()
         composeRule.onNodeWithText("Open Update Page").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Supplements and does not replace 112 or local emergency services. Dial 112 if cellular signal is available."
+        ).assertIsDisplayed()
         composeRule.onNodeWithText("Check for updates").performClick()
         assertTrue(clicked)
     }
