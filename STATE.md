@@ -1,14 +1,14 @@
 # STATE.md — Nexus Support System State
 
-**Phase:** PHASE 5 COMPLETE (Next: Phase 6 — awaiting `"go"`)  
+**Phase:** PHASE 6 COMPLETE (Next: Phase 7 — awaiting `"go"`)  
 **Branch:** `m3-15-to-m3-24-production`  
 **Baseline Commit (pre-Phase 0 docs):** `c367b65` (`Phase 0 baseline`: `1ccb65c`)  
 **Roadmap:** `.gsd/ROADMAP.md` | **Spec:** `.gsd/SPEC.md` | **Gap Report:** `docs/evidence/v1_0_beta_gap_report.md`  
-**Classification:** `HOLD FOR PHASE 6–9 LAUNCH GATES (Phase 5 complete — OpenTelemetry tracing, Prometheus SLO histograms, Grafana dashboards, runbook-linked alerts, automated CI Postgres+PostGIS+Redis backup/restore drill + B1/B3/B5 zero-skip enforcement, pure-stdlib concurrent load & sustained soak suite + docs/CAPACITY_AND_SLOS.md)`
+**Classification:** `HOLD FOR PHASE 7–9 LAUNCH GATES (Phase 6 complete — strict TypeScript core/hooks/App migration, ESLint + Prettier + tsc CI gates, Vite <500 kB chunk splitting, ErrorBoundary isolation, PWA Service Worker + offline last-known snapshot + 7-locale StaleDataBanner, and Playwright E2E + live-Compose CI screenshot uploads)`
 
 ---
 
-## 1. Verified Test Baselines (Updated 2026-12-10 — Phase 5 Exit)
+## 1. Verified Test Baselines (Updated 2026-12-11 — Phase 6 Exit)
 
 | Suite / Gate | Exact Executed Result | Command | Evidence & Level |
 |---|---|---|---|
@@ -17,7 +17,7 @@
 | Perf Budgets & ART Baseline Profile Script Gate | **3 / 3 PASSED** (`scripts/test_check_perf_budgets.py`) & `PERF BUDGET CHECK PASSED` inspecting `app-staging.apk` (`assets/dexopt/baseline.prof`) *(Phase 4 baseline; untouched in Phase 5)* | `python -m unittest scripts/test_check_perf_budgets.py -v` & `python scripts/check_perf_budgets.py --verify-config --apk app/build/outputs/apk/staging/app-staging.apk` | **L1 / L0** — Phase 4 Exit (`7aa05df`) |
 | Cloud Backend (`pytest` + `pip-audit`) | **259 PASSED, 3 SKIPPED, 3 warnings** in `311.01s` (`5m 11s`) (Redis `test_b1:74`, PostGIS `test_b3:35`, Postgres `test_b5:99` skipped on Windows host without local Redis/Postgres; CI `backend-tests` service containers enforce `skipped == 0` and verify B1/B3/B5 presence) + `pip-audit --require-hashes` (`0` vulnerabilities) | `python -m pytest cloud/backend -q --tb=short` | **L1 / L2 (SQLite)** — Phase 5 (`1747278`..`c576eb6`) |
 | Cloud Backend Load & Soak Baseline | **0 ERRORS (`200` seq SOS p95 `75.33ms`, `160` @8-conc SOS p95 `3397.70ms` SQLite WAL, `20.365s` soak `288` HTTP + `288` WS RSS `+10.41 MiB`)** | `python cloud/backend/benchmark_load_capacity.py --num-sos 200 --num-acks 100 --num-incidents 50 --concurrent-sos 160 --concurrency 8 --soak-seconds 20 --ws-subscribers 25 --ws-samples 50 --output cloud/backend/benchmark_results.json` | **L1 / L2 (SQLite WAL)** — `docs/CAPACITY_AND_SLOS.md` & `docs/evidence/backend_load_soak_2026-12-10.json` |
-| Web Console (`Vitest` + `Vite` + `npm audit`) | **11 files, 47 / 47 PASSED** (`3.78s`) *(Phase 3 baseline; untouched in Phase 5)* + production `vite build` (`772ms`) + `npm audit --audit-level=high` (`0 vulnerabilities`) | `npm --prefix cloud/frontend test -- --run`, `npm --prefix cloud/frontend run build`, `npm --prefix cloud/frontend audit --audit-level=high` | **L1 / L0** — Phase 3 Exit (`248af2f`) |
+| Web Console (`TypeScript` + `ESLint` + `Prettier` + `Vitest` + `Vite` + `npm audit` + `Playwright`) | **12 files, 52 / 52 PASSED** (`3.84s`), `tsc --noEmit` (`0` errors), `eslint . --max-warnings 0` (`0` warnings), `prettier --check` clean, production `vite build` (`489ms`, max chunk `242.49 kB` < `500 kB`), `npm audit --audit-level=high` (`0` vulnerabilities), **Playwright Chromium E2E `1/1 PASSED`** (`7.95s`, `5` screenshots captured) | `npm --prefix cloud/frontend run format:check; npm --prefix cloud/frontend run typecheck; npm --prefix cloud/frontend run lint; npm --prefix cloud/frontend test -- --run; npm --prefix cloud/frontend run build; npm --prefix cloud/frontend audit --audit-level=high; python -m pytest cloud/frontend/tests/e2e/test_console_playwright.py -v` | **L1 / L2 (Chromium)** — Phase 6 (`b7d51bf`..`0d8b91c`) |
 
 ---
 
