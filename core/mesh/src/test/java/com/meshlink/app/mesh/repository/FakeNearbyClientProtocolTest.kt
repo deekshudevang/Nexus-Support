@@ -52,7 +52,10 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.spec.ECGenParameterSpec
+import java.util.Collections
 import javax.crypto.KeyAgreement
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -385,7 +388,7 @@ class FakeNearbyClientProtocolTest {
         dbB.close()
     }
 
-    private inline fun waitUntil(timeoutMs: Long = 3000L, condition: () -> Boolean) {
+    private inline fun waitUntil(timeoutMs: Long = 5000L, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return
@@ -422,8 +425,8 @@ class FakeNearbyClientProtocolTest {
 
     @Test
     fun `two-device connection, encrypted SOS A to B, and authenticated ACK B to A`() = runTest {
-        val receivedOnA = mutableListOf<MeshPacket>()
-        val collectJob = launch {
+        val receivedOnA = Collections.synchronizedList(mutableListOf<MeshPacket>())
+        val collectJob = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             repoA.incomingPackets.collect { receivedOnA.add(it) }
         }
 
@@ -442,7 +445,9 @@ class FakeNearbyClientProtocolTest {
 
         // Wait for SOS to arrive on B and ACK to return to A
         waitUntil {
-            val ackArrived = receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-e2e-uuid-001" }
+            val ackArrived = synchronized(receivedOnA) {
+                receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-e2e-uuid-001" }
+            }
             val savedOnB = sosRepoB.getSosByUuid("sos-e2e-uuid-001")
             ackArrived && savedOnB != null
         }
@@ -463,10 +468,10 @@ class FakeNearbyClientProtocolTest {
         assertEquals(SosPacketData.SosStatus.RELAYED, savedOnB.status)
 
         // Verify Device A received the authenticated ACK for sos-e2e-uuid-001
-        assertTrue(
-            "Device A must receive ACK packet on incomingPackets",
+        val ackReceived = synchronized(receivedOnA) {
             receivedOnA.any { it.type == MeshPacket.PacketType.ACK && it.content == "sos-e2e-uuid-001" }
-        )
+        }
+        assertTrue("Device A must receive ACK packet on incomingPackets", ackReceived)
 
         collectJob.cancel()
     }

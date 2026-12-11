@@ -18,7 +18,7 @@
     "noUnusedParameters": true,
     "allowJs": true,
     "checkJs": false,
-    "types": ["vitest/globals", "vite/client"]
+    "types": ["vitest/globals", "vite/client", "node"]
   },
   "include": ["src", "vite.config.js"],
   "exclude": ["dist", "node_modules", "public/sw.js"]
