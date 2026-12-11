@@ -27,6 +27,17 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import timber.log.Timber
 
+internal data class NearbyHandshakeHost(
+    val cancelTimeout: (String) -> Unit,
+    val markEndpointAuthenticated: (String, String, String) -> Unit,
+    val displayNameForEndpoint: (String) -> String?,
+    val getConnectedPeers: () -> Map<String, String>,
+    val dispatchToNearby: (ForwardTarget) -> Unit,
+    val recordError: (MeshErrorCode, String, String?, String, Throwable?) -> Unit,
+    val refreshDiagnostics: () -> Unit,
+    val disconnectEndpoint: (String) -> Unit
+)
+
 /**
  * Orchestrates ECDH handshake packet transmission, session key establishment, SAS token
  * derivation, encrypted BLE beacon secret exchange, and pending mesh queue flushing.
@@ -45,14 +56,7 @@ internal class NearbyHandshakeCoordinator(
     private val sosBeaconKeyStore: SosBeaconKeyStore,
     private val meshLogger: NexusMeshLogger,
     private val scope: CoroutineScope,
-    private val cancelTimeout: (String) -> Unit,
-    private val markEndpointAuthenticated: (String, String, String) -> Unit,
-    private val displayNameForEndpoint: (String) -> String?,
-    private val getConnectedPeers: () -> Map<String, String>,
-    private val dispatchToNearby: (ForwardTarget) -> Unit,
-    private val recordError: (MeshErrorCode, String, String?, String, Throwable?) -> Unit,
-    private val refreshDiagnostics: () -> Unit,
-    private val disconnectEndpoint: (String) -> Unit
+    private val host: NearbyHandshakeHost
 ) {
     private val peerWireVersions = java.util.concurrent.ConcurrentHashMap<String, WireVersion>()
 
@@ -74,7 +78,7 @@ internal class NearbyHandshakeCoordinator(
             onSuccess = { Timber.d("Handshake sent to $endpointId") },
             onFailure = { e ->
                 val (code, msg) = NearbyErrorMapper.mapException(e)
-                recordError(code, msg, endpointId, "sendHandshake", e)
+                host.recordError(code, msg, endpointId, "sendHandshake", e)
             }
         )
     }
@@ -94,12 +98,12 @@ internal class NearbyHandshakeCoordinator(
     fun onPeerSessionConfirmed(endpointId: String) {
         confirmedEndpoints.add(endpointId)
         scope.launch(Dispatchers.IO) {
-            val confirmedPeers = getConnectedPeers().filterKeys { confirmedEndpoints.contains(it) }
+            val confirmedPeers = host.getConnectedPeers().filterKeys { confirmedEndpoints.contains(it) }
             if (confirmedPeers.isEmpty()) return@launch
             val pending = meshRouter.flushPendingQueue(confirmedPeers)
-            pending.forEach { target -> dispatchToNearby(target) }
+            pending.forEach { target -> host.dispatchToNearby(target) }
             meshLogger.logEvent("SESSION_CONFIRMED_FLUSH", "ep=$endpointId flushed=${pending.size}")
-            refreshDiagnostics()
+            host.refreshDiagnostics()
         }
     }
 
@@ -111,19 +115,19 @@ internal class NearbyHandshakeCoordinator(
         }
         scope.launch(Dispatchers.IO) {
             val success = handshakeManager.processHandshake(endpointId, packet.senderId, packet.content)
-            cancelTimeout(endpointId)
+            host.cancelTimeout(endpointId)
             if (success) {
                 routingTable.addLink(localDeviceId, packet.senderId)
 
                 val peerPubKeyBytes = Base64.decode(packet.content, Base64.NO_WRAP)
                 val sas = handshakeManager.computeSAS(peerPubKeyBytes)
-                markEndpointAuthenticated(endpointId, packet.senderId, sas)
+                host.markEndpointAuthenticated(endpointId, packet.senderId, sas)
 
                 val existingDevice = deviceRepository.getDeviceById(packet.senderId)
                 deviceRepository.upsertDevice(
                     KnownDevice(
                         deviceId = packet.senderId,
-                        displayName = displayNameForEndpoint(endpointId)
+                        displayName = host.displayNameForEndpoint(endpointId)
                             ?: existingDevice?.displayName
                             ?: packet.senderId,
                         publicKey = peerPubKeyBytes,
@@ -162,17 +166,17 @@ internal class NearbyHandshakeCoordinator(
                     }
                 }
                 meshLogger.logEvent("HANDSHAKE_OK", "ep=$endpointId peer=${packet.senderId} sas=$sas")
-                refreshDiagnostics()
+                host.refreshDiagnostics()
             } else {
                 meshLogger.logEvent("HANDSHAKE_FAILED", "ep=$endpointId peer=${packet.senderId}")
-                recordError(
+                host.recordError(
                     MeshErrorCode.DECRYPTION_FAILED,
                     "Security handshake failed for peer (key mismatch or invalid key).",
                     endpointId,
                     "handshake_failed",
                     null
                 )
-                disconnectEndpoint(endpointId)
+                host.disconnectEndpoint(endpointId)
             }
         }
     }

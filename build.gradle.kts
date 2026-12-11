@@ -61,7 +61,7 @@ subprojects {
             ":core:domain" to 60,
             ":core:crypto" to 72,
             ":core:data" to 21,
-            ":core:mesh" to 56,
+            ":core:mesh" to 60,
         )
         val floor = coverageFloors[path]
         if (floor != null) {

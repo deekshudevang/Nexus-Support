@@ -1,9 +1,0 @@
-<?xml version="1.0" ?>
-<SmellBaseline>
-  <ManuallySuppressedIssues></ManuallySuppressedIssues>
-  <CurrentIssues>
-    <ID>ComplexCondition:NearbyRepositoryImpl.kt$NearbyRepositoryImpl.&lt;no name provided&gt;$!wasManual &amp;&amp; (prevState == ConnectionState.CONNECTED || prevState == ConnectionState.AUTHENTICATED) &amp;&amp; !peerName.isNullOrBlank()</ID>
-    <ID>LargeClass:NearbyRepositoryImpl.kt$NearbyRepositoryImpl : NearbyRepository</ID>
-    <ID>LongParameterList:NearbyHandshakeCoordinator.kt$NearbyHandshakeCoordinator$( private val nearbyClient: NearbyClient, private val localDeviceId: String, private val handshakeManager: HandshakeManager, private val encryptionService: EncryptionService, private val sessionKeyStore: SessionKeyStore, private val meshRouter: MeshRouter, private val routingTable: RoutingTable, private val deviceRepository: DeviceRepository, private val locationSyncManager: LocationSyncManager, private val userProfileManager: UserProfileManager, private val sosBeaconKeyStore: SosBeaconKeyStore, private val meshLogger: NexusMeshLogger, private val scope: CoroutineScope, private val cancelTimeout: (String) -&gt; Unit, private val markEndpointAuthenticated: (String, String, String) -&gt; Unit, private val displayNameForEndpoint: (String) -&gt; String?, private val getConnectedPeers: () -&gt; Map&lt;String, String&gt;, private val dispatchToNearby: (ForwardTarget) -&gt; Unit, private val recordError: (MeshErrorCode, String, String?, String, Throwable?) -&gt; Unit, private val refreshDiagnostics: () -&gt; Unit, private val disconnectEndpoint: (String) -&gt; Unit )</ID>
-  </CurrentIssues>
-</SmellBaseline>
