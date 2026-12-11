@@ -263,6 +263,13 @@ jobs:
         working-directory: cloud/frontend
         run: npm ci
 
+      - name: Format, Typecheck & ESLint Gate
+        working-directory: cloud/frontend
+        run: |
+          npm run format:check
+          npm run typecheck
+          npm run lint
+
       - name: Run Vitest Unit Tests
         working-directory: cloud/frontend
         run: |
@@ -283,17 +290,31 @@ jobs:
           VITE_WS_URL: wss://dispatch.meshlink.example
         run: npm run build
 
-      - name: Verify No Secrets Inlined & Runtime Config Present
+      - name: Verify No Secrets Inlined, Chunk Budget (<500kB) & Runtime Config Present
         working-directory: cloud/frontend
         run: |
           if [ ! -f dist/config.json ]; then
             echo "Error: runtime /config.json missing from dist/"
             exit 1
           fi
+          if [ ! -f dist/sw.js ] || [ ! -f dist/manifest.webmanifest ]; then
+            echo "Error: PWA service worker or manifest missing from dist/"
+            exit 1
+          fi
           if grep -E "(meshlink_gw_dev_secret|meshlink_op_dev_secret)" -r dist/; then
             echo "Security Error: Secrets detected in built frontend bundle!"
             exit 1
           fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          for f in sorted(Path("dist/assets").glob("*.js")):
+              size_kb = f.stat().st_size / 1024.0
+              print(f"Bundle chunk {f.name}: {size_kb:.2f} kB")
+              if size_kb > 500.0:
+                  print(f"ERROR: Chunk {f.name} exceeds 500 kB budget ({size_kb:.2f} kB)", file=sys.stderr)
+                  sys.exit(1)
+          PY
 
   aggregate-test-results:
     name: Aggregate Cross-Stack Test Reports
@@ -465,7 +486,7 @@ jobs:
           PY
 
   frontend-playwright-e2e:
-    name: Web Console Playwright E2E (Desktop + Mobile)
+    name: Web Console Playwright E2E (Live Compose + Screenshots)
     runs-on: ubuntu-latest
     needs:
       - frontend-tests-and-build
@@ -478,24 +499,82 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Set up Node 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: 'cloud/frontend/package-lock.json'
+      - name: Start Live Docker Compose Stack (Postgres+PostGIS, Redis, Backend, Frontend)
+        env:
+          CORS_ORIGINS: http://127.0.0.1:5173,http://localhost:5173
+          OPERATOR_TOKENS: e2e-operator-token-2026
+          GATEWAY_API_KEYS: e2e-gateway-key-2026
+          JWT_SECRET: e2e-jwt-secret-must-be-at-least-32-chars
+          VITE_API_URL: http://127.0.0.1:8000
+          VITE_WS_URL: ws://127.0.0.1:8000
+        run: |
+          docker compose -f docker-compose.yml up -d --build db redis backend frontend
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/readyz >/dev/null && curl -sf http://127.0.0.1:5173/ >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8000/readyz
+          docker compose -f docker-compose.yml exec -T backend python - <<'PY'
+          import time
+          import app.models
+          from app.core.database import SessionLocal
+          from app.models.incident import IncidentModel
+          from app.models.sos import SosPacketModel
+          from app.models.responder import ResponderModel
+          now = int(time.time())
+          with SessionLocal() as db:
+              if not db.query(SosPacketModel).filter_by(uuid="e2e-sos-1").first():
+                  db.add(SosPacketModel(
+                      uuid="e2e-sos-1", senderId="field-beacon-7", senderName="Alpine Node 7",
+                      emergencyType="MEDICAL", severity=9, latitude=37.7749, longitude=-122.4194,
+                      gpsFixAvailable=True, message="Injured hiker near ridge marker 4",
+                      timestamp=now, status="ACTIVE", hopCount=1, originChannel="MESH_RELAY",
+                      gatewayDeviceId="gw-e2e-1", organization_id="org-default"
+                  ))
+              if not db.query(IncidentModel).filter_by(id="e2e-sos-1").first():
+                  db.add(IncidentModel(
+                      id="e2e-sos-1", title="MEDICAL Alert from Alpine Node 7",
+                      description="Injured hiker near ridge marker 4", category="MEDICAL",
+                      priority=1, severity=4, status="REPORTED", organization_id="org-default",
+                      source="MESH_GATEWAY", origin_channel="MESH_RELAY", gateway_device_id="gw-e2e-1",
+                      reporter_name="Alpine Node 7", latitude=37.7749, longitude=-122.4194,
+                      created_at=now, updated_at=now
+                  ))
+              if not db.query(ResponderModel).filter_by(id="resp-e2e-1").first():
+                  db.add(ResponderModel(
+                      id="resp-e2e-1", callsign="SAR-UNIT-1", responder_type="SAR",
+                      skills=["MEDICAL"], organization_id="org-default", availability="AVAILABLE",
+                      last_latitude=37.7910, last_longitude=-122.4050, created_at=now
+                  ))
+              db.commit()
+          PY
 
-      - name: Install Backend, Frontend & Playwright Dependencies
+      - name: Install Playwright & Chromium
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r cloud/backend/requirements-dev.lock
-          pip install playwright
+          pip install pytest playwright
           python -m playwright install --with-deps chromium
-          cd cloud/frontend && npm ci
 
-      - name: Run Playwright Console E2E Suite
+      - name: Run Playwright Console E2E Suite Against Live Compose
+        env:
+          E2E_BASE_URL: http://127.0.0.1:5173
+          E2E_API_URL: http://127.0.0.1:8000
+          E2E_SCREENSHOT_DIR: cloud/frontend/tests/e2e/screenshots
         run: |
           python -m pytest cloud/frontend/tests/e2e/test_console_playwright.py -v
+
+      - name: Upload Playwright E2E Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-screenshots
+          path: cloud/frontend/tests/e2e/screenshots/
+
+      - name: Tear Down Live Compose Stack
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
 
   container-compose-gate:
     name: Container Build & Compose Gate

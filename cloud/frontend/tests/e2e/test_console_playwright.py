@@ -51,6 +51,14 @@ def _wait_http_ok(url: str, timeout_s: float = 30.0) -> None:
 
 @pytest.fixture(scope="module")
 def live_console_stack(tmp_path_factory):
+    ext_fe_base = os.getenv("E2E_BASE_URL", "").strip().rstrip("/")
+    ext_api_base = os.getenv("E2E_API_URL", "").strip().rstrip("/")
+    if ext_fe_base and ext_api_base:
+        _wait_http_ok(f"{ext_api_base}/healthz", timeout_s=45.0)
+        _wait_http_ok(ext_fe_base, timeout_s=45.0)
+        yield {"api_base": ext_api_base, "fe_base": ext_fe_base, "be_log": None}
+        return
+
     tmp_dir = tmp_path_factory.mktemp("e2e_stack")
     db_path = tmp_dir / "e2e_nexus.db"
     api_port = _free_port()
@@ -190,6 +198,10 @@ def _assert_no_horizontal_overflow(page, label: str) -> None:
 
 def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_stack):
     fe_base = live_console_stack["fe_base"]
+    screenshots_dir = Path(
+        os.getenv("E2E_SCREENSHOT_DIR", str(FRONTEND_DIR / "tests" / "e2e" / "screenshots"))
+    )
+    screenshots_dir.mkdir(parents=True, exist_ok=True)
     page_errors = []
     console_errors = []
 
@@ -226,6 +238,7 @@ def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_sta
             page.get_by_test_id("map-selected-flyout").wait_for(timeout=10000)
             page.get_by_test_id("map-eta-badge").filter(has_text="ETA SAR-UNIT-1").wait_for(timeout=10000)
             assert page.locator(".leaflet-container").bounding_box()["height"] > 200
+            page.screenshot(path=str(screenshots_dir / "01_desktop_ops_dark.png"), full_page=False)
 
             # Mute timer persistence across real reload (cookie session + CSRF + localStorage)
             mute_btn = page.get_by_test_id("mute-timer-button")
@@ -241,7 +254,12 @@ def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_sta
             try:
                 page.get_by_test_id("mute-timer-button").filter(has_text="MUTED 15m").wait_for(timeout=15000)
             except Exception:
-                be_tail = Path(live_console_stack["be_log"]).read_text(encoding="utf-8", errors="ignore")[-2000:]
+                be_log_path = live_console_stack.get("be_log")
+                be_tail = (
+                    Path(be_log_path).read_text(encoding="utf-8", errors="ignore")[-2000:]
+                    if be_log_path and Path(be_log_path).exists()
+                    else "external-compose"
+                )
                 diag = page.evaluate(
                     "() => ({ lsMute: localStorage.getItem('meshlink_alert_mute_until'), "
                     "hasLogin: !!document.querySelector('[data-testid=token-input]'), "
@@ -255,6 +273,20 @@ def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_sta
             page.get_by_test_id("mute-timer-button").click()
             page.get_by_test_id("mute-timer-button").filter(has_text="15M MUTE").wait_for(timeout=5000)
 
+            # PWA Service Worker / Offline Stale-Data verification
+            page.evaluate(
+                "() => ('serviceWorker' in navigator ? navigator.serviceWorker.ready.catch(() => null) : null)"
+            )
+            page.get_by_test_id("incident-card-e2e-sos-1").wait_for(timeout=10000)
+            desktop.set_offline(True)
+            page.get_by_test_id("stale-data-banner").wait_for(timeout=10000)
+            page.get_by_test_id("stale-retry-btn").wait_for(timeout=5000)
+            page.screenshot(path=str(screenshots_dir / "02_desktop_offline_stale.png"), full_page=False)
+            desktop.set_offline(False)
+            page.get_by_test_id("stale-data-banner").wait_for(state="detached", timeout=15000)
+            page.get_by_test_id("ws-status-badge").filter(has_text="WSS LIVE").wait_for(timeout=15000)
+            console_errors.clear()
+
             # Shift Handover Logbook + Printable SITREP
             page.get_by_test_id("nav-tab-handover").click()
             page.get_by_test_id("shift-handover-panel").wait_for(timeout=10000)
@@ -267,6 +299,7 @@ def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_sta
             page.get_by_test_id("theme-toggle").click()
             assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "sunlight"
             _assert_no_horizontal_overflow(page, "desktop-handover-sunlight")
+            page.screenshot(path=str(screenshots_dir / "03_desktop_handover_sunlight.png"), full_page=False)
 
             # Return to OPS in sunlight theme
             page.get_by_test_id("nav-tab-ops").click()
@@ -284,6 +317,7 @@ def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_sta
             mpage.get_by_test_id("token-input").fill("e2e-operator-token-2026")
             mpage.get_by_test_id("auth-submit").click()
             mpage.get_by_test_id("incident-card-e2e-sos-1").wait_for(timeout=15000)
+            mpage.screenshot(path=str(screenshots_dir / "04_mobile_queue_dark.png"), full_page=False)
             mpage.on(
                 "console",
                 lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
@@ -298,6 +332,8 @@ def test_desktop_and_mobile_console_workflows_dark_and_sunlight(live_console_sta
             for tab_id in ("queue", "map", "handover"):
                 mpage.get_by_test_id(f"mobile-tab-{tab_id}").click()
                 _assert_no_horizontal_overflow(mpage, f"mobile-{tab_id}-sunlight")
+                if tab_id == "map":
+                    mpage.screenshot(path=str(screenshots_dir / "05_mobile_map_sunlight.png"), full_page=False)
 
             mobile.close()
         finally:

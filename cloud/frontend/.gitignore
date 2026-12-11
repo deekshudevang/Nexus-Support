@@ -5,3 +5,4 @@ dist-ssr/
 .env
 .env.*
 !.env.example
+tests/e2e/screenshots/
