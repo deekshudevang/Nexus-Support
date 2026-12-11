@@ -8,7 +8,6 @@ import uuid
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +16,6 @@ from app.core import config as core_config
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import create_access_token
 from app.core.security import hash_password
-from app.models.incident import IncidentModel
 from app.models.push_delivery import PushSubscriptionModel
 from app.models.user import UserModel
 from app.services.incident_service import create_incident

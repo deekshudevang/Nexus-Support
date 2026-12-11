@@ -6,25 +6,16 @@ import sys
 import time
 import uuid
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.core.database import Base, SessionLocal, engine
-from app.core.device_auth import sign_device_request
 from app.core.rbac import create_access_token
 from app.core.security import hash_password
-from app.models.incident import IncidentModel
-from app.models.incident_event import IncidentEventModel
-from app.models.incident_link import IncidentLinkModel
-from app.models.outbox_event import OutboxEventModel
 from app.models.stream_event import StreamEventModel
 from app.models.user import UserModel
-from app.services import incident_service
 from app.services.alert_manager import alert_manager
-from app.services.outbox_publisher import process_outbox_batch
 from main import app
 
 
@@ -400,9 +391,9 @@ def test_duplicate_incident_detection_and_linking(test_client, db_session, comma
     assert detail_resp.status_code == 200
     links = detail_resp.json()["links"]
     assert len(links) >= 1
-    linked_target_ids = {l["target_incident_id"] for l in links}
+    linked_target_ids = {link["target_incident_id"] for link in links}
     assert inc1_id in linked_target_ids
-    assert any(l["link_type"] == "DUPLICATE" for l in links)
+    assert any(link["link_type"] == "DUPLICATE" for link in links)
 
 
 def test_incident_timeline_event_history(test_client, db_session, commander_token):

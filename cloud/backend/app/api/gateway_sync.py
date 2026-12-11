@@ -670,7 +670,7 @@ async def sync_sos(
             ingest_span.set_status(Status(StatusCode.ERROR, str(e)))
             record_system_error("sync_sos", str(e))
             logger.error("Failed to sync SOS packets: %s", str(e))
-            raise HTTPException(status_code=500, detail="Database insertion error")
+            raise HTTPException(status_code=500, detail="Database insertion error") from e
         finally:
             db_ctx.__exit__(None, None, None)
 
@@ -781,7 +781,7 @@ async def sync_nodes(nodes: List[NodeStatus], actor: AuthenticatedActor = Depend
         except Exception as e:
             db.rollback()
             logger.error("Failed to sync nodes: %s", str(e))
-            raise HTTPException(status_code=500, detail="Database insertion error")
+            raise HTTPException(status_code=500, detail="Database insertion error") from e
     if count > 0:
         await alert_manager.broadcast_event(
             {
@@ -852,7 +852,7 @@ def sync_location_events(
         except Exception as e:
             db.rollback()
             logger.error("Failed to sync location events: %s", str(e))
-            raise HTTPException(status_code=500, detail="Database insertion error")
+            raise HTTPException(status_code=500, detail="Database insertion error") from e
     return {"success": True, "uploadedCount": count}
 
 
@@ -978,7 +978,7 @@ def acknowledge_sos_delivery(
             organization_id=caller_org,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return {
         "status": "success",
         "message_id": sos_id,
@@ -1004,9 +1004,9 @@ def subscribe_push_notifications(
                 auth_secret=req.auth_secret,
             )
         except PermissionError as e:
-            raise HTTPException(status_code=403, detail=str(e))
+            raise HTTPException(status_code=403, detail=str(e)) from e
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
         return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
 
 
@@ -1028,9 +1028,9 @@ def subscribe_web_push_operator(
                 auth_secret=req.auth_secret,
             )
         except PermissionError as e:
-            raise HTTPException(status_code=403, detail=str(e))
+            raise HTTPException(status_code=403, detail=str(e)) from e
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
         return {"status": "subscribed", "id": sub.id, "channel": sub.channel}
 
 

@@ -4,6 +4,7 @@ import tempfile
 import time
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 # Ensure test configuration is set before importing app
 os.environ["ENVIRONMENT"] = "development"
@@ -12,7 +13,7 @@ os.environ["GATEWAY_API_KEYS"] = "gw_key_valid_1,gw_key_valid_2"
 os.environ["OPERATOR_TOKENS"] = "op_token_valid_1,op_token_valid_2"
 os.environ["REVOKED_CREDENTIALS"] = "gw_revoked_key,op_revoked_token"
 
-from main import app, init_db, get_db, generate_ws_ticket, _ws_tickets, validate_production_configuration
+from main import app, init_db, get_db, _ws_tickets, validate_production_configuration
 
 @pytest.fixture(autouse=True)
 def setup_isolated_db():
@@ -307,7 +308,7 @@ def test_ws_ticket_issuance_and_consumption(client):
 
     # Ticket must be consumed (single-use)
     # Attempting to reconnect with the same ticket must fail immediately
-    with pytest.raises(Exception):
+    with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/ws/alerts?ticket={ticket}"):
             pass
 
@@ -316,7 +317,7 @@ def test_ws_bad_origin_rejected(client):
     ticket = client.post("/api/auth/ws-ticket", headers=op_headers).json()["ticket"]
 
     # Connecting with unauthorized Origin header
-    with pytest.raises(Exception):
+    with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(
             f"/ws/alerts?ticket={ticket}",
             headers={"Origin": "http://malicious-site.example.com"}
@@ -328,7 +329,7 @@ def test_ws_expired_ticket_rejected(client):
     ticket = "expired_test_ticket_12345"
     _ws_tickets[ticket] = time.time() - 10.0  # expired 10 seconds ago
 
-    with pytest.raises(Exception):
+    with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/ws/alerts?ticket={ticket}"):
             pass
 
@@ -378,7 +379,7 @@ def test_ws_realtime_broadcast_delivery(client):
 
 def test_ws_initial_auth_message_invalid_token_rejected(client):
     # Connect without ticket, send invalid token
-    with pytest.raises(Exception):
+    with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/alerts") as ws:
             ws.send_text(json.dumps({"type": "auth", "token": "invalid_wrong_token"}))
             # Server closes with WS_1008_POLICY_VIOLATION
@@ -415,7 +416,7 @@ def test_production_non_tls_ws_rejected(client):
     orig_env = main.ENVIRONMENT
     try:
         main.ENVIRONMENT = "production"
-        with pytest.raises(Exception):
+        with pytest.raises(WebSocketDisconnect):
             with client.websocket_connect("/ws/alerts"):
                 pass
     finally:

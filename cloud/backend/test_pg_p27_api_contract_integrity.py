@@ -119,7 +119,7 @@ def test_schema_field_presence_and_types(openapi_spec):
         "created_at": "integer",
         "updated_at": "integer",
     }
-    for field, expected_type in expected_inc_fields.items():
+    for field in expected_inc_fields:
         assert field in inc_props, f"Missing field '{field}' in IncidentResponse schema"
 
     # 3. ResponderResponse contract (Gateway -> Dispatch Web & Mobile)

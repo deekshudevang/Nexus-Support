@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import Generator, Optional
 from sqlalchemy import create_engine, MetaData
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
-from app.core.config import DATABASE_URL, DATABASE_PATH, ENVIRONMENT
+from app.core.config import DATABASE_URL, DATABASE_PATH
 
 # Deterministic Alembic constraint naming convention
 convention = {

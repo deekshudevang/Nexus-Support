@@ -116,6 +116,8 @@ def find_nearby_duplicate_candidates(
     )
     matches: List[Tuple[str, float]] = []
     for cand in candidates:
+        if cand.latitude is None or cand.longitude is None:
+            continue
         dist = haversine_distance_m(latitude, longitude, cand.latitude, cand.longitude)
         if dist <= radius_m:
             matches.append((cand.id, dist))
@@ -257,12 +259,12 @@ def create_incident(
                 )
 
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Incident with id '{inc_id}' already exists",
-        )
+        ) from exc
     db.refresh(incident)
 
     # Process outbox synchronously to allocate monotonic stream_seq and broadcast immediately

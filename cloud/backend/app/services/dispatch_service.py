@@ -5,8 +5,6 @@ import uuid
 import logging
 from typing import List, Optional
 
-logger = logging.getLogger("rescuemesh.dispatch")
-
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +19,8 @@ from app.models.team import TeamModel
 from app.models.team_member import TeamMemberModel
 from app.services.audit_service import record_audit_log
 from app.services.outbox_publisher import process_outbox_batch
+
+logger = logging.getLogger("rescuemesh.dispatch")
 
 ACTIVE_ASSIGNMENT_STATUSES = {"DISPATCHED", "ACCEPTED", "EN_ROUTE", "ON_SCENE"}
 TERMINAL_ASSIGNMENT_STATUSES = {"COMPLETED", "DECLINED", "CANCELLED", "EXPIRED"}
@@ -86,12 +86,12 @@ def create_team(
     db.add(team)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Team name already exists",
-        )
+        ) from exc
     db.refresh(team)
     return team
 
@@ -110,12 +110,12 @@ def add_team_member(
     db.add(member)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Responder is already a member of this team or team/responder does not exist",
-        )
+        ) from exc
     db.refresh(member)
     return member
 
@@ -228,12 +228,12 @@ def dispatch_responder(
 
     try:
         db.commit()
-    except IntegrityError as e:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Concurrent dispatch collision: responder '{responder.callsign}' was simultaneously assigned",
-        )
+        ) from exc
 
     db.refresh(assignment)
     logger.info("DEMO FLOW: Assignment created for incident %s to responder %s (Assignment: %s)", incident_id, responder_id, asgn_id)

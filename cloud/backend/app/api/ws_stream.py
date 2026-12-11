@@ -5,17 +5,15 @@ import json
 import logging
 import os
 import secrets
-import sys
 import time
 from typing import Optional
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
 from app.core import config as core_config
-from app.core.config import CORS_ORIGINS, ENVIRONMENT, OPERATOR_TOKENS, REVOKED_CREDENTIALS, STRICT_ENVIRONMENTS
+from app.core.config import CORS_ORIGINS, OPERATOR_TOKENS, REVOKED_CREDENTIALS, STRICT_ENVIRONMENTS
 from app.core.legacy_db import get_db
 from app.core.rbac import Permission, resolve_jwt_actor
-from app.core.security import consume_ws_ticket_with_org
 from app.models.user import UserModel
 from app.services.alert_manager import alert_manager
 

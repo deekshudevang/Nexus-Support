@@ -84,7 +84,7 @@ def decode_signature_bytes(signature_str: str) -> bytes:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Malformed device signature encoding: {str(e)}",
-        )
+        ) from e
 
     # If raw 64-byte P-256 signature (32 bytes r + 32 bytes s), convert to ASN.1 DER
     if len(raw) == 64:
@@ -112,11 +112,11 @@ def verify_device_signature(
     """
     try:
         ts = int(timestamp_str)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid X-Device-Timestamp header format",
-        )
+        ) from exc
 
     now = int(time.time())
     if abs(now - ts) > max_drift_sec:
@@ -154,11 +154,11 @@ def verify_device_signature(
             raise ValueError("Key is not an Elliptic Curve public key")
 
         public_key.verify(sig_der, canonical_msg, ec.ECDSA(hashes.SHA256()))
-    except (InvalidSignature, ValueError):
+    except (InvalidSignature, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Cryptographic device signature verification failed",
-        )
+        ) from exc
 
     # Anti-replay check: normalize signature against ECDSA (r, n-s) malleability when nonce is omitted
     clean_nonce = (nonce or "").strip()

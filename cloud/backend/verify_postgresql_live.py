@@ -20,22 +20,6 @@ from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
 
 PG_URL = os.getenv("DATABASE_URL", "postgresql+psycopg2://rescuemesh:rescuemesh_dev_secret@localhost:5432/rescuemesh")
-os.environ["DATABASE_URL"] = PG_URL
-
-from app.core.database import Base
-from app.models.incident import IncidentModel
-from app.models.responder import ResponderModel
-from app.models.team import TeamModel
-from app.models.team_member import TeamMemberModel
-from app.models.assignment import AssignmentModel
-from app.models.outbox_event import OutboxEventModel
-from app.models.stream_event import StreamEventModel
-from app.models.user import UserModel
-from app.services.outbox_publisher import process_outbox_batch
-from main import app
-from fastapi.testclient import TestClient
-from app.core.rbac import create_access_token
-from app.core.security import hash_password
 
 results = []
 
@@ -45,6 +29,23 @@ def record(name: str, passed: bool, details: str):
     print(f"{symbol} {name}: {details}")
 
 def main():
+    os.environ["DATABASE_URL"] = PG_URL
+
+    from fastapi.testclient import TestClient
+
+    from app.core.rbac import create_access_token
+    from app.core.security import hash_password
+    from app.models.assignment import AssignmentModel
+    from app.models.incident import IncidentModel
+    from app.models.outbox_event import OutboxEventModel
+    from app.models.responder import ResponderModel
+    from app.models.stream_event import StreamEventModel
+    from app.models.team import TeamModel
+    from app.models.team_member import TeamMemberModel
+    from app.models.user import UserModel
+    from app.services.outbox_publisher import process_outbox_batch
+    from main import app
+
     print("=" * 70)
     print("STARTING NEXUS-SUPPORT REAL POSTGRESQL VERIFICATION (M3.14)")
     print(f"Target Database URL: {PG_URL}")
@@ -218,7 +219,7 @@ def main():
             session.commit()
 
             # Process outbox batch using the actual publisher service
-            published_list = process_outbox_batch(session)
+            process_outbox_batch(session)
             session.commit()
 
             # Check status and monotonic stream sequence
@@ -344,7 +345,7 @@ def main():
         )
 
         # Restore into temporary database
-        restore_proc = subprocess.run(
+        subprocess.run(
             ["docker", "exec", "-i", "rescuemesh-postgres", "psql", "-U", "rescuemesh", "-d", restore_db],
             input=dump_proc.stdout,
             capture_output=True,

@@ -10,18 +10,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
 
-from app.core.database import Base, convention
-from app.models.user import UserModel
+from app.core.database import Base
 from app.models.team import TeamModel
 from app.models.responder import ResponderModel
 from app.models.team_member import TeamMemberModel
 from app.models.incident import IncidentModel
 from app.models.assignment import AssignmentModel
-from app.models.incident_event import IncidentEventModel
-from app.models.outbox_event import OutboxEventModel
-from app.models.stream_event import StreamEventModel
 from app.models.idempotency_key import IdempotencyKeyModel
-from app.models.device import DeviceModel
 from app.tools.import_sqlite_to_pg import migrate_database
 
 @pytest.fixture

@@ -12,10 +12,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import create_access_token
 from app.core.security import hash_password
-from app.models.assignment import AssignmentModel
-from app.models.incident import IncidentModel
-from app.models.responder import ResponderModel
-from app.models.team import TeamModel
 from app.models.user import UserModel
 from main import app
 
@@ -303,11 +299,11 @@ def test_assignment_idor_protection(test_client, db_session, commander_token, di
         json={"callsign": f"UNIT-1-{u1_id[:4]}", "user_id": user1.id},
     ).json()["id"]
 
-    resp2 = test_client.post(
+    test_client.post(
         "/api/v1/responders",
         headers={"Authorization": f"Bearer {commander_token}"},
         json={"callsign": f"UNIT-2-{u2_id[:4]}", "user_id": user2.id},
-    ).json()["id"]
+    )
 
     # Create incident & dispatch Responder 1
     inc_id = test_client.post(

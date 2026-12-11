@@ -13,7 +13,6 @@ from app.core.rbac import create_access_token
 from app.core.security import hash_password
 from app.models.device import DeviceModel
 from app.models.node import NodeStatusModel
-from app.models.push_delivery import PushSubscriptionModel
 from app.models.user import UserModel
 from app.services import map_region_service
 import base64

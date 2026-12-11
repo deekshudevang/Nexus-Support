@@ -26,10 +26,7 @@ from app.core.security import hash_password
 from app.models.assignment import AssignmentModel
 from app.models.incident import IncidentModel
 from app.models.responder import ResponderModel
-from app.models.team import TeamModel
 from app.models.user import UserModel
-from app.services.incident_service import create_incident, transition_incident
-from app.services.dispatch_service import create_responder, create_team, dispatch_responder
 from main import app
 
 

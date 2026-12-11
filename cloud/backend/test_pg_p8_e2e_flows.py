@@ -14,8 +14,6 @@ from main import app, GATEWAY_API_KEYS, OPERATOR_TOKENS, init_db
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import create_access_token
 from app.core.security import hash_password
-from app.models.incident import IncidentModel
-from app.models.stream_event import StreamEventModel
 from app.models.user import UserModel
 from app.services.outbox_publisher import process_outbox_batch
 
@@ -235,7 +233,7 @@ def test_flow_c_proximity_duplicate_detection(test_client, commander_token):
     assert detail_res.status_code == 200
     links = detail_res.json()["links"]
     assert len(links) >= 1
-    linked_ids = {l["target_incident_id"] for l in links}
+    linked_ids = {link["target_incident_id"] for link in links}
     assert master_id in linked_ids
 
 
@@ -264,10 +262,10 @@ def test_flow_d_responder_concurrency_safe_dispatch(test_client, commander_token
     }, headers=headers).json()["id"]
 
     # Create team & responder
-    team = test_client.post("/api/v1/teams", json={
+    test_client.post("/api/v1/teams", json={
         "name": f"Swiftwater {uuid.uuid4().hex[:6]}",
         "callsign": "SWIFT-1"
-    }, headers=headers).json()["id"]
+    }, headers=headers)
 
     responder = test_client.post("/api/v1/responders", json={
         "callsign": f"BOAT-{uuid.uuid4().hex[:4].upper()}",

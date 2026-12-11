@@ -1,13 +1,16 @@
-from sqlalchemy import Column, String, Integer, Index
+from typing import Optional
+from sqlalchemy import Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
+
 
 class TeamModel(Base):
     __tablename__ = "teams"
 
-    id = Column(String(128), primary_key=True, index=True)
-    name = Column(String(128), unique=True, nullable=False)
-    callsign = Column(String(64), nullable=False)
-    organization_id = Column(String(64), nullable=False, default="org-default", index=True)
-    leader_id = Column(String(128), nullable=True)
-    status = Column(String(32), nullable=False, default="active")
-    created_at = Column(Integer, nullable=False)
+    id: Mapped[str] = mapped_column(String(128), primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    callsign: Mapped[str] = mapped_column(String(64), nullable=False)
+    organization_id: Mapped[str] = mapped_column(String(64), nullable=False, default="org-default", index=True)
+    leader_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    created_at: Mapped[int] = mapped_column(Integer, nullable=False)

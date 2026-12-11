@@ -1,13 +1,9 @@
 """Production Readiness, Health Probes, and SQLite-to-Target Migration Drill (Phase PG-P9)."""
 
-import hashlib
-import json
 import os
 import sqlite3
 import sys
 import tempfile
-import time
-import uuid
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,7 +14,6 @@ from app.core.database import Base, SessionLocal, engine
 from app.models.sos import SosPacketModel
 from app.models.node import NodeStatusModel
 from app.models.user import UserModel
-from app.models.outbox_event import OutboxEventModel
 from app.tools.import_sqlite_to_pg import migrate_database, compute_file_checksum
 
 @pytest.fixture(autouse=True)

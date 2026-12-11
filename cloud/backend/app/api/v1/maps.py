@@ -2,7 +2,6 @@
 
 import re
 import time
-from pathlib import Path
 from typing import List, Optional, Tuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response, status
@@ -10,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import MAPS_CACHE_DIR, MAPS_CACHE_MAX_BYTES, MAPS_COUNTRY
+from app.core.config import MAPS_CACHE_MAX_BYTES, MAPS_COUNTRY
 from app.core.database import get_db_session
 from app.core.rbac import AuthenticatedActor, get_current_actor
 from app.models.map_region import MapRegionModel
@@ -110,7 +109,7 @@ def request_map_region(
         map_region_service.parse_cell_id(req.cell)
         map_region_service.validate_radius_km(req.radius_km)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
 
     region, created = map_region_service.enqueue_or_get_region(
         db=db,
@@ -136,7 +135,7 @@ def retry_map_region(
     try:
         map_region_service.validate_region_id(region_id)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
 
     row = db.query(MapRegionModel).filter(MapRegionModel.id == region_id).first()
     if not row:
@@ -167,7 +166,7 @@ def get_map_region_status(
     try:
         map_region_service.validate_region_id(region_id)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
 
     row = db.query(MapRegionModel).filter(MapRegionModel.id == region_id).first()
     if not row:
@@ -187,7 +186,7 @@ def download_map_region(
     try:
         map_path = map_region_service.safe_resolve_map_path(map_region_service.MAPS_CACHE_DIR, region_id)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 
     row = db.query(MapRegionModel).filter(MapRegionModel.id == region_id).first()
     if not row or row.status != "ready" or not map_path.exists():

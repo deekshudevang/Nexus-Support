@@ -17,13 +17,12 @@ from unittest.mock import patch
 from alembic.config import Config
 from alembic import command
 import sqlalchemy as sa
-from sqlalchemy.orm import Session
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from main import validate_production_configuration
 from app.core.config import _resolve_database_url
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import SessionLocal
 from app.models.incident import IncidentModel
 from app.models.location_event import LocationEventModel
 from app.models.node import NodeStatusModel

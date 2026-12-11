@@ -9,7 +9,6 @@ Tests:
 6. Terminal receipt state guarantee: SOS packets reach valid terminal states (DELIVERED, EXPIRED, FAILED) with explicit failure reason logging.
 """
 
-import asyncio
 import os
 import sys
 import time
@@ -23,12 +22,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import create_access_token
 from app.core.security import hash_password
-from app.models.idempotency_key import IdempotencyKeyModel
 from app.models.outbox_event import OutboxEventModel
 from app.models.sos import SosPacketModel
 from app.models.user import UserModel
 from app.services.outbox_publisher import process_outbox_batch
-from main import app, GATEWAY_API_KEYS, alert_manager
+from main import app, GATEWAY_API_KEYS
 
 
 @pytest.fixture

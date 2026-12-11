@@ -14,7 +14,6 @@ from app.core.database import get_db_session
 from app.core.rbac import (
     AuthenticatedActor,
     Permission,
-    get_current_actor,
     require_permission,
     resolve_jwt_actor,
 )
@@ -114,7 +113,7 @@ def enroll_device(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid PEM public key format: {str(e)}",
-        )
+        ) from e
 
     now = int(time.time())
     from app.core import config as core_config

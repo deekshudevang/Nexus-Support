@@ -5,6 +5,7 @@ Provides operations for administrative bootstrapping and operational tasks.
 Usage:
     python -m app.cli create-admin --username <admin> --password <password> --role <super_admin>
 """
+from typing import Optional
 import argparse
 import getpass
 import logging
@@ -25,7 +26,7 @@ _ROLE_ALIASES = {
 }
 
 
-def create_admin(username: str, password: str, email: str = None, role: str = "admin"):
+def create_admin(username: str, password: str, email: Optional[str] = None, role: str = "admin"):
     role = _ROLE_ALIASES.get(role, role)
     if not username or len(username) < 3:
         logger.error("Username must be at least 3 characters.")

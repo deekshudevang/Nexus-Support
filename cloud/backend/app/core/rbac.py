@@ -5,7 +5,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Optional, Set, Tuple
 
 import jwt
 from fastapi import Depends, Header, HTTPException, Request, Response, status
@@ -307,8 +307,8 @@ def decode_access_token(token: str) -> dict:
                 issuer=JWT_ISSUER,
                 options={"require": ["exp", "iat", "sub", "iss", "aud", "jti"]},
             )
-        except jwt.ExpiredSignatureError:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired")
+        except jwt.ExpiredSignatureError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired") from exc
         except jwt.PyJWTError:
             pass
 
@@ -320,8 +320,8 @@ def resolve_jwt_actor(token: str, db: Session) -> AuthenticatedActor:
     payload = decode_access_token(token)
     try:
         user_id = int(payload["sub"])
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token subject")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token subject") from exc
 
     user = db.query(UserModel).filter(UserModel.id == user_id).first()
     if not user or not user.is_active or user.status != "active":

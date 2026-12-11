@@ -1,23 +1,22 @@
 """Unit and integration tests for Phase PG-P2: Security, RBAC, and Device Keystore."""
 
-import base64
 import os
 import sys
 import time
 import uuid
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 # Ensure cloud/backend is on python path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.core.database import Base, SessionLocal, engine
-from app.core.device_auth import compute_canonical_message, sign_device_request
+from app.core.device_auth import sign_device_request
 from app.core.rbac import (
     Permission,
-    Role,
     create_access_token,
     decode_access_token,
 )
@@ -78,7 +77,7 @@ def test_token_lifecycle_and_tamper_detection():
     # Tampered payload detection
     parts = token.split(".")
     tampered_token = f"{parts[0]}.eyJhZG1pbiI6dHJ1ZX0.{parts[2]}"
-    with pytest.raises(Exception):
+    with pytest.raises(HTTPException):
         decode_access_token(tampered_token)
 
     # Expired token detection
@@ -89,9 +88,9 @@ def test_token_lifecycle_and_tamper_detection():
         token_version=1,
         expires_in_sec=-10,  # in the past
     )
-    with pytest.raises(Exception) as excinfo:
+    with pytest.raises(HTTPException) as excinfo:
         decode_access_token(expired_token)
-    assert "expired" in str(excinfo.value).lower()
+    assert "expired" in str(excinfo.value.detail).lower()
 
 
 def test_user_login_and_me_endpoint(test_client, db_session):
@@ -285,7 +284,7 @@ def test_device_enrollment_and_ecdsa_signature_auth(test_client, db_session, ec_
 def test_device_idor_protection(test_client, db_session, ec_keypair):
     """Verify that Device A cannot impersonate or submit telemetry for Device B."""
     priv_key_a, pub_pem_a = ec_keypair
-    priv_key_b, pub_pem_b = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+    pub_pem_b = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     ).decode("utf-8")
 

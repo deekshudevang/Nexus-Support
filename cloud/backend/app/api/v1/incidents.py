@@ -167,15 +167,15 @@ def get_incident_endpoint(
     data = {c.name: getattr(inc, c.name) for c in inc.__table__.columns}
     data["links"] = [
         {
-            "id": l.id,
-            "incident_id": l.incident_id,
-            "target_incident_id": l.target_incident_id,
-            "link_type": l.link_type,
-            "reason": l.reason,
-            "reviewer_id": l.reviewer_id,
-            "created_at": l.created_at,
+            "id": link.id,
+            "incident_id": link.incident_id,
+            "target_incident_id": link.target_incident_id,
+            "link_type": link.link_type,
+            "reason": link.reason,
+            "reviewer_id": link.reviewer_id,
+            "created_at": link.created_at,
         }
-        for l in links
+        for link in links
     ]
     data["recent_events"] = [
         {

@@ -3,7 +3,7 @@
 import csv
 import io
 import time
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -489,9 +489,9 @@ def create_org_user(
     db.add(user)
     try:
         db.flush()
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User with username or email already exists")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User with username or email already exists") from exc
     record_audit_log(
         db=db,
         event_type="USER_CREATED",
@@ -523,7 +523,7 @@ def update_org_user(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    changes = {}
+    changes: Dict[str, Any] = {}
     if req.role is not None:
         role = req.role.lower().strip()
         if role not in VALID_USER_ROLES:
@@ -631,8 +631,8 @@ async def replay_push_dlq(
             actor_id=actor.actor_id,
             organization_id=actor.organization_id,
         )
-    except KeyError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Push DLQ entry not found")
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Push DLQ entry not found") from exc
 
     record_audit_log(
         db=db,

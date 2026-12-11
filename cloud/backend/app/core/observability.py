@@ -6,10 +6,9 @@ import logging
 import os
 import re
 import threading
-import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from opentelemetry import trace
 from opentelemetry.context import Context
@@ -21,7 +20,6 @@ from opentelemetry.sdk.trace.export import (
     SpanExportResult,
     SpanExporter,
 )
-from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
@@ -324,7 +322,7 @@ class MetricsRegistry:
                 "# TYPE meshlink_http_request_duration_seconds histogram",
             ])
             for (method, path), hist in sorted(self._http_histograms.items()):
-                for bound, count in zip(hist.buckets, hist.counts):
+                for bound, count in zip(hist.buckets, hist.counts, strict=True):
                     lines.append(
                         f'meshlink_http_request_duration_seconds_bucket{{method="{method}",path="{path}",le="{_format_le(bound)}"}} {count}'
                     )
@@ -335,7 +333,7 @@ class MetricsRegistry:
                 "# HELP meshlink_sos_ingest_duration_seconds SOS ingestion handler duration histogram in seconds.",
                 "# TYPE meshlink_sos_ingest_duration_seconds histogram",
             ])
-            for bound, count in zip(self._sos_hist.buckets, self._sos_hist.counts):
+            for bound, count in zip(self._sos_hist.buckets, self._sos_hist.counts, strict=True):
                 lines.append(f'meshlink_sos_ingest_duration_seconds_bucket{{le="{_format_le(bound)}"}} {count}')
             lines.append(f"meshlink_sos_ingest_duration_seconds_sum {self._sos_hist.total_sum:.6f}")
             lines.append(f"meshlink_sos_ingest_duration_seconds_count {self._sos_hist.total_count}")
@@ -358,7 +356,7 @@ class MetricsRegistry:
                 "# HELP meshlink_ws_delivery_duration_seconds WebSocket alert fan-out delivery latency in seconds.",
                 "# TYPE meshlink_ws_delivery_duration_seconds histogram",
             ])
-            for bound, count in zip(self._ws_hist.buckets, self._ws_hist.counts):
+            for bound, count in zip(self._ws_hist.buckets, self._ws_hist.counts, strict=True):
                 lines.append(f'meshlink_ws_delivery_duration_seconds_bucket{{le="{_format_le(bound)}"}} {count}')
             lines.append(f"meshlink_ws_delivery_duration_seconds_sum {self._ws_hist.total_sum:.6f}")
             lines.append(f"meshlink_ws_delivery_duration_seconds_count {self._ws_hist.total_count}")

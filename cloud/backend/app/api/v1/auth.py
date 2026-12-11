@@ -2,7 +2,7 @@
 
 import secrets
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
@@ -22,7 +22,6 @@ from app.core.rbac import (
 from app.core.security import (
     check_login_lockout,
     clear_login_failures,
-    generate_ws_ticket,
     hash_password,
     needs_password_rehash,
     record_login_failure,
@@ -36,7 +35,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 _INVALID_CREDENTIALS_MSG = "Invalid username or password"
 
 
-def authenticate_user_credentials(username: str, password: str, db: Session) -> Optional[dict]:
+def authenticate_user_credentials(username: str, password: str, db: Session) -> dict[str, Any]:
     """Authenticate username/password with timing equalization, lockout, and dev-only bootstrap fallback."""
     clean_user = (username or "").strip()
     check_login_lockout(clean_user)

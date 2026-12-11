@@ -22,9 +22,8 @@ import sqlite3
 import sys
 import tempfile
 import time
-import uuid
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -32,10 +31,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.core.database import Base
 from app.models.assignment import AssignmentModel
 from app.models.incident import IncidentModel
-from app.models.incident_event import IncidentEventModel
 from app.models.outbox_event import OutboxEventModel
 from app.models.responder import ResponderModel
-from app.models.team import TeamModel
 from app.models.user import UserModel
 
 

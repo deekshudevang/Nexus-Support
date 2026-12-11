@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 import main
 from app.core import config as core_config
-from app.core import legacy_db
 from app.core.database import SessionLocal
 from app.core.rbac import JWT_AUDIENCE, JWT_ISSUER, create_access_token, decode_access_token
 from app.core.security import (

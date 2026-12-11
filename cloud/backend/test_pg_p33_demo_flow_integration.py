@@ -84,7 +84,7 @@ def test_complete_demo_operational_flow_e2e(client, db):
         IncidentModel.organization_id == org_id
     ).first()
     assert created_incident is not None
-    assert created_incident.title == f"SOS: SEARCH from Civilian Hiker Alpha"
+    assert created_incident.title == "SOS: SEARCH from Civilian Hiker Alpha"
     assert created_incident.status == "REPORTED"
     assert created_incident.latitude == 37.7765
     assert created_incident.longitude == -122.4172

@@ -164,7 +164,7 @@ async def test_real_fcm_v1_and_webpush_persistent_delivery_dlq_and_admin_replay(
             svc = PushNotificationFallbackService(ttl_seconds=3600, backoff_base_sec=0.01)
             main.push_fallback_service = svc
 
-            dispatch_res = await svc.dispatch_push_fallback(
+            await svc.dispatch_push_fallback(
                 {
                     "uuid": msg_id,
                     "senderId": "peer-42",

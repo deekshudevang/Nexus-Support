@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding, utils
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, utils
 from sqlalchemy.orm import Session
 
 from app.core import config as core_config
@@ -117,6 +117,8 @@ class FCMv1Transport:
             service_account["private_key"].encode("utf-8"),
             password=None,
         )
+        if not isinstance(private_key, rsa.RSAPrivateKey):
+            raise ValueError("FCM service account private_key must be an RSA private key")
         sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
         return f"{header}.{claims}.{_b64url(sig)}"
 

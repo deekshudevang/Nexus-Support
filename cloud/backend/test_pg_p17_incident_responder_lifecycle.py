@@ -22,20 +22,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import (
     AuthenticatedActor,
-    Permission,
     Role,
     ROLE_PERMISSIONS,
     create_access_token,
 )
 from app.core.security import hash_password
-from app.models.assignment import AssignmentModel
 from app.models.incident import IncidentModel
 from app.models.incident_event import IncidentEventModel
-from app.models.responder import ResponderModel
 from app.models.user import UserModel
 from app.services.incident_service import ALLOWED_TRANSITIONS, create_incident, transition_incident
 from app.services.dispatch_service import (
-    ALLOWED_ASSIGNMENT_TRANSITIONS,
     create_responder,
     dispatch_responder,
     transition_assignment,
@@ -121,7 +117,6 @@ def test_exhaustive_incident_state_machine_matrix(db):
 # ── TEST 2: Assignment Lifecycle & Responder Release ─────────────────────────
 def test_assignment_full_lifecycle_and_reassignment(db):
     """Test assignment transitions: DISPATCHED -> ACCEPTED -> EN_ROUTE -> ON_SCENE -> COMPLETED."""
-    now = int(time.time())
     inc = create_incident(
         db,
         title="Evacuation Assistance",

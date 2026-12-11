@@ -1,20 +1,19 @@
 """Unit and integration tests for Phase PG-P5: Real-time Outbox, Stream Sequencing, and WebSocket Replay."""
 
-import json
 import os
 import sys
 import time
 import uuid
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.core.database import Base, SessionLocal, engine
 from app.core.rbac import create_access_token
-from app.core.security import generate_ws_ticket, hash_password
+from app.core.security import hash_password
 from app.models.outbox_event import OutboxEventModel
-from app.models.stream_event import StreamEventModel
 from app.models.user import UserModel
 from app.services.outbox_publisher import process_outbox_batch
 from main import app
@@ -189,7 +188,7 @@ def test_ws_ticket_single_use_and_replay_connection(test_client, commander_token
         assert pong["type"] == "pong"
 
     # 3. Attempt to reuse consumed ticket must be rejected with WS 1008
-    with pytest.raises(Exception):
+    with pytest.raises(WebSocketDisconnect):
         with test_client.websocket_connect(f"/ws/events?ticket={ticket}") as ws2:
             ws2.receive_json()
 
@@ -197,7 +196,7 @@ def test_ws_ticket_single_use_and_replay_connection(test_client, commander_token
 def test_ws_expired_and_invalid_ticket_rejection(test_client):
     """Verify expired and nonexistent tickets are rejected immediately."""
     fake_ticket = f"invalid-ticket-{uuid.uuid4().hex}"
-    with pytest.raises(Exception):
+    with pytest.raises(WebSocketDisconnect):
         with test_client.websocket_connect(f"/ws/events?ticket={fake_ticket}") as ws:
             ws.receive_json()
 

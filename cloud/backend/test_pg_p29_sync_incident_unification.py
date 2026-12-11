@@ -18,10 +18,9 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.core.database import Base, SessionLocal, engine
-from app.core.rbac import Role, create_access_token
-from app.models.incident import IncidentModel
-from app.models.sos import SosPacketModel
-from app.models.node import NodeStatusModel
+from app.core.rbac import create_access_token
+from app.core.security import hash_password
+from app.models.user import UserModel
 from main import app
 
 @pytest.fixture
@@ -45,8 +44,6 @@ def gw_headers():
 def op_headers():
     return {"X-Operator-Token": "meshlink_op_dev_secret"}
 
-from app.core.security import hash_password
-from app.models.user import UserModel
 
 @pytest.fixture
 def commander_token(db):

@@ -10,9 +10,8 @@ import json
 import logging
 import os
 import sqlite3
-import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("rescuemesh.import")
@@ -51,13 +50,10 @@ def migrate_database(
     source_conn.row_factory = sqlite3.Row
 
     # Import target database
-    from app.core.database import SessionLocal, engine
+    from app.core.database import SessionLocal
     from app.models.sos import SosPacketModel
     from app.models.node import NodeStatusModel
     from app.models.user import UserModel
-    from app.models.incident import IncidentModel
-    from sqlalchemy.dialects.postgresql import insert as pg_insert
-    from sqlalchemy import select
 
     schema_info = inspect_source_schema(source_conn)
     logger.info("Discovered source tables: %s", list(schema_info.keys()))
@@ -118,7 +114,7 @@ def migrate_database(
                         imported_sos += 1
                     else:
                         existing.status = r.get("status", existing.status)
-                        existing.hopCount = int(r.get("hopCount", existing.hopCount))
+                        existing.hopCount = int(r.get("hopCount") or existing.hopCount or 0)
                         imported_sos += 1
                 else:
                     imported_sos += 1

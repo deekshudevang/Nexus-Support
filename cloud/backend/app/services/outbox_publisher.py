@@ -1,9 +1,8 @@
 """Transactional Outbox Processor & Gapless Stream Event Dispatcher."""
 
-import asyncio
 import logging
 import time
-from typing import List, Optional
+from typing import List
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 

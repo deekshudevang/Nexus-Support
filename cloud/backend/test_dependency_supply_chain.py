@@ -44,7 +44,7 @@ def test_runtime_requirements_and_lockfile_exclude_test_tooling():
         for spec, _ in req_lock_entries
     }
 
-    forbidden = {"pytest", "pytest-asyncio", "pluggy", "iniconfig", "pygments", "playwright"}
+    forbidden = {"pytest", "pytest-asyncio", "pluggy", "iniconfig", "pygments", "playwright", "ruff", "mypy"}
     for pkg in forbidden:
         assert not re.search(rf"(?m)^{re.escape(pkg)}(?:[><=!~;\s]|$)", req_txt), (
             f"Test/dev package '{pkg}' must not appear in runtime requirements.txt"
@@ -88,6 +88,8 @@ def test_ci_and_release_workflows_enforce_audit_cyclonedx_sbom_and_provenance():
     assert "pip-audit --require-hashes --disable-pip -r cloud/backend/requirements.lock" in ci_text
     assert "npm audit --audit-level=high" in ci_text
     assert "cyclonedx-json" in ci_text
+    assert "ruff check cloud/backend cloud/cot-bridge" in ci_text
+    assert "mypy cloud/backend/main.py cloud/backend/app cloud/cot-bridge" in ci_text
     assert "--sbom-format=cyclonedx" in ci_text
 
     release_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")

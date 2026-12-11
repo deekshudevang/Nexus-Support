@@ -10,7 +10,6 @@ Tests:
 7. End-to-end API verification via /api/v1/sos/{id}/ack and /api/v1/sos/{id}/delivery-status.
 """
 
-import asyncio
 import os
 import sys
 import time
@@ -23,7 +22,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.services.alert_manager import alert_manager
 from app.services.push_notification_service import (
     PushNotificationFallbackService,
-    push_fallback_service,
 )
 from main import app, GATEWAY_API_KEYS, OPERATOR_TOKENS
 

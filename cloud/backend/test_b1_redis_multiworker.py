@@ -13,7 +13,7 @@ import pytest
 import websockets
 
 from app.core.config import validate_production_configuration
-from app.core.redis_state import get_sync_redis, reset_client_cache, verify_redis_startup_or_fail_closed
+from app.core.redis_state import reset_client_cache, verify_redis_startup_or_fail_closed
 
 
 def _free_port() -> int:
@@ -149,7 +149,7 @@ async def test_two_uvicorn_workers_share_rate_limit_ticket_and_pubsub_over_redis
                 assert auth_2["type"] == "authenticated"
 
                 # Redeeming cross-worker ticket a second time on Worker 1 must fail
-                with pytest.raises(Exception):
+                with pytest.raises((websockets.exceptions.WebSocketException, OSError)):
                     async with websockets.connect(f"{ws1_base}/ws/alerts?ticket={ticket_cross}") as ws_dup:
                         await ws_dup.recv()
 

@@ -53,6 +53,23 @@ from app.core.observability import (
 from app.core.rbac import should_use_secure_cookie
 from app.core.redis_state import check_sliding_window_rate_limit, verify_redis_startup_or_fail_closed
 from app.core.security import _ws_tickets, consume_ws_ticket, generate_ws_ticket
+from app.api.health import router as health_router
+from app.api.legacy_auth import (
+    OperatorLoginRequest,
+    UserCreateRequest,
+    router as legacy_auth_router,
+)
+from app.api.gateway_sync import router as gateway_sync_router
+from app.api.ws_stream import router as ws_stream_router
+from app.api.v1.admin import router as admin_v1_router
+from app.api.v1.auth import router as auth_v1_router
+from app.api.v1.devices import router as devices_v1_router
+from app.api.v1.dispatch import router as dispatch_v1_router
+from app.api.v1.events import router as events_v1_router
+from app.api.v1.incidents import router as incidents_v1_router
+from app.api.v1.maps import router as maps_v1_router
+from app.api.v1.handover import router as handover_v1_router
+from app.api.v1.interop import router as interop_v1_router
 from app.services.alert_manager import alert_manager
 from app.services.push_notification_service import push_fallback_service
 
@@ -283,23 +300,6 @@ async def security_headers_middleware(request: Request, call_next):
 
 
 # ── Mount Focused Routers (v1 + legacy + WebSocket) ──────────────────────────
-from app.api.health import router as health_router
-from app.api.legacy_auth import (
-    OperatorLoginRequest,
-    UserCreateRequest,
-    router as legacy_auth_router,
-)
-from app.api.gateway_sync import router as gateway_sync_router
-from app.api.ws_stream import router as ws_stream_router
-from app.api.v1.admin import router as admin_v1_router
-from app.api.v1.auth import router as auth_v1_router
-from app.api.v1.devices import router as devices_v1_router
-from app.api.v1.dispatch import router as dispatch_v1_router
-from app.api.v1.events import router as events_v1_router
-from app.api.v1.incidents import router as incidents_v1_router
-from app.api.v1.maps import router as maps_v1_router
-from app.api.v1.handover import router as handover_v1_router
-from app.api.v1.interop import router as interop_v1_router
 
 
 def _mount_root_router(target_app: FastAPI, router) -> None:
@@ -370,6 +370,14 @@ app = create_app(ENVIRONMENT)
 
 __all__ = [
     "app",
+    "alert_manager",
+    "DATABASE_PATH",
+    "DATABASE_URL",
+    "GATEWAY_API_KEYS",
+    "JWT_SECRET",
+    "OPERATOR_TOKENS",
+    "REDIS_URL",
+    "REVOKED_CREDENTIALS",
     "init_db",
     "get_db",
     "get_migration_head",
