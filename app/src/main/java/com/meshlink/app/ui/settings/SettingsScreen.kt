@@ -824,6 +824,12 @@ fun SettingsScreen(
                 }
             }
 
+            val appUpdateState by viewModel.appUpdateState.collectAsState()
+            AppVersionUpdateSection(
+                updateState = appUpdateState,
+                onCheckForUpdate = { viewModel.checkForAppUpdate() }
+            )
+
             if (BuildConfig.DEBUG) {
                 Spacer(modifier = Modifier.height(8.dp))
 

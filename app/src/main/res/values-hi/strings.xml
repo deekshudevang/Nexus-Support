@@ -604,4 +604,13 @@
     <string name="settings_gesture_chord">वॉल्यूम+ + -</string>
     <string name="settings_cancel_window_label">आकस्मिक-ट्रिगर रद्दीकरण समय: %1$dसे</string>
     <string name="settings_open_lock_sos">लॉक-स्क्रीन SOS खोलें</string>
+    <string name="settings_version_section">ऐप संस्करण और अपडेट</string>
+    <string name="settings_version_current">इंस्टॉल किया गया: v%1$s (बिल्ड %2$d)</string>
+    <string name="settings_check_updates">अपडेट की जांच करें</string>
+    <string name="settings_checking_updates">अपडेट की जांच हो रही है...</string>
+    <string name="settings_update_up_to_date">नवीनतम संस्करण (v%1$s, बिल्ड %2$d)।</string>
+    <string name="settings_update_available">अपडेट उपलब्ध: v%1$s (बिल्ड %2$d)।</string>
+    <string name="settings_update_required">अपडेट आवश्यक (न्यूनतम बिल्ड %1$d; नवीनतम v%2$s)।</string>
+    <string name="settings_update_offline">ऑफ़लाइन अपडेट जांच उपलब्ध नहीं (%1$s)। मेश SOS सक्रिय है।</string>
+    <string name="settings_update_open_page">अपडेट पृष्ठ खोलें</string>
 </resources>

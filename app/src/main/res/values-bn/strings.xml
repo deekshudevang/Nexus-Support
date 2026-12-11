@@ -604,4 +604,13 @@
     <string name="settings_gesture_chord">ভলিউম+ + -</string>
     <string name="settings_cancel_window_label">আকস্মিক-ট্রিগার বাতিল সময়: %1$dসে</string>
     <string name="settings_open_lock_sos">লক-স্ক্রিন SOS খুলুন</string>
+    <string name="settings_version_section">অ্যাপ সংস্করণ ও আপডেট</string>
+    <string name="settings_version_current">ইনস্টল করা: v%1$s (বিল্ড %2$d)</string>
+    <string name="settings_check_updates">আপডেট পরীক্ষা করুন</string>
+    <string name="settings_checking_updates">আপডেট পরীক্ষা করা হচ্ছে...</string>
+    <string name="settings_update_up_to_date">আপ টু ডেট (v%1$s, বিল্ড %2$d)।</string>
+    <string name="settings_update_available">নতুন আপডেট উপলব্ধ: v%1$s (বিল্ড %2$d)।</string>
+    <string name="settings_update_required">আপডেট আবশ্যক (সর্বনিম্ন বিল্ড %1$d; সর্বশেষ v%2$s)।</string>
+    <string name="settings_update_offline">অফলাইনে আপডেট পরীক্ষা পাওয়া যায়নি (%1$s)। মেশ SOS সক্রিয় আছে।</string>
+    <string name="settings_update_open_page">আপডেট পৃষ্ঠা খুলুন</string>
 </resources>

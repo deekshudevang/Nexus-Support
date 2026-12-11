@@ -19,6 +19,9 @@ interface MeshBackendService {
     @GET("health/ready")
     suspend fun checkReadiness(): Response<HealthReadyResponseDto>
 
+    @GET("api/v1/app/version")
+    suspend fun getAppVersion(): AppVersionDto
+
     @POST("api/v1/sync/sos")
     suspend fun syncSos(
         @Body packets: List<SosSyncPacketDto>,
@@ -495,4 +498,17 @@ data class AuditLogDto(
     val details: Map<String, Any?> = emptyMap(),
     @SerializedName("created_at")
     val createdAt: Long = 0L
+)
+
+data class AppVersionDto(
+    @SerializedName("latest_version_code")
+    val latestVersionCode: Int,
+    @SerializedName("latest_version_name")
+    val latestVersionName: String,
+    @SerializedName("min_supported_version_code")
+    val minSupportedVersionCode: Int,
+    @SerializedName("update_url")
+    val updateUrl: String? = null,
+    @SerializedName("release_notes")
+    val releaseNotes: String = ""
 )

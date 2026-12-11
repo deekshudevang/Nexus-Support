@@ -604,4 +604,13 @@
     <string name="settings_gesture_chord">Vol+ + Vol-</string>
     <string name="settings_cancel_window_label">Accidental-Trigger Cancel Window: %1$ds</string>
     <string name="settings_open_lock_sos">Open Lock-Screen SOS</string>
+    <string name="settings_version_section">App Version &amp; Updates</string>
+    <string name="settings_version_current">Installed: v%1$s (build %2$d)</string>
+    <string name="settings_check_updates">Check for updates</string>
+    <string name="settings_checking_updates">Checking for updates...</string>
+    <string name="settings_update_up_to_date">Up to date (v%1$s, build %2$d).</string>
+    <string name="settings_update_available">Update available: v%1$s (build %2$d).</string>
+    <string name="settings_update_required">Update required (minimum build %1$d; latest v%2$s).</string>
+    <string name="settings_update_offline">Update check unavailable offline (%1$s). Mesh SOS remains active.</string>
+    <string name="settings_update_open_page">Open Update Page</string>
 </resources>

@@ -604,4 +604,13 @@
     <string name="settings_gesture_chord">వాల్యూమ్+ + -</string>
     <string name="settings_cancel_window_label">ప్రమాదవశాత్తూ-ట్రిగ్గర్ రద్దు సమయం: %1$dసె</string>
     <string name="settings_open_lock_sos">లాక్-స్క్రీన్ SOS తెరవండి</string>
+    <string name="settings_version_section">యాప్ వెర్షన్ &amp; అప్‌డేట్‌లు</string>
+    <string name="settings_version_current">ఇన్‌స్టాల్ అయినది: v%1$s (బిల్డ్ %2$d)</string>
+    <string name="settings_check_updates">అప్‌డేట్‌ల కోసం తనిఖీ చేయండి</string>
+    <string name="settings_checking_updates">అప్‌డేట్‌ల కోసం తనిఖీ చేస్తోంది...</string>
+    <string name="settings_update_up_to_date">తాజా వెర్షన్‌లో ఉంది (v%1$s, బిల్డ్ %2$d).</string>
+    <string name="settings_update_available">అప్‌డేట్ అందుబాటులో ఉంది: v%1$s (బిల్డ్ %2$d).</string>
+    <string name="settings_update_required">అప్‌డేట్ అవసరం (కనీస బిల్డ్ %1$d; తాజా v%2$s).</string>
+    <string name="settings_update_offline">ఆఫ్‌లైన్ అప్‌డేట్ తనిఖీ అందుబాటులో లేదు (%1$s). మెష్ SOS చురుకుగా ఉంది.</string>
+    <string name="settings_update_open_page">అప్‌డేట్ పేజీని తెరవండి</string>
 </resources>

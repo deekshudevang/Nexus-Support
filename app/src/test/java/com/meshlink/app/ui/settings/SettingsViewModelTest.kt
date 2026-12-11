@@ -4,6 +4,7 @@ import com.meshlink.app.ai.domain.ModelAssetManager
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
 import com.meshlink.app.ai.model.AiCapabilityState
 import com.meshlink.app.data.local.dao.SosPacketDao
+import com.meshlink.app.data.remote.AppVersionDto
 import com.meshlink.app.data.remote.HealthReadyResponseDto
 import com.meshlink.app.data.remote.HealthResponseDto
 import com.meshlink.app.data.remote.MeshBackendService
@@ -13,6 +14,7 @@ import com.meshlink.app.location.LocationTracker
 import com.meshlink.app.mesh.battery.AdaptiveScanController
 import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.testing.MainDispatcherRule
+import com.meshlink.app.update.AppUpdateState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -179,5 +181,24 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         coVerify { mockSettingsRepository.setCrashReportingOptIn(true) }
+    }
+
+    @Test
+    fun checkForAppUpdate_updatesStateForAvailableUpdateAndOfflineError() = runTest(testDispatcher) {
+        coEvery { mockBackendService.getAppVersion() } returns AppVersionDto(
+            latestVersionCode = 7,
+            latestVersionName = "1.2.0",
+            minSupportedVersionCode = 2,
+            updateUrl = "https://releases.meshlink.app/1.2.0"
+        )
+        val vm = createViewModel()
+        vm.checkForAppUpdate(currentVersionCode = 2, currentVersionName = "1.0.1")
+        advanceUntilIdle()
+        assertTrue(vm.appUpdateState.value is AppUpdateState.UpdateAvailable)
+
+        coEvery { mockBackendService.getAppVersion() } throws java.io.IOException("Offline")
+        vm.checkForAppUpdate(currentVersionCode = 2, currentVersionName = "1.0.1")
+        advanceUntilIdle()
+        assertTrue(vm.appUpdateState.value is AppUpdateState.UnavailableOffline)
     }
 }

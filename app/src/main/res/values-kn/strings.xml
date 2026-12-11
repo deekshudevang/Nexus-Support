@@ -604,4 +604,13 @@
     <string name="settings_gesture_chord">ವಾಲ್ಯೂಮ್+ + -</string>
     <string name="settings_cancel_window_label">ಆಕಸ್ಮಿಕ-ಟ್ರಿಗರ್ ರದ್ದು ಅವಧಿ: %1$dಸೆ</string>
     <string name="settings_open_lock_sos">ಲಾಕ್-ಸ್ಕ್ರೀನ್ SOS ತೆರೆಯಿರಿ</string>
+    <string name="settings_version_section">ಆ್ಯಪ್ ಆವೃತ್ತಿ ಮತ್ತು ನವೀಕರಣಗಳು</string>
+    <string name="settings_version_current">ಸ್ಥಾಪಿತ ಆವೃತ್ತಿ: v%1$s (ಬಿಲ್ಡ್ %2$d)</string>
+    <string name="settings_check_updates">ನವೀಕರಣಗಳನ್ನು ಪರಿಶೀಲಿಸಿ</string>
+    <string name="settings_checking_updates">ನವೀಕರಣಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...</string>
+    <string name="settings_update_up_to_date">ಇತ್ತೀಚಿನ ಆವೃತ್ತಿಯಲ್ಲಿದೆ (v%1$s, ಬಿಲ್ಡ್ %2$d).</string>
+    <string name="settings_update_available">ನವೀಕರಣ ಲಭ್ಯವಿದೆ: v%1$s (ಬಿಲ್ಡ್ %2$d).</string>
+    <string name="settings_update_required">ನವೀಕರಣ ಅಗತ್ಯವಿದೆ (ಕನಿಷ್ಠ ಬಿಲ್ಡ್ %1$d; ಇತ್ತೀಚಿನ v%2$s).</string>
+    <string name="settings_update_offline">ಆಫ್‌ಲೈನ್ ನವೀಕರಣ ಪರಿಶೀಲನೆ ಲಭ್ಯವಿಲ್ಲ (%1$s). ಮೆಶ್ SOS ಸಕ್ರಿಯವಾಗಿದೆ.</string>
+    <string name="settings_update_open_page">ನವೀಕರಣ ಪುಟ ತೆರೆಯಿರಿ</string>
 </resources>

@@ -604,4 +604,13 @@
     <string name="settings_gesture_chord">आवाज+ + -</string>
     <string name="settings_cancel_window_label">चुकून-ट्रिगर रद्द कालावधी: %1$dसे</string>
     <string name="settings_open_lock_sos">लॉक-स्क्रीन SOS उघडा</string>
+    <string name="settings_version_section">अ‍ॅप आवृत्ती व अपडेट्स</string>
+    <string name="settings_version_current">स्थापित आवृत्ती: v%1$s (बिल्ड %2$d)</string>
+    <string name="settings_check_updates">अपडेट तपासा</string>
+    <string name="settings_checking_updates">अपडेट तपासत आहे...</string>
+    <string name="settings_update_up_to_date">अद्ययावत आहे (v%1$s, बिल्ड %2$d).</string>
+    <string name="settings_update_available">नवीन अपडेट उपलब्ध: v%1$s (बिल्ड %2$d).</string>
+    <string name="settings_update_required">अपडेट आवश्यक आहे (किमान बिल्ड %1$d; नवीनतम v%2$s).</string>
+    <string name="settings_update_offline">ऑफलाइन अपडेट तपासणी अनुपलब्ध (%1$s). मेश SOS कार्यरत आहे.</string>
+    <string name="settings_update_open_page">अपडेट पृष्ठ उघडा</string>
 </resources>

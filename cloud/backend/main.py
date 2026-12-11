@@ -62,6 +62,7 @@ from app.api.legacy_auth import (
 from app.api.gateway_sync import router as gateway_sync_router
 from app.api.ws_stream import router as ws_stream_router
 from app.api.v1.admin import router as admin_v1_router
+from app.api.v1.app_version import router as app_version_v1_router
 from app.api.v1.auth import router as auth_v1_router
 from app.api.v1.devices import router as devices_v1_router
 from app.api.v1.dispatch import router as dispatch_v1_router
@@ -363,6 +364,7 @@ def create_app(environment: Optional[str] = None) -> FastAPI:
     target.include_router(maps_v1_router, prefix="/api/v1")
     target.include_router(handover_v1_router, prefix="/api/v1")
     target.include_router(interop_v1_router, prefix="/api/v1")
+    target.include_router(app_version_v1_router, prefix="/api/v1")
     return target
 
 

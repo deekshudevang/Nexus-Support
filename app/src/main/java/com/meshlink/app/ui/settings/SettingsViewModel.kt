@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.meshlink.app.BuildConfig
 import com.meshlink.app.ai.data.CuratedModelCatalog
 import com.meshlink.app.ai.data.CuratedModelDownloader
 import com.meshlink.app.ai.data.CuratedModelEntry
@@ -26,6 +27,8 @@ import com.meshlink.app.location.LocationTracker
 import com.meshlink.app.mesh.battery.AdaptiveScanController
 import com.meshlink.app.mesh.battery.BatteryMonitor
 import com.meshlink.app.sync.GatewaySyncWorker
+import com.meshlink.app.update.AppUpdateChecker
+import com.meshlink.app.update.AppUpdateState
 import com.meshlink.app.worker.CloudSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -186,6 +189,9 @@ class SettingsViewModel private constructor(
 
     private val _connectionTestState = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
     val connectionTestState: StateFlow<ConnectionTestState> = _connectionTestState.asStateFlow()
+
+    private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
 
     val isAiEnabled: StateFlow<Boolean> = aiCoordinator.isAiEnabled
     val aiState: StateFlow<AiCapabilityState> = aiCoordinator.state
@@ -432,6 +438,17 @@ class SettingsViewModel private constructor(
             wm.enqueue(OneTimeWorkRequestBuilder<CloudSyncWorker>().build())
         } catch (t: Throwable) {
             _connectionTestState.value = ConnectionTestState.Error("Could not schedule sync: ${t.message}")
+        }
+    }
+
+    fun checkForAppUpdate(currentVersionCode: Int = BuildConfig.VERSION_CODE, currentVersionName: String = BuildConfig.VERSION_NAME) {
+        viewModelScope.launch {
+            _appUpdateState.value = AppUpdateState.Checking
+            _appUpdateState.value = AppUpdateChecker.check(
+                backendService = backendService,
+                currentVersionCode = currentVersionCode,
+                currentVersionName = currentVersionName
+            )
         }
     }
 }
