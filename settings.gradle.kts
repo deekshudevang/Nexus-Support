@@ -23,7 +23,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MeshLink"
+rootProject.name = "NexusSupport"
 include(":app")
 include(":core:domain")
 include(":core:data")

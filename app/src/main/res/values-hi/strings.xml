@@ -43,7 +43,7 @@
     <string name="verify_input_placeholder">उदा. %1$s</string>
     <string name="verify_mismatch_error">कोड सहकर्मी SAS या कुंजी फ़िंगरप्रिंट से मेल नहीं खाता</string>
     <string name="verify_confirm_btn">मिलान की पुष्टि करें और सत्यापित करें</string>
-    <string name="verify_clipboard_label">MeshLink SAS QR</string>
+    <string name="verify_clipboard_label">Nexus Support SAS QR</string>
     <string name="ai_title">नेक्सस ऑफ़लाइन AI सहायक</string>
     <string name="ai_voice_unavailable">इस डिवाइस पर वॉइस इनपुट उपलब्ध नहीं है</string>
     <string name="ai_status_disabled">AI अक्षम (सेटिंग्स में सक्षम करें)</string>
@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">क्रैश निदान के लिए वैकल्पिक गुमनाम त्रुटि रिपोर्ट। ऑफ़लाइन गोपनीयता और बैटरी की सुरक्षा के लिए डिफ़ॉल्ट रूप से बंद है।</string>
     <string name="settings_gateway_section">क्लाउड गेटवे कनेक्टिविटी</string>
     <string name="settings_backend_url">बैकएंड बेस URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ या https://api.meshlink.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ या https://api.nexussupport.app/</string>
     <string name="settings_gateway_key_label">गेटवे API कुंजी (संग्रहण पर एन्क्रिप्टेड)</string>
     <string name="settings_hide_key">गेटवे कुंजी छिपाएँ</string>
     <string name="settings_show_key">गेटवे कुंजी दिखाएँ</string>

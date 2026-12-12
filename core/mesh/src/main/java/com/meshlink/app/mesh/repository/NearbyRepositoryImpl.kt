@@ -134,6 +134,7 @@ class NearbyRepositoryImpl @Inject constructor(
     )
 
     companion object {
+        // Keep over-the-air Nearby Connections service ID stable for wire compatibility.
         private const val SERVICE_ID = "com.meshlink.app"
         private val STRATEGY = Strategy.P2P_CLUSTER
         private const val CONNECTION_TIMEOUT_MS = 20_000L

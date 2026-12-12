@@ -2,7 +2,7 @@ param(
     [string]$Label = "hw-run",
     [int]$DurationSec = 120,
     [string[]]$Serials = @(),
-    [string]$Package = "com.meshlink.app",
+    [string]$Package = "com.nexussupport.app",
     [string]$OutDir = "docs/evidence/hw_runs",
     [switch]$DryRun,
     [switch]$Help

@@ -43,7 +43,7 @@
     <string name="verify_input_placeholder">ಉದಾ. %1$s</string>
     <string name="verify_mismatch_error">ಕೋಡ್ ಪೀರ್ SAS ಅಥವಾ ಕೀ ಫಿಂಗರ್‌ಪ್ರಿಂಟ್‌ಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ</string>
     <string name="verify_confirm_btn">ಹೊಂದಾಣಿಕೆ ದೃಢೀಕರಿಸಿ ಮತ್ತು ಪರಿಶೀಲಿಸಿ</string>
-    <string name="verify_clipboard_label">MeshLink SAS QR</string>
+    <string name="verify_clipboard_label">Nexus Support SAS QR</string>
     <string name="ai_title">ನೆಕ್ಸಸ್ ಆಫ್‌ಲೈನ್ AI ಸಹಾಯಕ</string>
     <string name="ai_voice_unavailable">ಈ ಸಾಧನದಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್ ಲಭ್ಯವಿಲ್ಲ</string>
     <string name="ai_status_disabled">AI ನಿಷ್ಕ್ರಿಯ (ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಸಕ್ರಿಯಗೊಳಿಸಿ)</string>
@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">ಕ್ರ್ಯಾಶ್ ಪತ್ತೆಹಚ್ಚಲು ಐಚ್ಛಿಕ ಅನಾಮಧೇಯ ದೋಷ ವರದಿಗಳು. ಗೌಪ್ಯತೆ ಮತ್ತು ಬ್ಯಾಟರಿ ಉಳಿಸಲು ಪೂರ್ವನಿಯೋಜಿತವಾಗಿ ನಿಷ್ಕ್ರಿಯವಾಗಿದೆ.</string>
     <string name="settings_gateway_section">ಕ್ಲೌಡ್ ಗೇಟ್‌ವೇ ಸಂಪರ್ಕ</string>
     <string name="settings_backend_url">ಬ್ಯಾಕೆಂಡ್ ಬೇಸ್ URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ ಅಥವಾ https://api.meshlink.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ ಅಥವಾ https://api.nexussupport.app/</string>
     <string name="settings_gateway_key_label">ಗೇಟ್‌ವೇ API ಕೀ (ಸಂಗ್ರಹಣೆಯಲ್ಲಿ ಎನ್‌ಕ್ರಿಪ್ಟ್)</string>
     <string name="settings_hide_key">ಗೇಟ್‌ವೇ ಕೀ ಮರೆಮಾಡಿ</string>
     <string name="settings_show_key">ಗೇಟ್‌ವೇ ಕೀ ತೋರಿಸಿ</string>

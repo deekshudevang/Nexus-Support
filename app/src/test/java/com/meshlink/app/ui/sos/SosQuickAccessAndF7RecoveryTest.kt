@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.meshlink.app.BuildConfig
 import com.meshlink.app.MainActivity
 import com.meshlink.app.R
 import com.meshlink.app.ai.domain.OfflineAiCoordinator
@@ -233,4 +234,16 @@ class SosQuickAccessAndF7RecoveryTest {
 
             vm.toggleSos() // clean shutdown
         }
+
+    @Test
+    fun `manifest and BuildConfig align to Nexus Support official product identity`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(
+            "Expected applicationId under com.nexussupport.app, got ${BuildConfig.APPLICATION_ID}",
+            BuildConfig.APPLICATION_ID == "com.nexussupport.app" ||
+                BuildConfig.APPLICATION_ID.startsWith("com.nexussupport.app.")
+        )
+        assertEquals("Nexus Support", context.getString(R.string.app_name))
+        assertEquals("Nexus Support SAS QR", context.getString(R.string.verify_clipboard_label))
+    }
 }

@@ -6,7 +6,7 @@ DURATION_SEC=120
 SERIALS_ARG=""
 DRY_RUN=0
 OUT_BASE="docs/evidence/hw_runs"
-PKG="com.meshlink.app"
+PKG="com.nexussupport.app"
 
 usage() {
   cat <<'EOF'
@@ -17,7 +17,7 @@ Options:
   --label <name>       Run label prefix (default: hw-run)
   --duration <sec>     Logcat capture window in seconds (default: 120)
   --serials <a,b,...>  Comma-separated ADB serials (default: auto-detect via adb devices)
-  --package <pkg>      Android package name for meminfo/dumpsys (default: com.meshlink.app)
+  --package <pkg>      Android package name for meminfo/dumpsys (default: com.nexussupport.app)
   --out-dir <path>     Base directory for captured evidence (default: docs/evidence/hw_runs)
   --dry-run            Validate arguments and print capture plan without requiring adb devices
   -h, --help           Show this help text

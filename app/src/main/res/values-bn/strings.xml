@@ -43,7 +43,7 @@
     <string name="verify_input_placeholder">যেমন %1$s</string>
     <string name="verify_mismatch_error">কোডটি পিয়ার SAS বা কী ফিঙ্গারপ্রিন্টের সাথে মিলছে না</string>
     <string name="verify_confirm_btn">মিল নিশ্চিত করুন ও যাচাই করুন</string>
-    <string name="verify_clipboard_label">MeshLink SAS QR</string>
+    <string name="verify_clipboard_label">Nexus Support SAS QR</string>
     <string name="ai_title">নেক্সাস অফলাইন AI সহায়ক</string>
     <string name="ai_voice_unavailable">এই ডিভাইসে ভয়েস ইনপুট উপলব্ধ নয়</string>
     <string name="ai_status_disabled">AI নিষ্ক্রিয় (সেটিংসে চালু করুন)</string>
@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">ক্র্যাশ নির্ণয়ে সহায়তার জন্য বেনামী ত্রুটি প্রতিবেদন। অফলাইন গোপনীয়তা ও ব্যাটারি রক্ষায় ডিফল্টভাবে বন্ধ।</string>
     <string name="settings_gateway_section">ক্লাউড গেটওয়ে সংযোগ</string>
     <string name="settings_backend_url">ব্যাকএন্ড বেস URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ বা https://api.meshlink.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ বা https://api.nexussupport.app/</string>
     <string name="settings_gateway_key_label">গেটওয়ে API কী (সংরক্ষণে এনক্রিপ্টেড)</string>
     <string name="settings_hide_key">গেটওয়ে কী লুকান</string>
     <string name="settings_show_key">গেটওয়ে কী দেখান</string>

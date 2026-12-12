@@ -84,6 +84,6 @@ class StartupAndSosBenchmark {
     }
 
     companion object {
-        const val TARGET_PACKAGE = "com.meshlink.app"
+        const val TARGET_PACKAGE = "com.nexussupport.app"
     }
 }

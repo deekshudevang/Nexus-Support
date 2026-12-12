@@ -43,7 +43,7 @@
     <string name="verify_input_placeholder">ఉదా. %1$s</string>
     <string name="verify_mismatch_error">కోడ్ పీర్ SAS లేదా కీ ఫింగర్‌ప్రింట్‌తో సరిపోలలేదు</string>
     <string name="verify_confirm_btn">సరిపోలికను నిర్ధారించి ధృవీకరించండి</string>
-    <string name="verify_clipboard_label">MeshLink SAS QR</string>
+    <string name="verify_clipboard_label">Nexus Support SAS QR</string>
     <string name="ai_title">నెక్సస్ ఆఫ్‌లైన్ AI సహాయకుడు</string>
     <string name="ai_voice_unavailable">ఈ పరికరంలో వాయిస్ ఇన్‌పుట్ అందుబాటులో లేదు</string>
     <string name="ai_status_disabled">AI నిలిపివేయబడింది (సెట్టింగ్‌లలో ప్రారంభించండి)</string>
@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">క్రాష్‌లను గుర్తించడానికి అనామక లోప నివేదికలు. గోప్యత మరియు బ్యాటరీ రక్షణ కోసం డిఫాల్ట్‌గా ఆఫ్‌లో ఉంది.</string>
     <string name="settings_gateway_section">క్లౌడ్ గేట్‌వే కనెక్టివిటీ</string>
     <string name="settings_backend_url">బ్యాకెండ్ బేస్ URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ లేదా https://api.meshlink.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ లేదా https://api.nexussupport.app/</string>
     <string name="settings_gateway_key_label">గేట్‌వే API కీ (నిల్వలో ఎన్‌క్రిప్ట్)</string>
     <string name="settings_hide_key">గేట్‌వే కీ దాచు</string>
     <string name="settings_show_key">గేట్‌వే కీ చూపించు</string>
