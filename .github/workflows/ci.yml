@@ -38,7 +38,9 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: gradle
+
+      - name: Configure Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
@@ -76,7 +78,9 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: gradle
+
+      - name: Configure Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Check for hardcoded local paths
         run: |
@@ -92,16 +96,19 @@ jobs:
         run: chmod +x gradlew
 
       - name: Assemble Debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Run Android Lint, Kotlin Style, Detekt & Compose String Gates
-        run: ./gradlew ktlintCheck detekt verifyComposeStringsLint lintDebug --continue
+        run: |
+          GRADLE_ARGS="--continue --no-daemon --max-workers=2"
+          ./gradlew ktlintCheck detekt verifyComposeStringsLint lintDebug $GRADLE_ARGS -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            || ./gradlew ktlintCheck detekt verifyComposeStringsLint lintDebug $GRADLE_ARGS -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Assemble Non-Debuggable Staging R8 APK
-        run: ./gradlew assembleStaging
+        run: ./gradlew assembleStaging --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Compile Macrobenchmark Module
-        run: ./gradlew :benchmark:compileBenchmarkKotlin
+        run: ./gradlew :benchmark:compileBenchmarkKotlin --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Verify Baseline Profile & Performance Budgets
         run: |

@@ -143,8 +143,11 @@ dependencies {
 
 gradle.taskGraph.whenReady {
     val wantsReleaseArtifact = allTasks.any { task ->
-        task.name.contains("assembleRelease", ignoreCase = true) ||
-            task.name.contains("bundleRelease", ignoreCase = true)
+        task.project.path == ":app" &&
+            (
+                task.name.equals("assembleRelease", ignoreCase = true) ||
+                    task.name.equals("bundleRelease", ignoreCase = true)
+                )
     }
     val allowPlaceholder = project.hasProperty("allowUnsignedRelease") ||
         project.hasProperty("allowPlaceholderTlsPins")
