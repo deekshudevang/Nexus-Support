@@ -9,3 +9,10 @@ Historical milestone reports, baseline audits, and phase verification logs moved
 ## Archived Evidence Logs (`docs/archive/evidence/`)
 - `M0-baseline-audit.md`, `M1-contracts-and-defects.md`, `M2-backend-database.md`
 - `PG-P1-postgres-foundation.md` .. `PG-P9-production-readiness.md`, `PG-SLC-01.md`
+
+## Archived Academic, Methodology & Dataset Artifacts (`docs/archive/`)
+- `paper/` — IEEE research paper TeX sources, figures, PDF, and formatting analysis.
+- `report/` — University capstone project report (`Nexus_Support_Project_Report_v2.tex`, PDF, figures, formatting rules).
+- `qa/` — Rendered page/consistency inspection logs for `paper/` and `report/`.
+- `DESIGN.md`, `GSD-STYLE.md`, `task.md` — Prototype-era design notes, workflow style guide, and offline AI migration scratchpad.
+- `scripts/` — Historical dataset preparation and GPU/model-access scripts (`check_gpu.py`, `check_model_access.py`, `dataset_stats.py`, `deduplicate_dataset.py`, `prepare_local_db.py`, `split_dataset.py`, `validate_dataset.py`).
