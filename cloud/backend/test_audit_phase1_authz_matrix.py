@@ -31,6 +31,7 @@ PUBLIC_HTTP_ALLOWLIST = frozenset({
     ("GET", "/healthz"),
     ("GET", "/readyz"),
     ("GET", "/health/ready"),
+    ("GET", "/api/v1/app/version"),
     ("GET", "/metrics"),
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/auth/token"),
