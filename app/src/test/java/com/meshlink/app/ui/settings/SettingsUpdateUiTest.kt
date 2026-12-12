@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.meshlink.app.testing.composeRuleChain
 import com.meshlink.app.ui.theme.MeshLinkTheme
 import com.meshlink.app.update.AppUpdateState
 import org.junit.Assert.assertTrue
@@ -17,8 +18,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class SettingsUpdateUiTest {
 
-    @get:Rule
     val composeRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain = composeRuleChain(composeRule)
 
     @Test
     fun displaysInstalledVersionAndTriggersUpdateCheckCallback() {
