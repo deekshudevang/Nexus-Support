@@ -1,4 +1,4 @@
-"""MeshLink Gateway Backend — slim FastAPI application entrypoint & middleware assembly."""
+"""Nexus Support Gateway Backend — slim FastAPI application entrypoint & middleware assembly."""
 
 from contextlib import asynccontextmanager
 import ipaddress
@@ -328,7 +328,7 @@ def _sanitize_validation_detail(value: Any) -> Any:
 def create_app(environment: Optional[str] = None) -> FastAPI:
     env = _resolve_environment(environment) if environment is not None else _resolve_environment(ENVIRONMENT)
     target = FastAPI(
-        title="MeshLink Gateway Backend",
+        title="Nexus Support Gateway Backend",
         version="1.0.0",
         docs_url="/docs" if env not in STRICT_ENVIRONMENTS else None,
         openapi_url="/openapi.json" if env not in STRICT_ENVIRONMENTS else None,

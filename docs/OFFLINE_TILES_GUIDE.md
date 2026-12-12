@@ -131,7 +131,7 @@ python -c "assert open('cell_162_969_r20.map','rb').read(20)==b'mapsforge binary
 
 # 2. Push into app private storage on a debug build (run-as)
 adb push cell_162_969_r20.map /data/local/tmp/cell_162_969_r20.map
-adb shell "run-as com.meshlink.app mkdir -p files/offline_maps && run-as com.meshlink.app cp /data/local/tmp/cell_162_969_r20.map files/offline_maps/"
+adb shell "run-as com.nexussupport.app mkdir -p files/offline_maps && run-as com.nexussupport.app cp /data/local/tmp/cell_162_969_r20.map files/offline_maps/"
 adb shell rm /data/local/tmp/cell_162_969_r20.map
 ```
 

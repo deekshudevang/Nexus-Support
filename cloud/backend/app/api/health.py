@@ -41,7 +41,7 @@ def health():
         "database_connected": db_connected,
         "migration_head": get_migration_head(),
         "timestamp": int(time.time()),
-        "service": "MeshLink Gateway Backend",
+        "service": "Nexus Support Gateway Backend",
     }
 
 
@@ -98,7 +98,7 @@ def health_ready():
                 "errors": errors,
                 "environment": ENVIRONMENT,
                 "timestamp": int(time.time()),
-                "service": "MeshLink Gateway Backend",
+                "service": "Nexus Support Gateway Backend",
             }),
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             media_type="application/json",
@@ -112,7 +112,7 @@ def health_ready():
         "outbox_lag": outbox_lag,
         "environment": ENVIRONMENT,
         "timestamp": int(time.time()),
-        "service": "MeshLink Gateway Backend",
+        "service": "Nexus Support Gateway Backend",
     }
 
 

@@ -38,7 +38,7 @@ def test_openapi_schema_generation_and_versioning(openapi_spec):
     assert "openapi" in openapi_spec
     assert openapi_spec["openapi"].startswith("3.")
     assert "info" in openapi_spec
-    assert openapi_spec["info"]["title"] == "MeshLink Gateway Backend"
+    assert openapi_spec["info"]["title"] == "Nexus Support Gateway Backend"
     assert openapi_spec["info"]["version"] == "1.0.0"
     assert "paths" in openapi_spec
     assert len(openapi_spec["paths"]) >= 15

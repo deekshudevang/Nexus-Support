@@ -25,7 +25,7 @@ The mapping layer is powered by **OsmDroid** and **Mapsforge**:
 Downloads regional .map tile packages (e.g., maharashtra.map, karnataka.map)
                │
                ▼
-Stored to /data/user/0/com.meshlink.app/files/maps/
+Stored to /data/user/0/com.nexussupport.app/files/maps/
                │
                ▼
 [MeshMapScreen] opens Mapsforge tile provider

@@ -434,7 +434,7 @@ def export_audit_logs_csv(
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=meshlink_audit_logs.csv"},
+        headers={"Content-Disposition": "attachment; filename=nexus_support_audit_logs.csv"},
     )
 
 

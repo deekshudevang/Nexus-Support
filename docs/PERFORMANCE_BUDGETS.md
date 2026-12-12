@@ -1,6 +1,6 @@
 # PERFORMANCE_BUDGETS.md — Android Startup, Frame, Memory & Battery Budgets
 
-This document defines hard release/CI budgets for **Nexus Support** (`com.meshlink.app`) alongside Baseline Profile packaging and `:benchmark` Macrobenchmark enforcement.
+This document defines hard release/CI budgets for **Nexus Support** (`com.nexussupport.app`) alongside Baseline Profile packaging and `:benchmark` Macrobenchmark enforcement.
 
 ## 1. Budget Contract (`perf/budgets.json`)
 

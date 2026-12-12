@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
 import * as api from './api';
 
-describe('MeshLink Tactical Responder Dashboard', () => {
+describe('Nexus Support Tactical Responder Dashboard', () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.restoreAllMocks();
@@ -31,7 +31,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
 
   it('renders unauthorized terminal when no operator token is stored', () => {
     render(<App />);
-    expect(screen.getByText(/MESHLINK COMMAND TERMINAL/i)).toBeInTheDocument();
+    expect(screen.getByText(/NEXUS SUPPORT COMMAND TERMINAL/i)).toBeInTheDocument();
     expect(screen.getByTestId('token-input')).toBeInTheDocument();
     expect(screen.getByTestId('auth-submit')).toBeInTheDocument();
     expect(screen.queryByTestId('logout-button')).not.toBeInTheDocument();
@@ -100,7 +100,7 @@ describe('MeshLink Tactical Responder Dashboard', () => {
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/MESHLINK COMMAND \/\/ INCIDENT DISPATCH/i)).toBeInTheDocument();
+      expect(screen.getByText(/NEXUS SUPPORT COMMAND \/\/ INCIDENT DISPATCH/i)).toBeInTheDocument();
       expect(screen.getAllByText('Severe injuries at station')[0]).toBeInTheDocument();
       expect(screen.getAllByText('Need potable water')[0]).toBeInTheDocument();
     });

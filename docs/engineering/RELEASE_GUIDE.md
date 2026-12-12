@@ -1,7 +1,7 @@
-# Nexus-Support Release Guide
+# Nexus Support Release Guide
 
 ## 1. Release Configuration
-- **Application ID:** `com.meshlink.app`
+- **Application ID:** `com.nexussupport.app`
 - **Minimum SDK:** 26 (Android 8.0 Oreo)
 - **Target SDK:** 36 (Android 16)
 - **Compile SDK:** 36

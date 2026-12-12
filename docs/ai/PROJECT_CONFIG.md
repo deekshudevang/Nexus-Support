@@ -70,7 +70,7 @@ All emergency guidance within the RAG subsystem must strictly trace to the follo
 
 ## 6. Current Android Model, Runtime, and Baseline Device
 
-- **Current In-App Model:** No model file bundled in APK (preventing APK bloat >1 GB). Supports runtime import from app-private directory (`/data/user/0/com.meshlink.app/files/models/`).
+- **Current In-App Model:** No model file bundled in APK (preventing APK bloat >1 GB). Supports runtime import from app-private directory (`/data/user/0/com.nexussupport.app/files/models/`).
 - **Target Model Architecture:** Gemma 4 instruction-tuned Edge 2B (`google/gemma-4-E2B-it`).
 - **Android Inference Runtime:**
   - MediaPipe Tasks GenAI (`com.google.mediapipe:tasks-genai:0.10.35`)

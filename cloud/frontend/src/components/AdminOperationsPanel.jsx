@@ -205,7 +205,7 @@ export default function AdminOperationsPanel({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'meshlink_audit_logs.csv';
+      a.download = 'nexus_support_audit_logs.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

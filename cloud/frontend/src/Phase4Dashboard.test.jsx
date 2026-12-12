@@ -143,6 +143,6 @@ describe('Phase 4 Dashboard Modularity, Routing, RBAC, and Accessibility', () =>
     // Switch EN -> HI
     fireEvent.click(screen.getByTestId('locale-toggle'));
     expect(screen.getByTestId('locale-toggle')).toHaveTextContent('HI');
-    expect(screen.getByText(/मेशलिंक कमांड/i)).toBeInTheDocument();
+    expect(screen.getByText(/नेक्सस सपोर्ट कमांड/i)).toBeInTheDocument();
   });
 });

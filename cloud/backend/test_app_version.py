@@ -21,6 +21,7 @@ def test_app_version_returns_safe_defaults_without_secrets(monkeypatch) -> None:
     assert body["latest_version_name"] == "1.0.1"
     assert body["min_supported_version_code"] == 2
     assert body["update_url"].startswith("https://")
+    assert "com.nexussupport.app" in body["update_url"]
     assert body["release_notes"] == ""
     assert "secret" not in str(body).lower()
     assert "key" not in str(body).lower()

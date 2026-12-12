@@ -170,10 +170,10 @@ If `model_registry.json` is missing or corrupted:
 If the UI is inaccessible, rollback can be commanded via ADB:
 ```powershell
 # Verify current registry
-adb shell run-as com.meshlink.app.debug cat files/ai_models/model_registry.json
+adb shell run-as com.nexussupport.app.debug cat files/ai_models/model_registry.json
 
 # If manual registry reset to baseline is needed:
-adb shell "run-as com.meshlink.app.debug sh -c 'cat <<EOF > files/ai_models/model_registry.json
+adb shell "run-as com.nexussupport.app.debug sh -c 'cat <<EOF > files/ai_models/model_registry.json
 {
   \"version\": 1,
   \"active\": {
@@ -190,6 +190,6 @@ adb shell "run-as com.meshlink.app.debug sh -c 'cat <<EOF > files/ai_models/mode
 EOF'"
 
 # Force stop and cold restart app to load baseline
-adb shell am force-stop com.meshlink.app.debug
-adb shell am start -n com.meshlink.app.debug/com.meshlink.app.ui.MainActivity
+adb shell am force-stop com.nexussupport.app.debug
+adb shell am start -n com.nexussupport.app.debug/com.meshlink.app.ui.MainActivity
 ```

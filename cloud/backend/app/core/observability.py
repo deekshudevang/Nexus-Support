@@ -110,7 +110,7 @@ def configure_tracing() -> TracerProvider:
         if _TRACER_PROVIDER is not None:
             return _TRACER_PROVIDER
         env = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "development").strip().lower()
-        service_name = os.getenv("OTEL_SERVICE_NAME", "meshlink-gateway-backend").strip() or "meshlink-gateway-backend"
+        service_name = os.getenv("OTEL_SERVICE_NAME", "nexus-support-gateway-backend").strip() or "nexus-support-gateway-backend"
         provider = TracerProvider(
             resource=Resource.create({
                 "service.name": service_name,

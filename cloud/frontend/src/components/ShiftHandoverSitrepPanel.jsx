@@ -117,7 +117,7 @@ export default function ShiftHandoverSitrepPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `meshlink-sitrep-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = `nexus-support-sitrep-${new Date().toISOString().slice(0, 10)}.md`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

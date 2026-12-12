@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 DEFAULT_VERSION_CODE = 2
 DEFAULT_VERSION_NAME = "1.0.1"
-DEFAULT_UPDATE_URL = "https://play.google.com/store/apps/details?id=com.meshlink.app"
+DEFAULT_UPDATE_URL = "https://play.google.com/store/apps/details?id=com.nexussupport.app"
 
 router = APIRouter(prefix="/app", tags=["App Version"])
 

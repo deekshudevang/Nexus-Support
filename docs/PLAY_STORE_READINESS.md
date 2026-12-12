@@ -1,6 +1,6 @@
 # Google Play Store Readiness & Permission Justification
 
-This document provides exact answers for Google Play Console review, Foreground Service declarations, Data Safety form responses, and Accessibility verification for **Nexus Support (`com.meshlink.app`)**.
+This document provides exact answers for Google Play Console review, Foreground Service declarations, Data Safety form responses, and Accessibility verification for **Nexus Support (`com.nexussupport.app`)**.
 
 ---
 

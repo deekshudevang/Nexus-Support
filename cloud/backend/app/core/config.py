@@ -1,4 +1,4 @@
-"""Unified Runtime Configuration for MeshLink Gateway Backend (Single Source of Truth)."""
+"""Unified Runtime Configuration for Nexus Support Gateway Backend (Single Source of Truth)."""
 
 import os
 import sys

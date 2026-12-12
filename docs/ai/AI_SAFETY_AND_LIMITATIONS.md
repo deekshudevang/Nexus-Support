@@ -41,7 +41,7 @@ To prevent dangerous real-world misunderstandings during disasters:
 ## 2. Limitations
 
 1. **Hardware Dependencies:**
-   - General conversation and mixed RAG reasoning require Gemma 2B/4B/Gemma-3-1B model weights stored in app-private storage (`/data/user/0/com.meshlink.app/files/models/`).
+   - General conversation and mixed RAG reasoning require Gemma 2B/4B/Gemma-3-1B model weights stored in app-private storage (`/data/user/0/com.nexussupport.app/files/models/`).
    - If the model is not imported, the app gracefully falls back to displaying verified guide excerpts directly from the emergency database.
 2. **Local Scope:**
    - Nexus-Support cannot call 911, dial cellular emergency dispatch, or trigger satellite beacons without external gateway nodes.

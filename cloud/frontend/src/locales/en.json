@@ -1,6 +1,6 @@
 {
   "hud": {
-    "title": "MESHLINK COMMAND // INCIDENT DISPATCH",
+    "title": "NEXUS SUPPORT COMMAND // INCIDENT DISPATCH",
     "role": "ROLE: {{role}}",
     "stream": "STREAM: {{status}}",
     "primary_nav_aria": "Primary console views",
@@ -48,7 +48,7 @@
     "db_degraded": "DB DEGRADED"
   },
   "login": {
-    "title": "MESHLINK COMMAND TERMINAL",
+    "title": "NEXUS SUPPORT COMMAND TERMINAL",
     "subtitle": "EMERGENCY OPERATIONS // DISPATCH CONSOLE",
     "restricted_notice": "Access restricted to authorized incident dispatchers and disaster response coordinators. Enter operator security key or user credentials to initialize live radar.",
     "auth_rejected": "Authentication Rejected",

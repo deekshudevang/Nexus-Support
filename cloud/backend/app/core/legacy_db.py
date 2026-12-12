@@ -1,4 +1,4 @@
-"""Database initialization, schema checks, and SQLite multi-path helper for MeshLink Backend."""
+"""Database initialization, schema checks, and SQLite multi-path helper for Nexus Support Backend."""
 
 from contextlib import contextmanager
 import sys
