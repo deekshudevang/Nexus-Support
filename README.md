@@ -4,226 +4,158 @@
 ### Offline-First Emergency Mesh Communication & Tactical Incident Coordination
 
 [![CI](https://github.com/deekshudevang/Nexus-Support/actions/workflows/ci.yml/badge.svg)](https://github.com/deekshudevang/Nexus-Support/actions/workflows/ci.yml)
-[![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![Android](https://img.shields.io/badge/Android-com.nexussupport.app%20(API%2026%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Backend](https://img.shields.io/badge/FastAPI-1.0.0-009688?logo=fastapi&logoColor=white)](cloud/backend)
-[![Frontend](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)](cloud/frontend)
+[![Frontend](https://img.shields.io/badge/React%20%2B%20TypeScript-19.3-61DAFB?logo=react&logoColor=black)](cloud/frontend)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-**An academic engineering prototype (3rd-Year Capstone Project) for peer-to-peer emergency distress messaging, encrypted local persistence, and tactical command center coordination.**
 
 </div>
 
----
-
-> **Engineering Honesty & Status Disclosure:**  
-> Nexus Support is an engineering system under active v1.0 beta hardening. Automated JVM unit/Robolectric tests (`:core:domain:test`, `:core:crypto:testDebugUnitTest`, `:core:data:testDebugUnitTest`, `:core:mesh:testDebugUnitTest`, `:app:testDebugUnitTest` — **495 passed**), Android `lintDebug`, `assembleDebug`, non-debuggable R8 `assembleStaging`, backend `pytest` (**205 passed, 3 skipped** — SQLite suites passing cleanly, Postgres/Redis integration tests gated on Docker), and frontend Vitest (**45 passed**) + production Vite build (with runtime `/config.json` support) are verified locally against Alembic head `h3d5e7f9a1b3`. Android push alerts rely on foreground `NearbyService` notifications + `BootCompletedReceiver` tap-to-resume + WorkManager downlink polling (no Firebase SDK / `google-services.json` compiled in the APK; server-side FCM/WebPush fallback lives in `cloud/backend`). However, two-phone over-the-air Nearby Connections mesh testing, 3+ device multi-hop RF testing, physical LoRa radio hardware validation, live Docker PostGIS/Redis runs, live FCM delivery, live Playwright E2E against running containers, and release keystore signing remain external hardware/ops prerequisites. See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md), [docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md](docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md), and [docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md](docs/evidence/offline_maps_2026-11-28/PHYSICAL_DEVICE_CHECKLIST.md).
+> **Important Safety Notice:** Nexus Support (`com.nexussupport.app`) is an offline peer-to-peer communication supplement for disaster response and emergency coordination. **It supplements and does not replace `112`, `911`, or local emergency dispatch services.** Always dial your local emergency number whenever cellular or landline service is available.
 
 ---
 
-## What is Nexus Support?
+## Overview
 
-When municipal power, cellular towers, and internet connections collapse during catastrophic weather or earthquakes, civilians and first responders are cut off. Nexus Support bridges this gap through two operational tiers:
+When municipal power and cellular networks fail during earthquakes, floods, or severe storms, Nexus Support keeps field teams and civilians connected across two tiers:
 
-1. **Austere Edge Tier (Mobile Mesh)**: Android devices communicate directly over peer-to-peer wireless links (Google Nearby Connections BLE/Wi-Fi Direct) forming an ad-hoc multi-hop mesh. SOS distress beacons receive highest priority (P10) preemption, while messages are encrypted locally using SQLCipher and in transit using Google Tink AEAD.
-2. **Tactical Command Tier (Operations Center)**: When a mobile node reaches cellular, satellite, or local field LAN coverage, it acts as a Gateway. Distress beacons are ingested into a FastAPI backend with PostgreSQL/PostGIS and streamed live to an incident command dashboard with offline tile fallback support.
+1. **Field Mesh App (Android — `com.nexussupport.app`)**
+   - Multi-hop peer-to-peer messaging and P10-preempted SOS distress beacons over **Google Nearby Connections (BLE / Wi-Fi Direct)** and BLE SOS beacon advertising, with a `MeshtasticTransport` interface for serial/BLE LoRa transceivers.
+   - **Accidental-trigger-protected SOS triggers** from the main SOS screen, lock screen (`LockScreenSosActivity`), Quick Settings tile (`SosQuickTileService`), and configurable hardware-key gesture with cancel countdown window plus battery-aware `SOS_ONLY` mode.
+   - **Transparent multi-stage delivery tracking** (`LOCAL_QUEUED` -> `HOP_ACK` -> `GATEWAY_ACK` -> `RESPONDER_ACK`) backed by encrypted Room storage (SQLCipher, schema v18).
+   - **End-to-end encryption & explicit trust boundaries** via Google Tink (AES-256-GCM / ECIES), Android Keystore hardware-backed keys, compact Protobuf v2 wire packets (with v1 JSON backward compatibility), and QR / 6-digit SAS verification that visibly flags any unverified peer's traffic (`UNVERIFIED PEER`).
+   - **Offline-first field utilities**: 7-locale Jetpack Compose UI (`en`, `hi`, `kn`, `ta`, `te`, `bn`, `mr`), offline Mapsforge vector/raster map rendering, and optional on-device emergency guide lookup / MediaPipe LiteRT-LM assistant.
 
----
-
-## System Architecture
+2. **Cloud Gateway & Tactical Command Console (`cloud/`)**
+   - **FastAPI Backend (`cloud/backend`)** with PostgreSQL 16 + PostGIS 3.4 spatial queries, Alembic migrations, Redis-backed single-use WebSocket tickets and multi-worker pub/sub fanout, fail-closed staging/production startup guards, `/api/v1/app/version` update checks, OpenTelemetry tracing, and Prometheus SLO `/metrics`.
+   - **React + TypeScript Command Console (`cloud/frontend`)** with 7-locale UI (`react-i18next`), live WebSocket incident stream, React-Leaflet map with offline local tile URL support, PWA app-shell Service Worker, cached snapshot recovery with stale-data banner, shift handover/SITREP export, and role-based access control (`viewer` / `dispatcher` / `commander` / `admin`).
+   - **Standards Interop (`cloud/cot-bridge`, `/api/v1/interop/cap`)**: XSD-validated OASIS CAP 1.2 XML import/export and an isolated optional Cursor-on-Target (`CoT 2.0`) bridge container (off by default behind Compose `--profile interop`).
 
 ```text
-               +--------------------------------------------+
-               |         Austere Field Mesh Network         |
-               | (Google Nearby Connections / BLE / P2P)    |
-               +--------------------------------------------+
-                     |                 |                |
-             [Victim Node]      [Relay Node]    [Responder Node]
-               (SOS P10)          (Mesh Hop)       (Downlinks)
-                     \                 /
-                      v               v
-                     +------------------+
-                     |   Gateway Node   |  (PendingMessageEntity / GatewaySyncWorker)
-                     +------------------+
-                               |
-                   HTTPS POST /api/v1/sync/sos
-                   (ECDSA P-256 / Dev X-Gateway-Key)
-                               |
-                               v
-                     +------------------+
-                     | FastAPI Backend  |  (PostGIS / Transition State Machine)
-                     +------------------+
-                               |
-                        WebSocket Events
-                               |
-                               v
-                     +------------------+
-                     | React Dashboard  |  (TacticalMap.jsx / Offline Tiles)
-                     +------------------+
+  [Victim / Field Phone] --- (Nearby BLE/Wi-Fi P2P / BLE Beacon) ---> [Relay Phone]
+            |                                                               |
+            +-------------------> [Gateway Phone (with signal)] <-----------+
+                                           |
+                              HTTPS (SPKI-Pinned + ECDSA / Gateway Key)
+                                           v
+                              +-------------------------+
+                              | FastAPI Backend         | <---> Redis (WS tickets, pub/sub)
+                              | PostgreSQL 16 + PostGIS | <---> CoT Bridge (optional profile)
+                              +-------------------------+
+                                           | WSS Live Stream / CAP 1.2
+                                           v
+                              [Command Console (React PWA)]
 ```
 
-For complete architecture diagrams, module ownership, and design decisions, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed module boundaries and protocol diagrams.
 
 ---
 
-## Repository Guide
+## Operator Deployment (Docker Compose)
 
-| Directory | Subsystem | Key Technologies & Responsibilities |
-| :--- | :--- | :--- |
-| **`app/`** | Android Application | Jetpack Compose UI, Material 3, ViewModels, `GatewaySyncWorker.kt`, `AssignmentNotificationHelper.kt`, `EmergencyRagServiceImpl.kt`, `AiSafetyGuard.kt`. |
-| **`core/mesh/`** | Mesh Network Engine | `MeshRouter.kt` (P10 priority preemption, `SeenMessageCache` LRU+Bloom dedup, TTL hops), `GoogleNearbyClient` (`NearbyRepositoryImpl.kt`), packet serialization. |
-| **`core/data/`** | Persistence & Network | Encrypted Room DB v17 (`DatabaseModule.kt` via SQLCipher 4.9.0), `PendingMessageEntity.kt`, `SosPacketDao.kt`, Retrofit API service (`MeshBackendService.kt`). |
-| **`core/crypto/`** | Security & Cryptography | Google Tink 1.24.0 AEAD (AES-256-GCM) and ECIES hybrid encryption (`EncryptionService.kt`, `EciesService.kt`), Android Keystore (`ProductionKeyManager.kt`). |
-| **`core/domain/`** | Pure Domain Models | Pure Kotlin domain entities (`Incident.kt`, `Node.kt`, `Responder.kt`, `Message.kt`), zero Android dependencies. |
-| **`cloud/backend/`** | Cloud Backend API | FastAPI service, PostgreSQL 16 + PostGIS 3.4 spatial queries, Alembic migrations (head `h3d5e7f9a1b3`), WebSocket event hub. |
-| **`cloud/frontend/`** | Command Center UI | React 19.3, Vite 8, React-Leaflet (`TacticalMap.jsx`), sound alerts, offline tile fallback (`docs/OFFLINE_TILES_GUIDE.md`). |
-| **`docs/`** | Technical Documentation | System architecture, security threat models, testing guides, limitations, and examiner Viva Q&A. |
-| **`scripts/`** | Operations & Automation | `seed_demo.py`, `demo_flow.md` walkthrough, legacy SQLite-to-PG migration CLI (`import_sqlite_to_pg.py`). |
+### 1. Local / Lab Stack
+Copy and review environment defaults in [.env.example](.env.example), then launch PostgreSQL + PostGIS, Redis, FastAPI Backend, Map Generator, and the Web Command Console:
 
----
-
-## Getting Started
-
-### 1. Prerequisites
-- **Android**: Android Studio Hedgehog+, JDK 21 (`JAVA_HOME`), Android SDK API 26+ (Compile/Target SDK 36).
-- **Backend**: Python 3.12+, PostgreSQL 16 with PostGIS 3.4 extension (or Docker).
-- **Frontend**: Node.js 22+ and npm.
-
----
-
-### 2. Cloud Backend Setup
-
-```bash
-cd cloud/backend
-
-# Create and activate virtual environment
-python -m venv .venv
-# On Windows PowerShell:
-.venv\Scripts\Activate.ps1
-# On Linux/macOS:
-source .venv/bin/activate
-
-# Install dependencies
-pip install --upgrade pip
-pip install -r requirements.txt
-
-# Run database migrations
-alembic upgrade head
-
-# Start local server
-python main.py
-# Server runs on http://localhost:8000
-```
-
-Verify backend health:
-```bash
-curl -s http://localhost:8000/health
-# Returns: {"status":"ok","version":"1.0.0","database_connected":true,"migration_head":"h3d5e7f9a1b3",...}
-```
-
-**Environment Variables (`cloud/backend/.env`):**
-| Variable | Default / Development | Production Requirement |
-| :--- | :--- | :--- |
-| `ENVIRONMENT` | `development` | Set to `production` |
-| `DATABASE_URL` | `postgresql://meshlink_user:meshlink_pass@localhost:5432/meshlink_db` | High-availability PostgreSQL URL with PostGIS |
-| `GATEWAY_API_KEYS` | `meshlink_gw_dev_secret` | High-entropy secrets. Default dev key is **strictly rejected** in production. |
-| `JWT_SECRET` | Development secret | 256-bit cryptographic secret |
-
----
-
-### 3. Tactical Command Center Dashboard Setup
-
-```bash
-cd cloud/frontend
-
-# Install dependencies
-npm install
-
-# Run Vitest test suite
-npm run test
-
-# Build production bundle (requires explicit VITE_API_URL and VITE_WS_URL)
-VITE_API_URL=https://api.example.com VITE_WS_URL=wss://api.example.com npm run build
-
-# Start local development server
-npm run dev
-# Dashboard runs on http://localhost:5173
-```
-
-**Offline Disaster Mapping (`cloud/frontend/.env.local`):**
-```env
-# Optional: point to local offline XYZ tile HTTP server (see docs/OFFLINE_TILES_GUIDE.md)
-VITE_LOCAL_TILE_URL=http://localhost:8080/{z}/{x}/{y}.png
-```
-
----
-
-### 4. Android Mobile Application Setup
-
-```bash
-# Clone and enter repo
-git clone https://github.com/deekshudevang/Nexus-Support.git
-cd Nexus-Support
-
-# Optional: configure production gateway key in local.properties
-echo "MESHLINK_GATEWAY_KEY=meshlink_gw_dev_secret" >> local.properties
-
-# Build debug APK
-# On Windows:
-.\gradlew.bat assembleDebug
-# On Linux/macOS:
-./gradlew assembleDebug
-
-# Output APK located at: app/build/outputs/apk/debug/app-debug.apk
-```
-
----
-
-### 5. Running with Docker Compose
-
-To launch the full cloud stack (PostgreSQL + PostGIS, Backend, Frontend) with a single command:
 ```bash
 docker compose up --build -d
 ```
-- Frontend Command Console: `http://localhost:5173` (Nginx Docker port & Vite dev default)
-- Backend API & Swagger: `http://localhost:8000/docs`
-- Health Endpoint: `http://localhost:8000/health`
+
+- Command Console: `http://localhost:5173`
+- Backend Health & Readiness: `http://localhost:8000/health` and `http://localhost:8000/readyz`
+- Optional monitoring stack (Prometheus + Grafana SLO dashboards in `ops/`):
+  ```bash
+  GRAFANA_ADMIN_PASSWORD="<strong-password>" docker compose --profile monitoring up -d
+  ```
+- Optional ATAK / CoT 2.0 interop bridge:
+  ```bash
+  COT_BRIDGE_ENABLED=true docker compose --profile interop up -d cot-bridge
+  ```
+
+### 2. Production Stack
+Use [docker-compose.prod.yml](docker-compose.prod.yml) and [.env.production.example](.env.production.example). Production mode (`ENVIRONMENT=production` or `staging`) **fails closed at startup** on placeholder secrets (`GATEWAY_API_KEYS`, `OPERATOR_TOKENS`, `JWT_SECRET`), empty/wildcard `CORS_ORIGINS`, or unreachable Redis/Postgres.
+
+1. Follow [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) to configure HTTPS/WSS (`cloud/Caddyfile`), real SPKI pins via `scripts/compute_spki_pin.sh`, and release signing secrets.
+2. Run database migrations before serving traffic:
+   ```bash
+   alembic upgrade head
+   ```
+3. Bootstrap an initial administrator via CLI:
+   ```bash
+   python -m app.cli create-admin --username <admin> --role admin
+   ```
+4. Configure scheduled PostgreSQL backups (`scripts/backup_postgres.sh` / `scripts/restore_postgres.sh`) and alert runbooks (`docs/runbook.md`).
 
 ---
 
-## Live Demonstration Walkthrough
+## Developer Quick Start
 
-To execute a complete end-to-end incident coordination walkthrough:
-1. **5-Minute Live Demo Script**: Follow [scripts/DEMO_5_MIN.md](scripts/DEMO_5_MIN.md) (or [scripts/demo_flow.md](scripts/demo_flow.md) for cURL steps).
-2. **Database Seeding**: Run `python scripts/seed_demo.py` to seed `org-nexus-demo`, admin `demo_admin`, dispatcher `demo_dispatcher` (`DemoPass123!`), devices, and responders.
-3. **Automated Integration Test**: Run `python -m pytest cloud/backend/test_pg_p33_demo_flow_integration.py -v` to verify the flow programmatically.
+### Prerequisites
+- **Android**: Android Studio + JDK 21 (`JAVA_HOME`), Android SDK API 26+ (Compile/Target SDK 36)
+- **Backend**: Python 3.12+, PostgreSQL 16 + PostGIS 3.4, Redis 7.4 (or Docker)
+- **Frontend**: Node.js 22+ and npm
 
----
-
-## Verification & Quality Gates
-
+### Android App (`com.nexussupport.app`)
 ```bash
-# 1. Backend tests (205 passed, 3 Docker-gated skipped)
-python -m pytest cloud/backend -q
+# Build debug APK (uses dev TLS/localhost allowances in debug buildType only)
+./gradlew assembleDebug        # Windows: .\gradlew.bat assembleDebug
 
-# 2. Frontend tests & production build (45 passed; runtime /config.json or VITE_API_URL/VITE_WS_URL)
-npm --prefix cloud/frontend test
-npm --prefix cloud/frontend run build
+# Unit tests, Compose string lint, ktlint, detekt, Kover, and Android lint
+./gradlew verifyComposeStringsLint ktlintCheck detekt testDebugUnitTest :core:domain:test koverVerifyDebug lintDebug
 
-# 3. Android unit tests, lint, debug APK, and R8 staging APK (495 tests)
-.\gradlew.bat :core:domain:test testDebugUnitTest lintDebug assembleDebug assembleStaging
+# Staging / Release APK or Play AAB (signed release builds fail closed without real keystore + SPKI pins)
+./gradlew :app:bundleRelease -PallowUnsignedRelease
+```
+
+### Cloud Backend (`cloud/backend`)
+```bash
+cd cloud/backend
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
+pip install --require-hashes -r requirements.lock.txt -r requirements-dev.lock.txt
+alembic upgrade head
+python main.py
+```
+
+### Web Command Console (`cloud/frontend`)
+```bash
+cd cloud/frontend
+npm ci
+npm test
+npm run typecheck
+npm run lint
+VITE_API_URL=https://api.example.com VITE_WS_URL=wss://api.example.com npm run build
 ```
 
 ---
 
-## Project Documentation Index
+## Honest Limitations & Current Release Boundaries
 
-- [Operational Runbook](docs/runbook.md) — Deployment, backup/restore, and recovery procedures.
-- [System Architecture](docs/ARCHITECTURE.md) — System topology, component ownership, data flows, and design decisions.
-- [Security Policy & Threat Model](docs/SECURITY.md) — STRIDE threat model, safety invariants, trust boundaries, and known gaps.
-- [Limitations & Future Work](docs/LIMITATIONS_AND_FUTURE_WORK.md) — Honest prototype boundaries and roadmap.
-- [Evidence Index](docs/EVIDENCE_INDEX.md) — Test logs, Playwright screenshots, and physical-device checklists.
-- [Release Checklist](docs/RELEASE_CHECKLIST.md) — Keystore env vars, production `.env`, HTTPS/Caddy, and migrations.
-- [Archive Index](docs/archive/INDEX.md) — Historical milestone audits and phase reports.
+1. **Emergency Supplement Only:** Nexus Support cannot initiate `112`/`911` voice calls or guarantee delivery when all mesh relays and gateways lack connectivity.
+2. **Physical Hardware & RF Field Validation Pending (`L4`):** Automated JVM/Robolectric tests, R8 builds, Compose/PostGIS/Redis integration tests, Playwright E2E, and perf-budget APK packaging pass in software/CI (`STATE.md`), **but physical multi-device Android over-the-air Nearby mesh (`docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md`: `NOT TESTED`), 3+ phone multi-hop (`docs/testing/MULTI_HOP_CHECKLIST.md`: `NOT RUN`), physical LoRa/Meshtastic radio tests (`docs/testing/LORA_HARDWARE_CHECKLIST.md`: `NOT RUN`), and on-device Macrobenchmark runs remain unexecuted until field hardware verification.**
+3. **Non-English Copy Draft Status:** All 7 locales (`614` keys) compile with strict string/placeholder lint parity, while the `142` non-English emergency strings (`hi`, `kn`, `ta`, `te`, `bn`, `mr`) remain marked `DRAFT` in [docs/TRANSLATION_STATUS.md](docs/TRANSLATION_STATUS.md) pending native-speaker emergency-domain sign-off.
+4. **Release Infrastructure Secrets Required:** Production release builds intentionally refuse to compile/upload without real certificate SPKI pins (`MESHLINK_TLS_PIN_PRIMARY`, `MESHLINK_TLS_PIN_BACKUP`), upload keystore credentials, and Play Console API credentials.
+5. **Offline Web Map Tiles:** Offline dashboard mapping requires hosting pre-rendered XYZ tiles (`VITE_LOCAL_TILE_URL`, see [docs/OFFLINE_TILES_GUIDE.md](docs/OFFLINE_TILES_GUIDE.md)); browser-side `.mbtiles` parsing is not bundled.
+
+See [docs/LIMITATIONS_AND_FUTURE_WORK.md](docs/LIMITATIONS_AND_FUTURE_WORK.md) for the complete technical breakdown.
+
+---
+
+## Repository Structure & Documentation Index
+
+| Path / Doc | Purpose |
+| :--- | :--- |
+| `app/`, `core/` | Android client (`com.nexussupport.app`): UI, Nearby/BLE/LoRa mesh, Tink E2EE, SQLCipher Room storage |
+| `benchmark/`, `perf/` | Jetpack Macrobenchmark & startup/frame/RSS budgets (`docs/PERFORMANCE_BUDGETS.md`) |
+| `cloud/backend/`, `cloud/cot-bridge/` | FastAPI + PostGIS/Redis backend, CAP 1.2 interop, and optional CoT 2.0 bridge |
+| `cloud/frontend/`, `ops/` | TypeScript React PWA Command Console, Prometheus/SLO alerts, Grafana dashboards |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System topology, protocol stack, and ADR index |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, E2EE / SAS trust boundaries, and security controls |
+| [docs/runbook.md](docs/runbook.md) | Deployment, backup/restore DR drill, alert runbooks, and operations |
+| [docs/CAPACITY_AND_SLOS.md](docs/CAPACITY_AND_SLOS.md) | Measured load/soak baselines and Prometheus SLO targets |
+| [docs/PLAY_STORE_READINESS.md](docs/PLAY_STORE_READINESS.md) | Google Play `targetSdk 36` FGS, Data Safety, and emergency compliance |
+| [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | Fail-closed signing, TLS SPKI pinning, staged tracks, and [rollback procedure](docs/ROLLBACK_PROCEDURE.md) |
+| [docs/TRANSLATION_STATUS.md](docs/TRANSLATION_STATUS.md) | Localization coverage and native-speaker `DRAFT` review tracking |
+| [docs/archive/INDEX.md](docs/archive/INDEX.md) | Archived academic paper, capstone report, dataset utilities, and pre-launch milestone logs |
 
 ---
 

@@ -1,45 +1,49 @@
-# Nexus Support — Limitations and Future Work
+# Nexus Support — Known Limitations & Post-Beta Roadmap
 
-> **Project Classification**: Academic Engineering Prototype (3rd-Year University Project).  
-> **Status**: Functional proof-of-concept and operational demonstration prototype. Not certified for mission-critical life-safety or military-grade tactical deployment.
-
----
-
-## 1. Current Engineering Limitations
-
-### 1.1 Wire Format Overhead (JSON vs. Binary Encoding)
-- **Current State**: Mesh packets (`MeshPacket.kt`) and cloud sync payloads are serialized using UTF-8 JSON strings.
-- **Impact**: While JSON provides excellent debugging transparency and rapid cross-platform schema evolution, JSON payloads typically require 350 to 800 bytes per emergency packet. On high-bandwidth Wi-Fi Direct transports, this overhead is negligible. However, on narrowband physical LoRa radio links (which operate at maximum transmission units of 256 bytes and channel datarates between 250 bps and 5.4 kbps), JSON payloads exceed single-packet MTUs, forcing packet fragmentation.
-- **Status Note**: Migration to Protocol Buffers (`protobuf-kotlin` / `IMP-HV-01`) was evaluated and planned, but intentionally cancelled for the M3.24 milestone to preserve cryptographic envelope stability and avoid breaking established Tink AEAD interfaces before final project evaluation.
-
-### 1.2 Offline Map Tile Rendering Architecture
-- **Current State**: The tactical web command center supports offline raster tiles through `VITE_LOCAL_TILE_URL` pointing to a local LAN HTTP server (`docs/OFFLINE_TILES_GUIDE.md`).
-- **Impact**: Operating in a disaster zone requires pre-downloading and hosting pre-rendered XYZ PNG tiles for the specific area of interest. The web dashboard does not embed an offline vector tile rendering engine (e.g. MapLibre GL JS with raw `.pbf` / `.mbtiles` files) directly in client-side IndexedDB.
-
-### 1.3 Physical LoRa Radio Driver Integration
-- **Current State**: The Android mesh architecture provides an extensible transport interface (`MeshTransport.kt` / `NearbyClient.kt`), while the active field transport implementation relies on Google Nearby Connections 19.3.0 (`GoogleNearbyClient`).
-- **Impact**: Connecting physical LoRa transceivers (such as Heltec V3 or LilyGO T-Beam ESP32 devices running Meshtastic firmware) via USB-OTG serial or BLE serial GATT requires flashing companion hardware and binding hardware-specific serial bridges.
-
-### 1.4 Cursor-on-Target (CoT) and ATAK Interoperability
-- **Current State**: Ingestion and dispatch payloads use proprietary Nexus Support JSON schemas (`/api/v1/sync/sos` and `/api/v1/dispatch/assignments`).
-- **Impact**: The platform does not currently parse or generate Cursor-on-Target (CoT) XML or protobuf events required for native interoperability with standard defense/first-responder software ecosystems like ATAK (Android Tactical Assault Kit) or WinTAK.
-
-### 1.5 Decentralized Identity & Public Key Pinning
-- **Current State**: Edge cryptographic security relies on Google Tink with local key derivation; debug builds may inject `local.properties` `GATEWAY_KEY`, whereas release/staging compile empty static keys and require per-device enrollment tokens (`GatewaySecretStore`).
-- **Impact**: Ad-hoc mobile nodes discovering each other over RF do not possess cryptographically signed identity certificates rooted in a mutual trust authority or decentralized Web-of-Trust (WoT). While payloads are encrypted, an active local RF adversary could theoretically stage an initial man-in-the-middle during key exchange if out-of-band SAS verification is omitted.
-
-### 1.6 Concurrency and Geospatial Scalability Ceilings
-- **Current State**: The cloud backend utilizes a PostgreSQL 16 instance with PostGIS 3.4 and Redis Pub/Sub (`alert_manager.py`) or in-memory WebSocket connection management in single-worker dev mode.
-- **Impact**: Tested and validated for disaster coordination cells serving hundreds of concurrent field assets and dozens of simultaneous incidents. It is not architected for multi-region geo-distributed high-availability clusters or multi-million node mesh partitions.
+> **Classification:** Pre-Launch v1.0.1 Beta Release Candidate (`com.nexussupport.app`).  
+> **Safety Boundary:** Nexus Support supplements and does **not** replace `112`, `911`, or regulated emergency dispatch services.
 
 ---
 
-## 2. Future Work Roadmap
+## 1. Current Technical & Operational Limitations
 
-| Phase | Milestone | Technical Scope & Objectives |
+### 1.1 Unexecuted Physical Multi-Device RF & LoRa Hardware Validation (`L4`)
+- **Current State:** Android unit tests (`FakeNearbyBus`, `MeshRouter` simulation, Tink/Protobuf unit vectors, Room v18 migration tests), backend Postgres/PostGIS/Redis integration tests, Playwright Compose E2E, and automated security/contract suites pass in software/CI (`STATE.md`).
+- **Gap:** Physical over-the-air validation remains unexecuted by project owners:
+  - Two-device Android Nearby Connections (`docs/evidence/TWO_DEVICE_TEST_CHECKLIST.md` — `NOT TESTED`)
+  - 3+ device multi-hop relay & network-partition healing (`docs/testing/MULTI_HOP_CHECKLIST.md` — `NOT RUN`)
+  - Physical LoRa/Meshtastic USB-OTG / BLE serial transceiver end-to-end tests (`docs/testing/LORA_HARDWARE_CHECKLIST.md` — `NOT RUN`)
+  - On-device ART/Macrobenchmark frame/RSS capture (`:benchmark:connectedBenchmarkAndroidTest`)
+
+### 1.2 Trust Establishment Without Central PKI (Manual SAS / QR Required)
+- **Current State:** Peer sessions use Google Tink ECIES/ECDSA keys with Android Keystore backing. Any peer that has not completed out-of-band 6-digit SAS or QR fingerprint verification is clearly flagged with an `UNVERIFIED PEER` warning across chat, SOS cards, and map overlays, and unverified SOS alerts are still received/relayed rather than silently dropped.
+- **Gap:** In an ad-hoc RF deployment without prior key distribution, skipping physical QR/SAS comparison leaves the initial key exchange vulnerable to an active on-path RF attacker masquerading as an unverified peer.
+
+### 1.3 Non-English Emergency Copy Review Status
+- **Current State:** All 614 Android string keys and 7 locales (`en`, `hi`, `kn`, `ta`, `te`, `bn`, `mr`) pass CI localization parity and RTL/font-scale checks, alongside all 7 Web Console locale bundles.
+- **Gap:** `142` emergency-critical Android UI strings in non-English locales remain marked `DRAFT` in [docs/TRANSLATION_STATUS.md](TRANSLATION_STATUS.md) pending native-speaker emergency-domain sign-off.
+
+### 1.4 External ATAK / TAK Server Interoperability Scope
+- **Current State:** OASIS CAP 1.2 XML import/export (`/api/v1/interop/cap`) is schema-validated against XSD (`cap-v1.2.xsd`), and the standalone CoT 2.0 bridge container (`cloud/cot-bridge/`) validates `cot-event.xsd` and fails closed (`COT_BRIDGE_ENABLED=false`) by default.
+- **Gap:** End-to-end live telemetry ingestion into an external production ATAK/FreeTAKServer/TAK Server cluster on field hardware has not been field-verified outside contract tests.
+
+### 1.5 Offline Web Map Tiles Require Sidecar / LAN Tile Hosting
+- **Current State:** Android ships native Mapsforge `.map` rendering (`docs/operations/OFFLINE_MAPS.md`), while the React Web Command Console caches its PWA app shell (`sw.js`) and last-known operational snapshot (`localStorage`) for offline continuity and supports offline XYZ PNG raster tiles via `VITE_LOCAL_TILE_URL` ([docs/OFFLINE_TILES_GUIDE.md](docs/OFFLINE_TILES_GUIDE.md)).
+- **Gap:** The browser console does not embed a client-side `.mbtiles` SQLite/vector decoder; operators running an air-gapped web console need a local tile HTTP container/directory alongside the stack.
+
+### 1.6 Production Secret, Signing & Cellular Delivery Boundaries
+- **Current State:** Staging/production builds enforce fail-closed Gradle checks for non-placeholder TLS SPKI pins and upload keystore configuration, and backend strict startup enforces non-default secrets, explicit CORS origins, and live Redis.
+- **Gap:** Play Console rollout tracks require the owner's release keystore, domain TLS SPKI hashes (`scripts/compute_spki_pin.sh`), and Google Play service account JSON. On-device SOS notifications rely on local `NearbyService` foreground mesh + `GatewaySyncWorker` downlink polling rather than compiled Firebase Messaging (`google-services.json`).
+
+---
+
+## 2. Post-Beta Field & Operational Roadmap
+
+| Priority | Item | Verification Gate |
 | :---: | :--- | :--- |
-| **Phase 1** | **Binary Serialization (Protobuf)** | Replace JSON mesh serialization with Protobuf schemas to compress emergency packets below 180 bytes, eliminating fragmentation on LoRa SX1262 channels. |
-| **Phase 2** | **Direct LoRa Serial/BLE Driver** | Implement a native `LoraSerialTransport.kt` implementing `MeshTransport` to directly drive USB-OTG serial and Meshtastic BLE GATT hardware transceivers. |
-| **Phase 3** | **CoT / ATAK Gateway Bridge** | Add a bidirectional translation microservice converting Nexus Support SOS and responder telemetry into CoT XML messages over UDP multicast (port 4242). |
-| **Phase 4** | **Decentralized Web-of-Trust (WoT)** | Implement cryptographic QR-code peer fingerprint verification and threshold-based trust gossip to secure ad-hoc mesh key exchanges without central servers. |
-| **Phase 5** | **Client-Side Vector Map Caching** | Migrate frontend map engine to MapLibre GL JS with local IndexedDB storage of vector MBTiles for zero-server offline mapping on disaster command laptops. |
+| **P0** | Execute 2-device, 3-phone multi-hop, and LoRa hardware tests (`scripts/hw_validation/`) | Signed L4 field evidence in `docs/testing/*.md` |
+| **P0** | Native-speaker emergency copy review (`hi`, `kn`, `ta`, `te`, `bn`, `mr`) | Clear all `DRAFT` entries in `docs/TRANSLATION_STATUS.md` |
+| **P0** | Provision real production domain TLS SPKI pins + upload keystore secrets | Signed AAB internal track rollout via `.github/workflows/release.yml` |
+| **P1** | Capture physical device Macrobenchmark startup/frame/RSS baseline | `scripts/check_perf_budgets.py --benchmark-json ...` pass |
+| **P1** | Live TAK Server / ATAK CoT UDP/TCP relay interoperability test | Field CoT exchange log with `cot-bridge` enabled |
+| **P2** | Browser-side vector `.mbtiles` / MapLibre GL JS offline caching | Zero-server vector map rendering in offline PWA E2E |
