@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">செயலிழப்பைக் கண்டறிய அநாமதேய பிழை அறிக்கைகள். தனியுரிமை மற்றும் பேட்டரி பாதுகாப்பிற்காக இயல்பாக முடக்கப்பட்டுள்ளது.</string>
     <string name="settings_gateway_section">கிளவுட் கேட்வே இணைப்பு</string>
     <string name="settings_backend_url">பேக்எண்ட் அடிப்படை URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ அல்லது https://api.nexussupport.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ அல்லது https://api.example.com/</string>
     <string name="settings_gateway_key_label">கேட்வே API விசை (சேமிப்பில் மறைகுறியாக்கப்பட்டது)</string>
     <string name="settings_hide_key">கேட்வே விசையை மறை</string>
     <string name="settings_show_key">கேட்வே விசையைக் காட்டு</string>

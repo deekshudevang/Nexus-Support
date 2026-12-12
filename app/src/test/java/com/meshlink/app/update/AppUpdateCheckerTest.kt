@@ -25,7 +25,7 @@ class AppUpdateCheckerTest {
             latestVersionCode = 2,
             latestVersionName = "1.0.1",
             minSupportedVersionCode = 2,
-            updateUrl = "https://play.google.com/store/apps/details?id=com.nexussupport.app"
+            updateUrl = "https://github.com/deekshudevang/Nexus-Support/releases"
         )
         val result = AppUpdateChecker.evaluate(currentVersionCode = 2, currentVersionName = "1.0.1", remote = dto)
         assertEquals(AppUpdateState.UpToDate("1.0.1", 2), result)
@@ -54,13 +54,13 @@ class AppUpdateCheckerTest {
             latestVersionCode = 8,
             latestVersionName = "1.2.0",
             minSupportedVersionCode = 5,
-            updateUrl = "https://releases.nexussupport.app/v1.2.0"
+            updateUrl = "https://api.example.com/releases/v1.2.0"
         )
         val result = AppUpdateChecker.evaluate(currentVersionCode = 4, currentVersionName = "1.0.3", remote = dto)
         assertTrue(result is AppUpdateState.UpdateRequired)
         val req = result as AppUpdateState.UpdateRequired
         assertEquals(5, req.minSupportedVersionCode)
-        assertEquals("https://releases.nexussupport.app/v1.2.0", req.updateUrl)
+        assertEquals("https://api.example.com/releases/v1.2.0", req.updateUrl)
     }
 
     @Test

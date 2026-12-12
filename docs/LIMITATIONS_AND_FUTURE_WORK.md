@@ -28,7 +28,7 @@
 - **Gap:** End-to-end live telemetry ingestion into an external production ATAK/FreeTAKServer/TAK Server cluster on field hardware has not been field-verified outside contract tests.
 
 ### 1.5 Offline Web Map Tiles Require Sidecar / LAN Tile Hosting
-- **Current State:** Android ships native Mapsforge `.map` rendering (`docs/operations/OFFLINE_MAPS.md`), while the React Web Command Console caches its PWA app shell (`sw.js`) and last-known operational snapshot (`localStorage`) for offline continuity and supports offline XYZ PNG raster tiles via `VITE_LOCAL_TILE_URL` ([docs/OFFLINE_TILES_GUIDE.md](docs/OFFLINE_TILES_GUIDE.md)).
+- **Current State:** Android ships native Mapsforge `.map` rendering (`docs/operations/OFFLINE_MAPS.md`), while the React Web Command Console caches its PWA app shell (`sw.js`) and last-known operational snapshot (`localStorage`) for offline continuity and supports offline XYZ PNG raster tiles via `VITE_LOCAL_TILE_URL` ([docs/OFFLINE_TILES_GUIDE.md](OFFLINE_TILES_GUIDE.md)).
 - **Gap:** The browser console does not embed a client-side `.mbtiles` SQLite/vector decoder; operators running an air-gapped web console need a local tile HTTP container/directory alongside the stack.
 
 ### 1.6 Production Secret, Signing & Cellular Delivery Boundaries

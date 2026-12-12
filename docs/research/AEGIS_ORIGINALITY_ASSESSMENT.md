@@ -2,7 +2,7 @@
 
 **Tool Inspected & Executed:** AEGIS Academic Integrity Checker (`aegis-integrity` v3.5.2 installed Python package; plugin source v3.3.2 inspected at `C:\Users\deeks\.gemini\config\plugins\aegis-integrity\`)  
 **Target Document Evaluated:** `docs/research/NEXUS_SUPPORT_IEEE_LITERATURE_SURVEY.md` (`8,032` words evaluated; rendered as 12-page A4 Portrait `NEXUS_SUPPORT_IEEE_LITERATURE_SURVEY.pdf`)  
-**Comparison Corpus:** `aegis_corpus/reference_abstracts.txt` (28 verified abstracts) + `--prior-works` (`paper/nexus_support_ieee_paper.tex`, `report/nexus_support_project_report.tex`)  
+**Comparison Corpus:** `aegis_corpus/reference_abstracts.txt` (28 verified abstracts) + `--prior-works` (`docs/archive/paper/nexus_support_ieee_paper.tex`, `docs/archive/report/nexus_support_project_report.tex`)  
 **Generated Report Artifact:** `docs/research/aegis_originality_report.html`
 
 ---
@@ -33,8 +33,8 @@ Command executed:
 ```powershell
 python -m aegis analyze "docs/research/NEXUS_SUPPORT_IEEE_LITERATURE_SURVEY.md" `
   --corpus "<scratch>\aegis_corpus" `
-  --prior-works "paper/nexus_support_ieee_paper.tex" `
-  --prior-works "report/nexus_support_project_report.tex" `
+  --prior-works "docs/archive/paper/nexus_support_ieee_paper.tex" `
+  --prior-works "docs/archive/report/nexus_support_project_report.tex" `
   --guidelines IEEE --no-semantic --no-ai `
   --email "nexus-research@example.org" `
   --html "docs/research/aegis_originality_report.html"

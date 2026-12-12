@@ -42,7 +42,7 @@ pip install -r requirements.txt
 
 Verify GPU availability:
 ```powershell
-python scripts\check_gpu.py
+python docs\archive\scripts\check_gpu.py
 python scripts\check_env.py
 ```
 
@@ -101,7 +101,7 @@ pip install -r requirements.txt
    ```
 3. Verify access without printing tokens:
    ```powershell
-   python scripts\check_model_access.py
+   python docs\archive\scripts\check_model_access.py
    ```
 
 ---

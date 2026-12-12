@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">Opt-in anonymous error reports to help diagnose crashes. Disabled by default to protect offline privacy and battery.</string>
     <string name="settings_gateway_section">Cloud Gateway Connectivity</string>
     <string name="settings_backend_url">Backend Base URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ or https://api.nexussupport.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ or https://api.example.com/</string>
     <string name="settings_gateway_key_label">Gateway API Key (Encrypted at rest)</string>
     <string name="settings_hide_key">Hide gateway key</string>
     <string name="settings_show_key">Show gateway key</string>

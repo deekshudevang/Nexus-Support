@@ -211,7 +211,7 @@ reported as done, the worktree is discarded, and the change is gone.
 
 ```
 PROJECT_RULES.md          # ← This file (canonical rules)
-GSD-STYLE.md              # Style and conventions
+docs/archive/GSD-STYLE.md # Style and conventions
 
 .agent/
 └── workflows/            # Slash commands (/plan, /execute, etc.)

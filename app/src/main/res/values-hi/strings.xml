@@ -486,7 +486,7 @@
     <string name="settings_crash_reporting_desc">क्रैश निदान के लिए वैकल्पिक गुमनाम त्रुटि रिपोर्ट। ऑफ़लाइन गोपनीयता और बैटरी की सुरक्षा के लिए डिफ़ॉल्ट रूप से बंद है।</string>
     <string name="settings_gateway_section">क्लाउड गेटवे कनेक्टिविटी</string>
     <string name="settings_backend_url">बैकएंड बेस URL</string>
-    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ या https://api.nexussupport.app/</string>
+    <string name="settings_backend_url_hint">http://192.168.1.4:8000/ या https://api.example.com/</string>
     <string name="settings_gateway_key_label">गेटवे API कुंजी (संग्रहण पर एन्क्रिप्टेड)</string>
     <string name="settings_hide_key">गेटवे कुंजी छिपाएँ</string>
     <string name="settings_show_key">गेटवे कुंजी दिखाएँ</string>
